@@ -1,0 +1,95 @@
+'use strict';
+/* Файлы игры: картинки, звук, видео, шрифты. Зашифрованные открываются сами. */
+const X = { list: null, byName: null, rev: 1, dir: '', q: '', kind: '', tiles: false, cur: null, fit: true, wait: null };
+const KINDS = { image: 'Картинка', audio: 'Звук', video: 'Видео', font: 'Шрифт', text: 'Текст', other: 'Другое' };
+const kb = n => n < 1024 ? n + ' Б' : n < 1048576 ? num(Math.round(n / 1024)) + ' КБ' : (n / 1048576).toFixed(1).replace('.', ',') + ' МБ';
+const base = p => p.slice(p.lastIndexOf('/') + 1), folder = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+const ENC = { rpgmvp: 'png', rpgmvo: 'ogg', rpgmvm: 'm4a' };
+function realName(p) { const m = /^(.*)\.([^.]+)$/.exec(base(p)); return m ? `${m[1]}.${ENC[m[2].toLowerCase()] || m[2].replace(/_$/, '')}` : base(p); }
+function loadFiles(again) {
+  if (again) X.wait = null;
+  return X.wait ||= (async () => {
+    const g = id, list = await run('files', { id }) || [];
+    if (g !== id) return;
+    X.rev++;
+    X.list = list.map(f => ({ ...f, id: (f.pack || '') + '|' + f.path, dir: folder(f.path), name: realName(f.path) }));
+    // Рядом с листом тайлов автор держит .txt с тем же именем: картам нужны только картинки
+    X.byName = new Map(X.list.filter(f => f.kind === 'image').map(f => [f.path.replace(/\.[^.]+$/, '').toLowerCase(), f]));
+    if (X.cur) X.cur = X.list.find(f => f.path === X.cur.path) || null;
+  })();
+}
+function filesView() {
+  if (!X.list) { paint('filesw', '<p class="empty">Читаем список файлов.</p>'); loadFiles().then(() => { if (tab === 'files' && X.list) draw(); }); return; }
+  if (paint('files', `<div class="view"><div class="bar"><input id="xq" type="search" aria-label="Найти файл" placeholder="Найти файл"><select data-xkind aria-label="Вид файлов">${options([['', 'Все виды'], ['image', 'Картинки'], ['audio', 'Звук'], ['video', 'Видео'], ['font', 'Шрифты'], ['text', 'Текст'], ['changed', 'Заменённые']], X.kind)}</select>
+      <div class="chips"><button data-tiles="" aria-pressed="${!X.tiles}">Список</button><button data-tiles="1" aria-pressed="${X.tiles}">Плитка</button></div><span class="mist s n" id="count"></span><span class="grow"></span><button data-xsave>Сохранить всё из списка</button><button data-xnew>Обновить</button></div>
+    <div class="split"><div class="pane" ${wide('dirs', 230)}><div id="gd"></div></div>${grip(1)}<div class="pane grow" id="mid"></div>${grip(-1)}<div class="pane" id="xview" ${wide('xview', 420)}></div></div></div>`)) { $('#xq').value = X.q; X.shown = ''; }
+  const dirs = new Map([['', 0]]);
+  for (const f of X.list) { dirs.set('', dirs.get('') + 1); let d = f.dir; while (d) { dirs.set(d, (dirs.get(d) || 0) + 1); d = folder(d); } }
+  const tree = [...dirs].sort((a, b) => a[0].localeCompare(b[0])).map(([d, n]) => ({ id: d || '/', d, n, deep: d ? d.split('/').length : 0, name: d ? base(d) : 'Все файлы' }));
+  grid($('#gd'), 'dirs', [{ t: 'Папка', k: 'name', fixed: true, html: x => `<span style="padding-left:${x.deep * 12}px">${x.d === X.dir ? '<b class="ok">' : '<b style="font-weight:400">'}${esc(x.name)}</b></span>` }, { t: 'Файлов', w: '70px', num: true, k: 'n', cls: 'mist', fixed: true }], tree, { select: x => { X.dir = x.d; $('#mid').scrollTop = 0; draw(); }, menu: x => [['Сохранить папку на диск', () => saveFiles(X.list.filter(f => !x.d || f.path.startsWith(x.d + '/')))]] });
+  const q = X.q.trim().toLowerCase();
+  const show = X.show = X.list.filter(f => (!X.dir || f.dir === X.dir || f.dir.startsWith(X.dir + '/')) && (!X.kind || (X.kind === 'changed' ? f.changed : f.kind === X.kind)) && (!q || f.path.toLowerCase().includes(q)));
+  $('#count').textContent = `${num(show.length)} из ${num(X.list.length)}`;
+  const mid = $('#mid');
+  if (X.tiles) {
+    // Картинки грузятся по мере прокрутки, но больше тысячи плиток окно рисует медленно
+    const key = 't' + X.rev + show.length + X.dir + X.kind + q;
+    if (mid._k !== key) { mid._k = key; mid.innerHTML = `<div class="tiles" data-menu="tile">${show.slice(0, 1000).map((f, i) => `<button data-x="${i}" title="${esc(f.path)}">${f.kind === 'image' ? `<img loading="lazy" decoding="async" src="${fileUrl(f)}" alt="">` : `<span class="mist" style="align-self:center">${KINDS[f.kind]}</span>`}<span>${esc(f.name)}</span></button>`).join('') || '<p class="empty">Таких файлов нет.</p>'}</div>${show.length > 1000 ? `<p class="mist s" style="padding:4px 8px">Показана первая тысяча. Выберите папку или уточните поиск.</p>` : ''}`; }
+  } else {
+    if (mid._k !== 'l') { mid._k = 'l'; mid.innerHTML = '<div id="g"></div>'; }
+    grid($('#g'), 'files', [{ t: 'Файл', w: 'minmax(0,2fr)', k: 'name' }, { t: 'Папка', w: 'minmax(0,1.2fr)', k: 'dir', cls: 'mist' }, { t: 'Вид', w: '88px', get: x => KINDS[x.kind], cls: 'mist' }, { t: 'Размер', w: '84px', num: true, k: 'size', html: x => `<span>${kb(x.size)}</span>` }, { t: '', w: '88px', get: x => x.changed ? 'Заменён' : '', cls: 'ok' }], show, { select: pickFile, open: f => f.kind === 'audio' && $('#xview audio')?.play(), menu: fileMenu, empty: 'Таких файлов нет.' });
+  }
+  preview();
+}
+function pickFile(f) { X.cur = f; document.querySelectorAll('.tiles .cur').forEach(x => x.classList.remove('cur')); preview(); }
+async function preview() {
+  const f = X.cur, box = $('#xview'), key = f ? f.id + X.rev + X.fit : 'none';
+  if (!box || X.shown === key) return;
+  X.shown = key;
+  if (!f) { box.innerHTML = '<p class="empty">Выберите файл, и он откроется здесь. Правая кнопка показывает, что с ним можно сделать.</p>'; return; }
+  const u = fileUrl(f), media = ['image', 'audio', 'video', 'font'].includes(f.kind);
+  const view = { image: `<img class="${X.fit ? 'fit' : ''}" src="${u}" alt="${esc(f.name)}" data-fit>`, audio: `<audio controls src="${u}"></audio>`, video: `<video controls src="${u}"></video>`, font: `<div style="font:28px/1.5 obfont;text-align:center;padding:16px"><style>@font-face{font-family:obfont;src:url("${u}")}</style>Съешь ещё этих мягких булок<br>The quick brown fox<br>0123456789</div>` }[f.kind];
+  box.innerHTML = `<div class="shot" id="shot">${view || (f.kind === 'text' ? '<pre></pre>' : '<p class="mist">Показать такой файл нельзя, но можно сохранить.</p>')}</div>
+    <div class="pad"><h2 style="overflow-wrap:anywhere;user-select:text">${esc(f.name)}</h2><p class="mist s" style="overflow-wrap:anywhere">${esc(f.dir || 'корень')}. ${kb(f.size)}<span id="dims"></span>${f.pack ? `. В архиве ${esc(f.pack)}` : ''}${f.changed ? '. <span class="ok">Заменён вами</span>' : ''}</p>
+      <div class="row"><button data-f="save">Сохранить как</button>${media ? '<button data-f="swap">Заменить</button>' : ''}${f.changed && media ? '<button data-f="back">Вернуть исходный</button>' : ''}<button data-f="show">Показать в папке</button></div></div>`;
+  const img = box.querySelector('img'), bad = () => { if (X.shown === key) $('#shot').innerHTML = '<p class="mist">Не получилось открыть файл: он повреждён или в незнакомом формате.</p>'; };
+  if (img) { img.onload = () => { if ($('#dims')) $('#dims').textContent = `. ${img.naturalWidth}×${img.naturalHeight}`; }; img.onerror = bad; }
+  const av = box.querySelector('audio,video');
+  if (av) av.onerror = bad;
+  if (f.kind === 'text') { const t = await run('file_text', { id, path: f.path, pack: f.pack || null }); if (X.shown === key && t !== undefined) box.querySelector('pre').textContent = t; }
+}
+const FILE = {
+  save: async f => { const to = await window.__TAURI__.dialog.save({ title: 'Сохранить файл', defaultPath: f.name }); if (to && await run('files_save', { id, items: [[f.path, f.pack || null]], to }) !== undefined) toast('Сохранено'); },
+  swap: async f => {
+    const from = await window.__TAURI__.dialog.open({ title: 'Чем заменить ' + f.name, filters: [{ name: KINDS[f.kind], extensions: [f.name.split('.').pop()] }] });
+    if (!from || await run('file_replace', { id, path: f.path, pack: f.pack || null, from }) === undefined) return;
+    await again(); toast('Файл заменён. Игра покажет его после перезапуска');
+  },
+  back: async f => { if (await run('file_restore', { id, path: f.path }) !== undefined) { await again(); toast('Исходный файл возвращён'); } },
+  show: f => run('file_show', { id, path: f.path, pack: f.pack || null })
+};
+async function again() { const p = X.cur?.path; await loadFiles(true); X.cur = X.list.find(f => f.path === p) || null; M.img.clear(); if (tab === 'files') draw(); }
+async function saveFiles(list) {
+  if (!list.length) return;
+  const to = await window.__TAURI__.dialog.open({ directory: true, title: `Куда сохранить файлов: ${num(list.length)}` });
+  if (!to) return;
+  hint(`Сохраняем ${num(list.length)}`);
+  const n = await run('files_save', { id, items: list.map(f => [f.path, f.pack || null]), to });
+  hint('');
+  if (n) toast(`Сохранено файлов: ${num(n)}`);
+}
+const fileMenu = f => { const media = ['image', 'audio', 'video', 'font'].includes(f.kind); return [['Сохранить как', () => FILE.save(f)], ['Заменить своим', () => FILE.swap(f), { off: !media }], ['Вернуть исходный', () => FILE.back(f), { off: !(f.changed && media) }], '-', ['Показать в папке', () => FILE.show(f)], ['Копировать имя', () => copy(f.path)]]; };
+MENUS.tile = e => { const b = e.target.closest('[data-x]'); if (!b) return []; const f = X.show[+b.dataset.x]; pickFile(f); b.classList.add('cur'); return fileMenu(f); };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-x],[data-f],[data-xsave],[data-xnew],[data-tiles],[data-fit]');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.x) { pickFile(X.show[+d.x]); b.classList.add('cur'); }
+  else if (d.f) FILE[d.f](X.cur);
+  else if ('xsave' in d) saveFiles(X.show);
+  else if ('xnew' in d) again();
+  else if ('tiles' in d) { X.tiles = !!d.tiles; shape = ''; draw(); }
+  else if ('fit' in d) { X.fit = !X.fit; preview(); }
+});
+document.addEventListener('input', e => { if (e.target.id === 'xq') { X.q = e.target.value; draw(); } });
+document.addEventListener('change', e => { if ('xkind' in e.target.dataset) { X.kind = e.target.value; draw(); } });

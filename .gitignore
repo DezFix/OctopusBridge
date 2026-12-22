@@ -35,3 +35,6 @@ tests/*/real/
 rust/*/target/
 rust/*/*.pyd
 rust/*/libunwind.dll
+
+# ── «Феникс»: схемы, которые tauri создаёт сам ──
+phoenix/app/gen/

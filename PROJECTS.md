@@ -10,6 +10,41 @@
 
 ---
 
+# ЧАСТЬ 0. «ФЕНИКС» (8.0, ветка `phoenix`)
+
+Новая программа с нуля. Код на Python ниже остаётся справочником.
+Проект первой версии: `docs/superpowers/specs/2026-12-22-phoenix-design.md`.
+
+| Где | Что |
+|---|---|
+| `phoenix/core/src/detect.rs` | движок по устройству папки |
+| `phoenix/core/src/{rpgm,renpy,twine,rpa}.rs` | извлечение текста, установка и откат |
+| `phoenix/core/src/mask.rs` | защита кодов игры, словарь терминов |
+| `phoenix/core/src/translate.rs` | Google, Bing, ИИ |
+| `phoenix/core/src/project.rs` | файл `ob_translation/<язык>.json` |
+| `phoenix/core/src/bridge.rs` | мост 127.0.0.1: новые строки, переводы, команды |
+| `phoenix/core/hooks/` | скрипты, которые работают внутри игр |
+| `phoenix/core/src/assets.rs` | файлы игры: список, расшифровка, замена, возврат |
+| `phoenix/core/src/world.rs` | карты и события RPG Maker, запись события |
+| `phoenix/app/src/` | окно, запуск игр, страница Twine |
+| `phoenix/ui/` | интерфейс без сборщика: `grid.js` таблица и меню, `cheats.js`, `map.js` и `tiles.js` карта, `events.js` и `commands.js` события, `files.js`, `app.js` окно |
+
+Проверка, из папки `phoenix`:
+`cargo test`, `node core/tests/hooks.mjs`, `python core/tests/test_renpy_hook.py`.
+Живая сеть: `cargo test --release --test net -- --ignored --nocapture`.
+Сборка, из `phoenix/app`: `cargo tauri build --no-bundle`, готовый файл `phoenix/target/release/octopusbridge.exe`.
+
+Журнал:
+- **2026-12-22.** Первая версия. Замер: 2000 строк через Google за 1,3 с. Проверено на учебных играх с поддельными движками; на настоящих играх ещё нет.
+- **2026-12-22, RPG Maker.** Поведение MV сверено с открытым corescript 1.6, по MZ открытого исходника нет, поэтому различия (`newLineX(textState)`, `isGameActive`) закрыты проверками на наличие. `String.format` в движке собирает и пути к файлам: имена подставляем только во фразы.
+- **2026-12-22, словари игр.** На игре со своим плагином языков совпадало меньше четверти реплик, стало 20645 из 20645; строк вместо 152 тысяч 23. Проверка без вывода текста: `cargo run --release --example count -- <папка игры>`. `core/src/lang.rs` повторяет подмену, `Project::sync` чистит старые файлы перевода (`version` 2).
+- **2026-12-22, интерфейс и карта.** По отзыву: много пустого места, карта умела только телепорт, не было файлов игры. Файлы карт меняются только по кнопке «Записать в игру», рядом остаётся `.ob_backup`. Проверено на выдуманных играх с поддельным движком (окно целиком, около 40 проверок); на настоящих играх ещё нет.
+- **2026-12-22, языки автора и Ren'Py.** `lang::list`, `pick`, `swap`: языки игры, выбор по умолчанию и подмена файла языка в `XMLHttpRequest`. Ren'Py: реплики сводятся с `tl/<язык>` по номеру (`Translate.identifier`, `extract_rpyc_ids` в `rust/ob_renpy_rpyc`), хук подменяет `change_language`. При смене языка перевод ждёт в `<язык>.from-<язык автора>.json`. `Project.version` 3. Выдуманные `.rpyc` для тестов: `python core/tests/make_rpyc.py`. На настоящих играх Ren'Py не проверено.
+- **2026-12-22, Ren'Py 8.** Разбор `.rpyc` проверен на игре 8.3 (147 из 147 скриптов, 36837 строк): `cargo run --release --example scripts -- <папка игры>` показывает причины отказов без текста. Хук прогнан на настоящем движке 8.3 с выдуманной игрой: реплики, `extend`, меню, экраны, язык автора, читы. Ren'Py 6 и 7 на настоящем движке не проверены.
+- **2026-12-22, имена Ren'Py и Twine.** `hook_names`: `prefix_suffix("who")` отдаёт игре оригинал, `names` помнит перевод для `Text.set_text`; проверено на движке 8.3. Twine: `literals` и `phrase` в `core/src/twine.rs`. На копии настоящей игры SugarCube 2.37.3 было 57 строк, стало 1775; из 245 строк на экране заранее есть 155, остальное переводится на ходу. Snowman, Chapbook и Harlowe на настоящих играх не проверены. `Project.version` 4.
+
+---
+
 # ЧАСТЬ 1. КАРТА ПРОЕКТА
 
 ## 1.1 Общее

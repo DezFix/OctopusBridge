@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OctopusBridge",
+  "identifier": "io.github.dezfix.octopusbridge",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "label": "main", "title": "OctopusBridge", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 560, "decorations": false, "dragDropEnabled": true, "backgroundColor": "#0d0c33" }],
+    "security": { "csp": "default-src 'self'; img-src 'self' data: http://obfile.localhost; media-src http://obfile.localhost; font-src 'self' http://obfile.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico"] }
+}

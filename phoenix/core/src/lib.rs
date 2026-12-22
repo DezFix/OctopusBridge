@@ -1,0 +1,51 @@
+//! Ядро «Феникса»: движки, файл перевода, машинный перевод, мост с игрой.
+//! Здесь нет интерфейса, всё проверяется тестами без настоящих игр.
+
+pub mod assets;
+pub mod bridge;
+pub mod detect;
+pub mod files;
+pub mod lang;
+pub mod mask;
+pub mod project;
+pub mod renpy;
+pub mod rpa;
+pub mod rpgm;
+pub mod translate;
+pub mod twine;
+pub mod world;
+
+pub type Res<T> = Result<T, String>;
+
+/// Строка, найденная в игре: оригинал и место, понятное человеку.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub src: String,
+    pub place: String,
+    /// Похоже на служебный ключ: показываем, но сами не переводим.
+    pub skip: bool,
+}
+
+impl Found {
+    pub fn new(src: impl Into<String>, place: impl Into<String>) -> Self {
+        Found { src: src.into(), place: place.into(), skip: false }
+    }
+}
+
+/// Языки, которые в игру вложил сам автор. Пустой код: язык, на котором она написана.
+pub fn langs(game: &detect::Game) -> Vec<lang::Own> {
+    match game.engine {
+        detect::Engine::Renpy => renpy::langs(game),
+        detect::Engine::Rpgm => lang::list(&rpgm::base(&game.root)),
+        detect::Engine::Twine => vec![],
+    }
+}
+
+/// Найти весь переводимый текст игры. `from`: код языка автора из `langs`.
+pub fn extract(game: &detect::Game, from: Option<&str>) -> Res<Vec<Found>> {
+    match game.engine {
+        detect::Engine::Renpy => renpy::extract(game, from),
+        detect::Engine::Rpgm => rpgm::extract(game, from),
+        detect::Engine::Twine => twine::extract(game),
+    }
+}
