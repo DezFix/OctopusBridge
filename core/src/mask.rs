@@ -10,11 +10,14 @@ fn re(cell: &'static OnceLock<Regex>, s: &str) -> &'static Regex {
 fn codes(engine: &str) -> &'static Regex {
     static RENPY: OnceLock<Regex> = OnceLock::new();
     static RPGM: OnceLock<Regex> = OnceLock::new();
+    static GODOT: OnceLock<Regex> = OnceLock::new();
     static TWINE: OnceLock<Regex> = OnceLock::new();
     match engine {
         // [[ и {{ это обычные скобки, [имя!t] подстановка, {b} тег, %(имя)s старый формат
         "renpy" => re(&RENPY, r"\[\[|\{\{|\[[^\[\]\n]+(?:\[[^\[\]\n]*\][^\[\]\n]*)*\]|\{[^{}\n]*\}|%\([A-Za-z_]\w*\)[sdf]|%%|\\?\n"),
         "rpgmaker" => re(&RPGM, r"\n|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+<[^>]*>|\\[A-Za-z]+|\\[^A-Za-z\s]|%\d+|</?[A-Za-z][^<>]{0,40}>|\b(?:HP|MP|TP|SP|EXP)\b"),
+        // [b] и [url=...] разметка, %s и {name} подстановка
+        "godot" => re(&GODOT, r"%%|%[+0-]*\d*(?:\.\d+)?[sdfcxXov]|\{[^{}\n]*\}|\[/?[A-Za-z_][^\[\]\n]*\]|\n"),
         _ => re(&TWINE, r"%\d+"),
     }
 }
@@ -70,6 +73,11 @@ impl Masked {
             self.text = out;
         }
     }
+}
+
+/// Строка без кодов: только то, что читает игрок.
+pub fn strip(engine: &str, s: &str) -> String {
+    codes(engine).replace_all(s, "").into_owned()
 }
 
 pub fn is_cjk(c: char) -> bool {

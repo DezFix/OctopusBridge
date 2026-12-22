@@ -3,6 +3,7 @@
 const CHEATS = {
   rpgmaker: [['main', 'Основное'], ['party', 'Отряд'], ['items', 'Предметы'], ['vars', 'Переменные'], ['flags', 'Переключатели']],
   renpy: [['main', 'Основное'], ['vars', 'Переменные'], ['flags', 'Переключатели'], ['rooms', 'Сцены']],
+  godot: [['main', 'Основное'], ['vars', 'Переменные'], ['flags', 'Переключатели'], ['rooms', 'Сцены']],
   twine: [['main', 'Основное'], ['vars', 'Переменные'], ['flags', 'Переключатели'], ['rooms', 'Места']]
 };
 const PARAMS = ['Макс. HP', 'Макс. MP', 'Атака', 'Защита', 'Маг. атака', 'Маг. защита', 'Ловкость', 'Удача'];
@@ -15,7 +16,7 @@ let cheat = 'main', find = '', kindOf = '', seenVals = new Map(), hero = 0;
 
 function offline(title, text) {
   const wait = st.running;
-  paint('off' + tab + wait, `<div class="empty">${oct(pct(st.stats))}<h1>${wait ? 'Ждём игру' : title}</h1><p>${wait ? 'Игра запускается. Как только она загрузится, здесь всё появится.' : text}</p>${wait ? '' : '<button class="go big" data-a="play">Играть</button>'}</div>`);
+  paint('off' + tab + wait + st.error, `<div class="empty">${oct(pct(st.stats))}<h1>${wait ? 'Ждём игру' : title}</h1><p>${wait ? 'Игра запускается. Как только она загрузится, здесь всё появится.' : text}</p>${wait && st.error ? `<p class="note s">${esc(st.error)}</p>` : ''}${wait ? '' : '<button class="go big" data-a="play">Играть</button>'}</div>`);
 }
 /** Панель сверху и таблица под ней. Панель рисуем один раз, чтобы не сбивать набор текста. */
 function sheetOf(key, tools, body = '<div id="g"></div>') {
@@ -44,6 +45,10 @@ function mainCheats(m, bar) {
   if (game.engine === 'renpy') return paint('m' + JSON.stringify(m), `<div class="view"><div class="bar">${bar}</div><div class="cols"><section><h2>Чтение</h2>${check('skip', 'Пропускать и непрочитанный текст', m.skip)}${check('instant', 'Показывать текст сразу целиком', m.instant)}${check('transitions', 'Без переходов и вспышек', m.transitions)}${check('afm', 'Листать реплики автоматически', m.afm)}${check('rollback', 'Разрешить отмотку назад', m.rollback)}<p class="mist s">Пропуск включается в самой игре клавишей Tab или Ctrl.</p></section>
     <section><h2>Выбор и доступ</h2>${check('choices', 'Показывать закрытые варианты выбора', m.choices)}${check('console', 'Консоль движка, Shift+O в игре', m.console)}<button data-unlock>Открыть галерею и все сцены</button><p class="mist s">Помечает все сцены и картинки просмотренными. Если галерея открывается по своим отметкам автора, ищите их в переключателях: persistent.</p></section>
     <section class="wide"><h2>Экраны автора</h2>${m.screens?.length ? `<div class="row">${m.screens.map(k => cmdBtn('show', esc(k), { id: k })).join('')}</div><div class="row">${cmdBtn('hide', 'Скрыть их')}</div>` : '<p class="mist s">Своих экранов в игре нет.</p>'}</section></div></div>`);
+  if (game.engine === 'godot') return paint('m' + JSON.stringify(m), `<div class="view"><div class="bar">${bar}</div><div class="cols"><section><h2>Время</h2><label class="f">Скорость игры: ×${+m.speed.toFixed(2)}<input type="range" min="0.25" max="8" step="0.25" data-op="speed" value="${m.speed}"></label>${check('pause', 'Остановить игру', m.paused)}<p class="mist s">Скорость ускоряет и печать текста, и анимации.</p></section>
+    <section><h2>Сцена</h2><p class="s" style="overflow-wrap:anywhere">${esc(m.scene.replace('res://', '') || 'Не загружена')}</p><div class="row">${cmdBtn('restart', 'Начать сцену заново', {}, !m.scene)}</div></section>
+    <section class="wide"><h2>Скрытые панели</h2>${m.screens.length ? `<p class="mist s">Автор прячет здесь окна, меню и экраны отладки. Не каждая панель покажет что-то полезное.</p><div class="row">${m.screens.map(k => cmdBtn('show', esc(k.split('/').slice(-2).join('/')), { id: k })).join('')}</div>` : '<p class="mist s">Сейчас в игре скрытых панелей нет.</p>'}${m.opened ? `<div class="row">${cmdBtn('hide', 'Скрыть открытые')}</div>` : ''}</section>
+    <section class="wide"><h2>Состояние</h2><p class="mist s">Движок Godot ${esc(m.info[0])}. Надписей на экране и рядом: ${num(m.info[1])}, из них переведено: ${num(m.info[2])}. В словаре строк: ${num(m.info[3])}.</p></section></div></div>`);
   const o = m.on, key = 'm' + JSON.stringify([o, m.speed, m.noclip, m.battle, m.goldFrozen, m.map, m.screens]);
   const slide = (id, name, v, a, b, attr) => `<label class="f">${name}<input type="range" min="${a}" max="${b}" ${attr}="${id}" value="${v}"></label>`;
   if (paint(key, `<div class="view"><div class="bar">${bar}</div><div class="cols">
@@ -127,10 +132,10 @@ function party(list, bar, live) {
   a.slots.map((type, i) => ({ id: i, type, slot: N.etypes[type] || '№' + type, item: a.equips[i] })));
 }
 function rooms(list, bar) {
-  const renpy = game.engine === 'renpy';
+  const renpy = game.engine !== 'twine';
   sheetOf('rooms', `${bar}${renpy ? '' : cmdBtn('back', 'Шаг назад') + cmdBtn('forward', 'Шаг вперёд') + cmdBtn('refresh', 'Обновить страницу')}${search(renpy ? 'Найти сцену' : 'Найти место')}<span class="mist s n" id="count"></span>`);
   const show = list.filter(n => match(n)).map((name, i) => ({ id: name, name, i: list.indexOf(name) + 1 }));
   const go = async x => { if (!rooms.told && !await ask('Перейти?', 'Игра может не ждать вас там без нужных предметов и событий. Сначала сохранитесь.', 'Перейти')) return; rooms.told = true; send({ op: 'goto', id: x.name }); };
-  grid($('#g'), 'rooms', [{ t: '№', w: '58px', num: true, k: 'i', cls: 'mist' }, { t: renpy ? 'Сцена в порядке автора' : 'Место в истории', k: 'name' }], show, { open: go, menu: x => [['Перейти сюда', () => go(x)]] });
+  grid($('#g'), 'rooms', [{ t: '№', w: '58px', num: true, k: 'i', cls: 'mist' }, { t: game.engine === 'godot' ? 'Файл сцены' : renpy ? 'Сцена в порядке автора' : 'Место в истории', k: 'name' }], show, { open: go, menu: x => [['Перейти сюда', () => go(x)]] });
   $('#count').textContent = `${num(show.length)}. Двойной щелчок переходит`;
 }

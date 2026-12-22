@@ -17,7 +17,9 @@
 | Где | Что |
 |---|---|
 | `core/src/detect.rs` | движок по устройству папки |
-| `core/src/{rpgm,renpy,twine,rpa}.rs` | извлечение текста, установка и откат |
+| `core/src/{rpgm,renpy,godot,twine,rpa}.rs` | извлечение текста, установка и откат |
+| `core/src/{pck,gres,smaz}.rs` | архив Godot, его двоичные ресурсы и сжатые строки, только чтение |
+| `core/src/font.rs` | буквы языка и свой файл шрифта |
 | `rpyc/` | чтение скриптов Ren'Py `.rpyc` |
 | `core/src/mask.rs` | защита кодов игры, словарь терминов |
 | `core/src/translate.rs` | Google, Bing, ИИ |
@@ -30,7 +32,7 @@
 | `ui/` | интерфейс без сборщика: `grid.js` таблица и меню, `cheats.js`, `map.js` и `tiles.js` карта, `events.js` и `commands.js` события, `files.js`, `app.js` окно |
 
 Проверка:
-`cargo test --workspace`, `node core/tests/hooks.mjs`, `python core/tests/test_renpy_hook.py`.
+`cargo test --workspace`, `node core/tests/hooks.mjs`, `python core/tests/test_renpy_hook.py`, `python core/tests/test_godot_hook.py`.
 Живая сеть: `cargo test --release --test net -- --ignored --nocapture`.
 Сборка, из `app`: `cargo tauri build --no-bundle`, готовый файл `target/release/octopusbridge.exe`.
 
@@ -44,3 +46,5 @@
 - **2026-12-22, Ren'Py 8.** Разбор `.rpyc` проверен на игре 8.3 (147 из 147 скриптов, 36837 строк): `cargo run --release --example scripts -- <папка игры>` показывает причины отказов без текста. Хук прогнан на настоящем движке 8.3 с выдуманной игрой: реплики, `extend`, меню, экраны, язык автора, читы. Ren'Py 6 и 7 на настоящем движке не проверены.
 - **2026-12-22, имена Ren'Py и Twine.** `hook_names`: `prefix_suffix("who")` отдаёт игре оригинал, `names` помнит перевод для `Text.set_text`; проверено на движке 8.3. Twine: `literals` и `phrase` в `core/src/twine.rs`. На копии настоящей игры SugarCube 2.37.3 было 57 строк, стало 1775; из 245 строк на экране заранее есть 155, остальное переводится на ходу. Snowman, Chapbook и Harlowe на настоящих играх не проверены. `Project.version` 4.
 - **2026-12-22, старое удалено.** Решение автора: приложение на Python убрано целиком, «Феникс» поднят из `phoenix/` в корень и стал основой проекта. Из старого осталось только чтение `.rpyc` (было `rust/ob_renpy_rpyc`).
+- **2026-12-22, Godot 3 и 4.** Подключаемся через `override.cfg` рядом с exe: движок читает его сам и загружает `ob_translation/ob_octopus.gd`. Архив `.pck` не меняется. Один исходник `core/hooks/godot.gd` на обе версии: строки с пометкой `#3` и `#4` лишние для другой версии и вырезаются. Поведение сверено с открытым исходником версий с 3.2 по 4.8; логика скрипта проверяется в `test_godot_hook.py` на поддельных узлах. **В настоящем движке скрипт ещё не запускался.** Если за 25 секунд связи нет, программа читает журнал движка и пишет причину, беря из него только строки о своём скрипте.
+- **2026-12-22, шрифт Ren'Py.** Если в шрифте игры нет букв языка перевода, хук берёт другой; можно выбрать свой файл. Проверено на движке 8.3.

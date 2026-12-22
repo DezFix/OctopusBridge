@@ -48,12 +48,17 @@ fn status(app: A, id: String, want: String) -> Out<Value> {
 #[tauri::command(async)]
 fn langs(app: A, id: String) -> Out<Value> {
     let g = app.open(&id)?;
-    Ok(json!({"list": g.langs(), "from": g.from()}))
+    Ok(json!({"list": g.langs(), "from": g.from(), "font": g.font()}))
 }
 
 #[tauri::command(async)]
 fn set_from(app: A, id: String, code: String) -> Out<()> {
     app.open(&id)?.set_from(&code)
+}
+
+#[tauri::command(async)]
+fn set_font(app: A, id: String, mode: String, file: Option<PathBuf>) -> Out<Option<String>> {
+    app.open(&id)?.set_font(&mode, file.as_deref())
 }
 
 #[tauri::command(async)]
@@ -251,7 +256,7 @@ fn main_only(commands: impl Fn(Invoke<tauri::Wry>) -> bool) -> impl Fn(Invoke<ta
 
 fn main() {
     let commands = main_only(tauri::generate_handler![
-        library, add, forget, open, status, langs, set_from, scan, translate_all, cancel, rows, edit, translate_row, play, cheat,
+        library, add, forget, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, play, cheat,
         set_shown, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
         places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste
     ]);

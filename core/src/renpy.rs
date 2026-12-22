@@ -13,6 +13,7 @@ const HOOK: &str = include_str!("../hooks/renpy.rpy");
 const MODULE: &str = include_str!("../hooks/renpy_hook.py");
 const FILE: &str = "ob_octopus.rpy";
 const MODULE_FILE: &str = "ob_octopus_hook.py";
+const FONT: &str = "ob_octopus_font.";
 
 /// имя без расширения: (скомпилированный, исходник)
 type Scripts = HashMap<String, (Option<Vec<u8>>, Option<Vec<u8>>)>;
@@ -290,11 +291,21 @@ fn source(t: &str, out: &mut Vec<Found>) {
 }
 
 /// Два файла: модуль с кодом и строка, которая его подключает.
-pub fn install(root: &Path, link: Option<(u16, &str)>, target: &str, from: Option<&str>) -> Res<()> {
+pub fn install(root: &Path, link: Option<(u16, &str)>, target: &str, from: Option<&str>, font: Option<&str>) -> Res<()> {
+    // Свой шрифт человека лежит рядом с переводом, а игре нужна копия в её папке
+    let own = font.filter(|f| !matches!(*f, "always" | "off")).map(|f| root.join(crate::project::DIR).join(f)).filter(|p| p.is_file());
+    let name = own.as_ref().map(|p| format!("{FONT}{}", files::ext(p)));
+    let font = name.as_deref().or(font.filter(|f| matches!(*f, "always" | "off"))).unwrap_or("");
     let from = from.map_or("None".into(), |f| serde_json::to_string(f).unwrap());
     let link = link.map_or("None".into(), |(p, t)| format!("({p}, \"{t}\")"));
-    let py = MODULE.replacen("__LINK__", &link, 1).replacen("__LANG__", &format!("\"{target}\""), 1).replacen("__FROM__", &from, 1);
+    let py = MODULE.replacen("__LINK__", &link, 1).replacen("__LANG__", &format!("\"{target}\""), 1).replacen("__FROM__", &from, 1)
+        .replacen("__FONT__", &format!("\"{font}\""), 1)
+        .replacen("__LETTERS__", &format!("u\"{}\"", crate::font::letters(target)), 1);
     uninstall(root)?;
+    if let (Some(p), Some(n)) = (own, &name) {
+        let d = std::fs::read(&p).map_err(|e| files::err("Шрифт не читается", &p, e))?;
+        files::atomic_write(&root.join("game").join(n), &d)?;
+    }
     files::atomic_write(&root.join("game").join(MODULE_FILE), py.as_bytes())?;
     files::atomic_write(&root.join("game").join(FILE), HOOK.as_bytes())
 }
@@ -302,7 +313,7 @@ pub fn install(root: &Path, link: Option<(u16, &str)>, target: &str, from: Optio
 /// Удаляем и то, что игра собрала из наших файлов сама.
 pub fn uninstall(root: &Path) -> Res<()> {
     let game = root.join("game");
-    for f in [FILE, "ob_octopus.rpyc", MODULE_FILE, "ob_octopus_hook.pyc", "ob_octopus_hook.pyo"] {
+    for f in [FILE, "ob_octopus.rpyc", MODULE_FILE, "ob_octopus_hook.pyc", "ob_octopus_hook.pyo", "ob_octopus_font.ttf", "ob_octopus_font.otf", "ob_octopus_font.ttc"] {
         files::remove(&game.join(f))?;
     }
     for p in files::walk(&game.join("__pycache__")) {

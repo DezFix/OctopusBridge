@@ -271,7 +271,7 @@ fn renpy_full_cycle() {
             assert!(s.contains(&want), "{archived} {want}: {s:?}");
         }
         assert!(!s.iter().any(|x| x.contains("comment") || x.contains("Bonjour") || x.contains("some_key")));
-        renpy::install(d.path(), Some((5, "tok")), "ru", None).unwrap();
+        renpy::install(d.path(), Some((5, "tok")), "ru", None, None).unwrap();
         put(d.path(), "game/ob_octopus.rpyc", "");
         put(d.path(), "game/__pycache__/ob_octopus_hook.cpython-39.pyc", "");
         let py = fs::read_to_string(d.path().join("game/ob_octopus_hook.py")).unwrap();
@@ -557,3 +557,28 @@ fn local_ai() {
 
 /// LZString.compressToBase64 от настроек с языком de-DE.
 const LZ_DE: &str = "N4IghgNg7mCeDOARM8AWIBcAzS8CmANCAEYDmAtgGoD2EAruXpgIwAMrRZ8N9jL7RQLAqgWSVMIQCIM4kEQhgAdqTphSeAMoAXAE5iAJngC0iAKLSQ+HgyYY2rAL5AAA";
+
+#[test]
+fn renpy_own_font() {
+    // Шрифт с одной буквой «Ж» в таблице cmap
+    let mut f = b"\0\x01\0\0\0\x01\0\0\0\0\0\0cmap\0\0\0\0\0\0\0\x1c\0\0\0\x24".to_vec();
+    f.extend(b"\0\0\0\x01\0\x03\0\x01\0\0\0\x0c");
+    for x in [4u16, 0, 0, 4, 0, 0, 0, 0x416, 0xffff, 0, 0x416, 0xffff] {
+        f.extend(x.to_be_bytes());
+    }
+    assert_eq!((ob_core::font::covers(&f, "Ж"), ob_core::font::covers(&f, "Жя"), ob_core::font::covers(b"text", "a")), (Some(true), Some(false), None));
+
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("game")).unwrap();
+    std::fs::create_dir_all(d.path().join("ob_translation")).unwrap();
+    std::fs::write(d.path().join("ob_translation/font.otf"), &f).unwrap();
+    let hook = || std::fs::read_to_string(d.path().join("game/ob_octopus_hook.py")).unwrap();
+    let copy = d.path().join("game/ob_octopus_font.otf");
+    renpy::install(d.path(), None, "uk", None, Some("font.otf")).unwrap();
+    assert!(copy.is_file() && hook().contains("FONT = \"ob_octopus_font.otf\"") && hook().contains("LETTERS = u\"Жяїєґ\""));
+    renpy::install(d.path(), None, "ru", None, Some("off")).unwrap();
+    assert!(!copy.exists() && hook().contains("FONT = \"off\""));
+    // Файл пропал: ведём себя как обычно, а не роняем игру
+    renpy::install(d.path(), None, "ru", None, Some("gone.ttf")).unwrap();
+    assert!(hook().contains("FONT = \"\""));
+}

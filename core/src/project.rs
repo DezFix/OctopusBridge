@@ -54,6 +54,9 @@ pub struct Project {
     /// С какого языка автора переводим. `None`: человек не выбирал.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// Шрифт в игре: `None` сам, если нет букв, `always`, `off` или имя своего файла.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
     pub entries: Vec<Entry>,
     #[serde(skip)]
     index: HashMap<String, usize>,
@@ -87,6 +90,7 @@ impl Project {
         if p.exists() {
             let mut v: Project = serde_json::from_str(&files::read_text(&p)?).map_err(|e| files::err("Файл перевода повреждён", &p, e))?;
             v.reindex();
+            v.font = self.font.take();
             *self = v;
         }
         self.from = Some(to.into());
@@ -101,7 +105,7 @@ impl Project {
     }
 
     pub fn new(engine: &str, target: &str) -> Self {
-        Project { version: SCAN, engine: engine.into(), target: target.into(), from: None, entries: vec![], index: HashMap::new() }
+        Project { version: SCAN, engine: engine.into(), target: target.into(), from: None, font: None, entries: vec![], index: HashMap::new() }
     }
 
     /// Файла нет: пустой проект. Файл повреждён: ошибка, а не тихая потеря правок.

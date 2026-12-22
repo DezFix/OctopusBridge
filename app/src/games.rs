@@ -6,7 +6,7 @@ use ob_core::project::{Project, Stats, Status};
 use ob_core::translate::{self, Config, Provider};
 use ob_core::assets::{self, Assets};
 use ob_core::lang::{self, Own};
-use ob_core::{files, mask, renpy, rpgm, twine, world, Found};
+use ob_core::{files, font, godot, mask, renpy, rpgm, twine, world, Found};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -377,6 +377,37 @@ impl Open {
         r
     }
 
+    pub fn font(&self) -> Option<String> {
+        self.project.lock().unwrap().font.clone()
+    }
+
+    /// Чем рисовать перевод. `file`: свой шрифт, копия ляжет рядом с переводом.
+    /// Возвращает предупреждение, если в нём нет нужных букв.
+    pub fn set_font(&self, mode: &str, file: Option<&Path>) -> Out<Option<String>> {
+        if self.live().is_some() {
+            return Err("Сначала закройте игру.".into());
+        }
+        let mut warn = None;
+        let font = match file {
+            Some(p) => {
+                let d = std::fs::read(p).map_err(|e| format!("Не удалось прочитать {}: {e}", p.display()))?;
+                let target = self.project.lock().unwrap().target.clone();
+                if !font::covers(&d, "A").ok_or("Это не шрифт TTF или OTF.")? || !font::covers(&d, font::letters(&target)).unwrap_or(false) {
+                    warn = Some("В этом шрифте нет части букв языка перевода. Вместо них в игре будут пустые квадраты.".to_string());
+                }
+                let ext = Some(files::ext(p)).filter(|e| matches!(e.as_str(), "ttf" | "otf" | "ttc")).unwrap_or("ttf".into());
+                let name = format!("font.{ext}");
+                files::atomic_write(&self.game.root.join(ob_core::project::DIR).join(&name), &d)?;
+                Some(name)
+            }
+            None => Some(mode.to_string()).filter(|m| matches!(m.as_str(), "always" | "off")),
+        };
+        self.project.lock().unwrap().font = font;
+        self.save()?;
+        self.apply_quietly()?;
+        Ok(warn)
+    }
+
     pub fn scan(&self) -> Out<usize> {
         let found = ob_core::extract(&self.game, self.from().as_deref())?;
         let target = self.app()?.settings().target;
@@ -613,6 +644,7 @@ impl Open {
         match self.game.engine {
             Engine::Rpgm => rpgm::base(&self.game.root).join("js/plugins/OctopusBridge.js").is_file(),
             Engine::Renpy => self.game.root.join("game/ob_octopus.rpy").is_file(),
+            Engine::Godot => godot::installed(&self.game.root),
             Engine::Twine => false,
         }
     }
@@ -634,11 +666,16 @@ impl Open {
                 rpgm::install(root, &dict, token.map(|t| app.server.url(t)).as_deref(), &lang, self.from().as_deref())
             }
             Engine::Rpgm => rpgm::uninstall(root),
-            Engine::Renpy if keep => {
+            Engine::Renpy | Engine::Godot if keep => {
                 let lang = if dict.is_empty() && self.hidden.load(Relaxed) { String::new() } else { self.project.lock().unwrap().target.clone() };
-                renpy::install(root, token.map(|t| (app.server.port, t)), &lang, self.from().as_deref())
+                let font = self.font();
+                if self.game.engine == Engine::Godot {
+                    return godot::install(&self.game, token.map(|t| app.server.url(t)).as_deref(), &lang, self.from().as_deref(), font.as_deref());
+                }
+                renpy::install(root, token.map(|t| (app.server.port, t)), &lang, self.from().as_deref(), font.as_deref())
             }
             Engine::Renpy => renpy::uninstall(root),
+            Engine::Godot => godot::uninstall(root),
         }
     }
 
@@ -684,6 +721,29 @@ impl Open {
             .current_dir(&self.game.root)
             .spawn()
             .map_err(|e| format!("Игра не запустилась: {e}"))?;
+        if self.game.engine == Engine::Godot {
+            // Скрипт для Godot работает не в каждой игре: говорим об этом прямо
+            let (g, session) = (self.clone(), self.live());
+            std::thread::spawn(move || {
+                let Some(s) = session else { return };
+                let mine = || g.live().is_some_and(|l| Arc::ptr_eq(&l, &s));
+                let mut told = false;
+                for sec in 0.. {
+                    std::thread::sleep(Duration::from_secs(1));
+                    if s.met() || !mine() {
+                        break;
+                    }
+                    if sec == 25 {
+                        *g.error.lock().unwrap() = Some(godot::trouble(&g.game.root));
+                        told = true;
+                    }
+                }
+                // Игра просто долго грузилась: жалоба больше не нужна
+                if told && s.met() {
+                    *g.error.lock().unwrap() = None;
+                }
+            });
+        }
         let g = self.clone();
         std::thread::spawn(move || {
             let start = Instant::now();

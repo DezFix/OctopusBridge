@@ -22,7 +22,7 @@ const LOCAL = [
 ];
 const isLocal = u => /^\w+:\/\/(localhost|127\.|192\.168\.|10\.)/.test(u);
 let models = { url: '', list: [], error: '' };
-const TABS = { rpgmaker: ['home', 'text', 'cheats', 'map', 'files'], renpy: ['home', 'text', 'cheats', 'files'], twine: ['home', 'text', 'cheats', 'saves', 'files'] };
+const TABS = { rpgmaker: ['home', 'text', 'cheats', 'map', 'files'], renpy: ['home', 'text', 'cheats', 'files'], godot: ['home', 'text', 'cheats', 'files'], twine: ['home', 'text', 'cheats', 'saves', 'files'] };
 const TITLES = { home: 'Обзор', text: 'Перевод', cheats: 'Читы', map: 'Карта', files: 'Файлы', saves: 'Сохранения' };
 const STATUS = { new: 'Ждёт', done: 'Готово', edited: 'Исправлено', skip: 'Пропущено', broken: 'Коды потеряны' };
 
@@ -86,7 +86,7 @@ async function home() {
   $('#foot').innerHTML = '<span>Игру можно бросить прямо в это окно</span>';
   const list = await run('library') || [];
   if (id) return;
-  $('#main').innerHTML = `<div class="home"><section class="drop">${oct(100)}<h1>Перетащите сюда игру</h1><p class="mist">Папку или exe. Ren'Py, RPG Maker MV и MZ, Twine: движок определится сам.</p><button class="go big" data-a="folder">Выбрать папку игры</button><button class="link" data-a="file">Выбрать exe или html</button></section><section class="pane"><div class="bar"><h2>Мои игры</h2><span class="mist s">${list.length || ''}</span></div><div id="g"></div></section></div>`;
+  $('#main').innerHTML = `<div class="home"><section class="drop">${oct(100)}<h1>Перетащите сюда игру</h1><p class="mist">Папку или exe. Ren'Py, RPG Maker MV и MZ, Godot, Twine: движок определится сам.</p><button class="go big" data-a="folder">Выбрать папку игры</button><button class="link" data-a="file">Выбрать exe или html</button></section><section class="pane"><div class="bar"><h2>Мои игры</h2><span class="mist s">${list.length || ''}</span></div><div id="g"></div></section></div>`;
   const forget = async g => { if (await ask(`Убрать «${g.name}» из списка?`, 'Файлы игры и перевод останутся на месте.', 'Убрать из списка') && await run('forget', { id: g.id }) !== undefined) home(); };
   const play = async g => { await openGame(g.id); if (id === g.id) A.play(); };
   grid($('#g'), 'games', [{ t: 'Игра', w: 'minmax(0,2fr)', k: 'name', html: g => `<b>${esc(g.name)}</b>` }, { t: 'Движок', w: 'minmax(0,1fr)', k: 'label', cls: 'mist' }, { t: 'Перевод', w: '200px', get: g => pct(g.stats), html: g => g.missing ? '<span class="warn">Файлы не найдены</span>' : g.stats.done ? `${bar100(pct(g.stats))}<span class="n">${pct(g.stats)}%</span>` : '<span class="mist">Нет</span>' }, { t: '', w: '96px', fixed: true, html: g => `<button class="link" data-open="${esc(g.id)}">Открыть</button>` }], list, {
@@ -154,7 +154,20 @@ function paint(key, html) {
 
 /* ── Обзор ── */
 /** Языки, которые вложил сам автор: переводить хватит с одного. */
-const G = { list: [], from: null, busy: false };
+const G = { list: [], from: null, font: null, busy: false };
+const FONTS = [['', 'Заменять, если нет букв'], ['always', 'Всегда заменять'], ['off', 'Не менять']];
+async function setFont(mode) {
+  const v = id;
+  let file = null;
+  if (mode === 'own') {
+    file = await window.__TAURI__.dialog.open({ title: 'Шрифт для перевода', filters: [{ name: 'Шрифт', extensions: ['ttf', 'otf', 'ttc'] }] });
+    if (!file) { shape = ''; return draw(); }
+  }
+  const warn = await run('set_font', { id: v, mode, file });
+  if (warn !== undefined) toast(warn || 'Шрифт выбран. Игра покажет его при следующем запуске');
+  const r = await run('langs', { id: v });
+  if (r && id === v) { Object.assign(G, r); shape = ''; draw(); }
+}
 const madeByAuthor = () => G.list.find(l => l.code === G.from && l.short && l.short === cfg.target);
 async function setFrom(code) {
   const v = id;
@@ -170,7 +183,8 @@ function overview() {
   if (paint(key, `<div class="split"><div class="side pad">${oct(p)}<h1 id="pc" class="n"></h1><p class="s" id="cn"></p>
     ${st.error ? `<p class="note s">${esc(st.error)}</p>` : ''}
     ${G.list.length > 1 ? `<label class="f">Язык игры, с которого переводим<select data-from ${st.busy || st.running || G.busy ? 'disabled' : ''}>${options(G.list.map(l => [l.code, esc(l.name)]), G.from)}</select></label><p class="mist s">${madeByAuthor() ? 'Этот перевод уже сделал автор игры, и программа включит его. Переведём только то, что он пропустил.' : 'Автор вложил несколько языков. Игра будет показывать выбранный, остальные не трогаем.'}</p>` : ''}
-    <div class="pick"><label class="f">Перевести на<select data-set="target" ${st.busy ? 'disabled' : ''}>${options(LANGS, cfg.target)}</select></label><label class="f">Переводчик<select data-set="provider" ${st.busy ? 'disabled' : ''}>${options(ENGINES, cfg.provider)}</select></label></div>${cfg.provider === 'ai' ? '<div><button class="link" data-a="settings">Выбрать сервис и модель ИИ</button></div>' : ''}
+    <div class="pick"><label class="f">Перевести на<select data-set="target" ${st.busy ? 'disabled' : ''}>${options(LANGS, cfg.target)}</select></label><label class="f">Переводчик<select data-set="provider" ${st.busy ? 'disabled' : ''}>${options(ENGINES, cfg.provider)}</select></label></div>
+    ${['renpy', 'godot'].includes(game.engine) ? `<label class="f">Шрифт в игре<select data-font ${st.running ? 'disabled' : ''}>${options([...FONTS, ...(G.font?.startsWith('font.') ? [[G.font, 'Свой файл']] : []), ['own', G.font?.startsWith('font.') ? 'Выбрать другой файл…' : 'Выбрать свой файл…']], G.font || '')}</select></label>` : ''}${cfg.provider === 'ai' ? '<div><button class="link" data-a="settings">Выбрать сервис и модель ИИ</button></div>' : ''}
     ${st.busy ? '<button class="big" data-a="stop">Остановить перевод</button>' : ready ? `<button class="go big" data-a="play" ${st.running ? 'disabled' : ''}>Играть</button>` : `<button class="go big" data-a="translate">${s.done ? 'Продолжить перевод' : 'Перевести игру'}</button>`}
     <div class="row">${s.done && !st.busy ? `<button data-a="translate">Поискать новый текст</button>` : ''}${game.engine === 'twine' ? (s.done ? '<button data-a="export">Сохранить отдельной игрой</button>' : '') : s.done ? `<button data-a="${st.hidden ? 'show' : 'hide'}">${st.hidden ? 'Вернуть перевод в игру' : 'Убрать перевод из игры'}</button>` : ''}<button data-a="reveal">Папка игры</button></div></div>
     <div class="pane grow"><div class="bar"><h2>Где в игре текст</h2><span class="mist s">Двойной щелчок открывает строки этого места</span><span class="grow"></span>${s.skipped ? `<button data-filter-open="skip">Служебные строки: ${num(s.skipped)}</button>` : ''}</div><div id="g"></div></div></div>`)) overview.at = 0;
@@ -354,6 +368,7 @@ document.addEventListener('change', async e => {
   const t = e.target, d = t.dataset;
   if (d.set === 'ai_url') pickAi(t.value.trim());
   else if ('from' in d) setFrom(t.value);
+  else if ('font' in d) setFont(t.value);
   else if (d.set) { await setting(d.set, t.value); if (d.set === 'provider' && shape === 'settings') settings(); }
   else if (t.id === 'gloss') setting('glossary', t.value.split('\n').map(l => l.split('=').map(s => s.trim())).filter(p => p.length === 2 && p[0] && p[1]));
   else if ('kind' in d) { kindOf = t.value; draw(); }
@@ -363,7 +378,7 @@ document.addEventListener('change', async e => {
   else if ('freezeGold' in d) send({ op: 'freeze', id: 'gold', on: t.checked, value: +$('#gold').value });
   else if (d.op) send({ op: d.op, value: +t.value });
   else if (d.range) send({ op: 'mode', id: d.range, value: +t.value });
-  else if (d.mode) send(d.mode === 'noclip' || game.engine === 'renpy' ? { op: d.mode, value: t.checked } : { op: 'mode', id: d.mode, value: t.checked });
+  else if (d.mode) send(d.mode === 'noclip' || ['renpy', 'godot'].includes(game.engine) ? { op: d.mode, value: t.checked } : { op: 'mode', id: d.mode, value: t.checked });
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'gold') return e.target.blur();

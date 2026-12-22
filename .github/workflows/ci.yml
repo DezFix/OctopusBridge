@@ -25,7 +25,7 @@ jobs:
 
       - name: Game hooks
         shell: bash
-        run: node core/tests/hooks.mjs && python core/tests/test_renpy_hook.py
+        run: node core/tests/hooks.mjs && python core/tests/test_renpy_hook.py && python core/tests/test_godot_hook.py
 
       - name: Rust tests
         run: cargo test --locked --workspace

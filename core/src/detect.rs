@@ -11,6 +11,8 @@ pub enum Engine {
     Renpy,
     #[serde(rename = "rpgmaker")]
     Rpgm,
+    #[serde(rename = "godot")]
+    Godot,
     #[serde(rename = "twine")]
     Twine,
 }
@@ -20,6 +22,7 @@ impl Engine {
         match self {
             Engine::Renpy => "renpy",
             Engine::Rpgm => "rpgmaker",
+            Engine::Godot => "godot",
             Engine::Twine => "twine",
         }
     }
@@ -61,7 +64,7 @@ pub fn detect(path: &Path) -> Res<Game> {
             _ => {}
         }
     }
-    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker MV и MZ, Twine.".into()))
+    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker MV и MZ, Godot, Twine.".into()))
 }
 
 fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
@@ -86,6 +89,13 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| folder_name(d));
         return game(Engine::Rpgm, crate::rpgm::label(&base), start, title);
+    }
+    if let Some(start) = exe(d, picked) {
+        if let Some(r) = crate::godot::about(&start) {
+            let (label, name) = r?;
+            let name = name.unwrap_or_else(|| start.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            return game(Engine::Godot, label, start, name);
+        }
     }
     if d.join("resources/app.asar").is_file() || d.join("package.nw").is_file() {
         return Err("Файлы игры упакованы в один архив. Такие игры пока не поддерживаются.".into());
@@ -113,7 +123,7 @@ fn exe(d: &Path, picked: Option<&Path>) -> Option<PathBuf> {
     all.sort();
     let rank = |p: &PathBuf| {
         let n = p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
-        let helper = ["unins", "crash", "notification", "python", "setup", "config", "vc_redist", "dxweb"];
+        let helper = ["unins", "crash", "notification", "python", "setup", "config", "console", "vc_redist", "dxweb"];
         if helper.iter().any(|h| n.contains(h)) {
             3
         } else if n.ends_with("-32") {

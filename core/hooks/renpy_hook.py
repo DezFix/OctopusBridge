@@ -17,6 +17,11 @@ LINK = __LINK__
 LANG = __LANG__
 # Язык автора, с которого сделан перевод. None: в игре один язык, "": язык самой игры
 FROM = __FROM__
+# Шрифт: "" заменять, если нет букв, "always" всегда, "off" никогда, иначе имя своего файла
+FONT = __FONT__
+OWN = FONT if FONT not in ("", "always", "off") else None
+# Буквы языка перевода, которые обязаны быть в шрифте
+LETTERS = __LETTERS__
 
 text_type = type(u"")
 texts = (text_type, str)
@@ -229,24 +234,48 @@ def hook_language():
     renpy.exports.change_language = change_language
 
 
-# ── Шрифты: в японских и английских играх часто нет кириллицы ──
+# ── Шрифты: в чужих играх часто нет наших букв ──
 fonts = {}
 
 
-def has_cyrillic(name):
-    """Есть ли в шрифте буква «Ж». Непонятный файл считаем годным."""
-    if name in fonts:
-        return fonts[name]
-    ok = True
+def read_font(name):
+    # В новых версиях шрифты бывают в отдельной папке fonts, а `0@` это номер внутри файла
+    if "@" in name:
+        name = name.split("@", 1)[1]
     try:
         f = renpy.loader.load(name)
-        data = f.read()
-        f.close()
-        ok = cmap_has(data, 0x416)
     except Exception:
-        ok = True
-    fonts[name] = ok
-    return ok
+        f = renpy.loader.load(name, directory="fonts")
+    try:
+        return f.read()
+    finally:
+        f.close()
+
+
+def foreign(name):
+    """Каких букв в шрифте нет: "text" наших, "icons" вообще никаких, None: всё на месте."""
+    if name in fonts:
+        return fonts[name]
+    kind = None
+    try:
+        drawn = [f for k, f in renpy.text.font.image_fonts.items() if k[0] == name]
+    except Exception:
+        drawn = []
+    if drawn:
+        # Шрифт-картинка: в нём ровно те буквы, которые нарисовал автор
+        has = lambda code: any((chr if str is text_type else unichr)(code) in getattr(f, "chars", {}) for f in drawn)  # noqa: F821
+    else:
+        try:
+            data = read_font(name)
+            has = lambda code: cmap_has(data, code)
+        except Exception:
+            has = lambda code: True
+    if not (has(0x41) or has(0x61) or has(0x3042)):
+        kind = "icons"
+    elif not all(has(ord(c)) for c in LETTERS):
+        kind = "text"
+    fonts[name] = kind
+    return kind
 
 
 def cmap_has(d, code):
@@ -281,14 +310,21 @@ def cmap_has(d, code):
 
 
 class FontMap(dict):
-    """Вместо шрифта без кириллицы отдаёт DejaVuSans, он есть в любом Ren'Py."""
+    """Отдаёт замену вместо шрифта, которым перевод не нарисовать.
+
+    DejaVuSans есть в любом Ren'Py. Значки не трогаем: вместо них были бы буквы.
+    """
 
     def get(self, k, default=None):
         try:
             r = dict.get(self, k)
             name = (r or k)[0]
-            if isinstance(name, texts) and not has_cyrillic(name):
-                return ("DejaVuSans.ttf", k[1], k[2])
+            if isinstance(name, texts) and name not in (OWN, "DejaVuSans.ttf", "DejaVuSans-Bold.ttf"):
+                kind = foreign(name)
+                if kind == "text" or kind is None and FONT:
+                    return (OWN or "DejaVuSans.ttf", k[1], k[2])
+            elif OWN and name != OWN and isinstance(name, texts):
+                return (OWN, k[1], k[2])
             if r is not None:
                 return r
         except Exception:
@@ -571,7 +607,7 @@ def start():
             hook_language()
         except Exception:
             pass
-    if LANG in ("ru", "uk", "be", "bg", "sr", "kk"):
+    if LANG and FONT != "off" and (LETTERS or FONT):
         renpy.config.font_replacement_map = FontMap(renpy.config.font_replacement_map)
     if LINK is not None:
         renpy.config.periodic_callbacks.append(tick)

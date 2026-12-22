@@ -5,12 +5,17 @@ pub mod assets;
 pub mod bridge;
 pub mod detect;
 pub mod files;
+pub mod font;
+pub mod godot;
+pub mod gres;
 pub mod lang;
 pub mod mask;
+pub mod pck;
 pub mod project;
 pub mod renpy;
 pub mod rpa;
 pub mod rpgm;
+mod smaz;
 pub mod translate;
 pub mod twine;
 pub mod world;
@@ -37,6 +42,7 @@ pub fn langs(game: &detect::Game) -> Vec<lang::Own> {
     match game.engine {
         detect::Engine::Renpy => renpy::langs(game),
         detect::Engine::Rpgm => lang::list(&rpgm::base(&game.root)),
+        detect::Engine::Godot => godot::langs(game),
         detect::Engine::Twine => vec![],
     }
 }
@@ -46,6 +52,7 @@ pub fn extract(game: &detect::Game, from: Option<&str>) -> Res<Vec<Found>> {
     match game.engine {
         detect::Engine::Renpy => renpy::extract(game, from),
         detect::Engine::Rpgm => rpgm::extract(game, from),
+        detect::Engine::Godot => godot::extract(game, from),
         detect::Engine::Twine => twine::extract(game),
     }
 }

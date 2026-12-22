@@ -4,7 +4,7 @@
 
 <h1 align="center">OctopusBridge</h1>
 
-<p align="center"><b>Translation and cheats for single-player Ren'Py, RPG Maker and Twine games</b></p>
+<p align="center"><b>Translation and cheats for single-player Ren'Py, RPG Maker, Godot and Twine games</b></p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="GPL-3.0"></a>
@@ -37,9 +37,10 @@
 |---|---|
 | RPG Maker MV / MZ | yes |
 | Ren'Py | 8.3; versions 6 and 7 not yet |
+| Godot 3 and 4 | not yet |
 | Twine | SugarCube; Harlowe, Chapbook and Snowman not yet |
 
-**Planned, not supported yet:** Unity, Godot, Wolf RPG, TyranoScript, AjinSyoujyo and plain HTML games. For now they are only in the old version 7.36.
+**Planned, not supported yet:** Unity, Wolf RPG, TyranoScript, AjinSyoujyo and plain HTML games. For now they are only in the old version 7.36.
 
 Not supported: RPG Maker XP, VX and Ace, games packed in `app.asar`, text drawn inside images.
 

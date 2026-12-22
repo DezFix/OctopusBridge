@@ -41,13 +41,15 @@ function filesView() {
   }
   preview();
 }
+/** Архив Godot программа только читает. */
+const canSwap = f => game.engine !== 'godot' && ['image', 'audio', 'video', 'font'].includes(f.kind);
 function pickFile(f) { X.cur = f; document.querySelectorAll('.tiles .cur').forEach(x => x.classList.remove('cur')); preview(); }
 async function preview() {
   const f = X.cur, box = $('#xview'), key = f ? f.id + X.rev + X.fit : 'none';
   if (!box || X.shown === key) return;
   X.shown = key;
   if (!f) { box.innerHTML = '<p class="empty">Выберите файл, и он откроется здесь. Правая кнопка показывает, что с ним можно сделать.</p>'; return; }
-  const u = fileUrl(f), media = ['image', 'audio', 'video', 'font'].includes(f.kind);
+  const u = fileUrl(f), media = canSwap(f);
   const view = { image: `<img class="${X.fit ? 'fit' : ''}" src="${u}" alt="${esc(f.name)}" data-fit>`, audio: `<audio controls src="${u}"></audio>`, video: `<video controls src="${u}"></video>`, font: `<div style="font:28px/1.5 obfont;text-align:center;padding:16px"><style>@font-face{font-family:obfont;src:url("${u}")}</style>Съешь ещё этих мягких булок<br>The quick brown fox<br>0123456789</div>` }[f.kind];
   box.innerHTML = `<div class="shot" id="shot">${view || (f.kind === 'text' ? '<pre></pre>' : '<p class="mist">Показать такой файл нельзя, но можно сохранить.</p>')}</div>
     <div class="pad"><h2 style="overflow-wrap:anywhere;user-select:text">${esc(f.name)}</h2><p class="mist s" style="overflow-wrap:anywhere">${esc(f.dir || 'корень')}. ${kb(f.size)}<span id="dims"></span>${f.pack ? `. В архиве ${esc(f.pack)}` : ''}${f.changed ? '. <span class="ok">Заменён вами</span>' : ''}</p>
@@ -78,7 +80,7 @@ async function saveFiles(list) {
   hint('');
   if (n) toast(`Сохранено файлов: ${num(n)}`);
 }
-const fileMenu = f => { const media = ['image', 'audio', 'video', 'font'].includes(f.kind); return [['Сохранить как', () => FILE.save(f)], ['Заменить своим', () => FILE.swap(f), { off: !media }], ['Вернуть исходный', () => FILE.back(f), { off: !(f.changed && media) }], '-', ['Показать в папке', () => FILE.show(f)], ['Копировать имя', () => copy(f.path)]]; };
+const fileMenu = f => { const media = canSwap(f); return [['Сохранить как', () => FILE.save(f)], ['Заменить своим', () => FILE.swap(f), { off: !media }], ['Вернуть исходный', () => FILE.back(f), { off: !(f.changed && media) }], '-', ['Показать в папке', () => FILE.show(f)], ['Копировать имя', () => copy(f.path)]]; };
 MENUS.tile = e => { const b = e.target.closest('[data-x]'); if (!b) return []; const f = X.show[+b.dataset.x]; pickFile(f); b.classList.add('cur'); return fileMenu(f); };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-x],[data-f],[data-xsave],[data-xnew],[data-tiles],[data-fit]');

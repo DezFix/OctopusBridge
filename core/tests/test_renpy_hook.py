@@ -61,12 +61,12 @@ def font(codes):
     return b"\0\1\0\0" + struct.pack(">HHHH", 1, 0, 0, 0) + b"cmap" + struct.pack(">III", 0, 28, len(cmap)) + cmap
 
 
-files = {"latin.ttf": font([0x41]), "cyr.ttf": font([0x41, 0x416])}
+files = {"latin.ttf": font([0x41]), "cyr.ttf": font([0x41, 0x416, 0x457]), "ru.ttf": font([0x41, 0x416]), "icons.ttf": font([0xe001])}
 import io
-r.loader = types.SimpleNamespace(load=lambda n: io.BytesIO(files[n]))
+r.loader = types.SimpleNamespace(load=lambda n, directory=None: io.BytesIO(files[n]))
 sys.modules["renpy"] = r
 m = types.ModuleType("hook")
-exec(compile(src.replace("__LINK__", '(1, "t")', 1).replace("__LANG__", '"ru"', 1).replace("__FROM__", "None", 1), "hook", "exec"), m.__dict__)
+exec(compile(src.replace("__FONT__", "''", 1).replace("__LETTERS__", "u'Жї'", 1).replace("__LINK__", '(1, "t")', 1).replace("__LANG__", '"ru"', 1).replace("__FROM__", "None", 1), "hook", "exec"), m.__dict__)
 m.post = lambda obj: (_ for _ in ()).throw(IOError())
 m.time = types.SimpleNamespace(sleep=lambda s: (_ for _ in ()).throw(SystemExit()), time=__import__("time").time)
 m.start()
@@ -82,6 +82,18 @@ assert r.config.say_menu_text_filter("Hello [name]") == "Привет [name]"
 f = r.config.font_replacement_map
 assert f.get(("latin.ttf", True, False), None) == ("DejaVuSans.ttf", True, False)
 assert f.get(("cyr.ttf", False, False), 7) == 7 and f.get(("missing.ttf", 0, 0), 8) == 8
+if not hasattr(r, "text"):
+    r.text = types.SimpleNamespace()
+r.text.font = types.SimpleNamespace(image_fonts={("drawn", 20, False, False): types.SimpleNamespace(chars={"A": 1})})
+# Нет украинской буквы, номер внутри файла, шрифт-картинка: заменяем. Значки оставляем
+for name in ("ru.ttf", "0@latin.ttf", "drawn"):
+    assert f.get((name, 0, 0), None) == ("DejaVuSans.ttf", 0, 0), name
+assert f.get(("icons.ttf", 0, 0), 9) == 9
+m.FONT = "always"
+assert f.get(("cyr.ttf", 0, 0), 7) == ("DejaVuSans.ttf", 0, 0) and f.get(("icons.ttf", 0, 0), 9) == 9
+m.FONT = m.OWN = "own.ttf"
+assert f.get(("cyr.ttf", 0, 0), 7) == f.get(("DejaVuSans.ttf", 0, 0), 7) == ("own.ttf", 0, 0) and f.get(("own.ttf", 0, 0), 5) == 5
+m.FONT, m.OWN = "", None
 
 m.box["want"] = "vars"
 m.box["cmds"] = [{"op": "set", "id": '["gold"]', "value": 9}, {"op": "set", "id": '["hero", "a", "hp"]', "value": 77},
@@ -112,7 +124,7 @@ r2.change_language = r.exports.change_language = lambda language, force=False: l
 r.config.say_menu_text_filter = None
 del r._ob_octopus
 m = types.ModuleType("hook2")
-exec(compile(src.replace("__LINK__", '(1, "t")', 1).replace("__LANG__", '"ru"', 1).replace("__FROM__", '"english"', 1), "hook", "exec"), m.__dict__)
+exec(compile(src.replace("__FONT__", "''", 1).replace("__LETTERS__", "u'Жї'", 1).replace("__LINK__", '(1, "t")', 1).replace("__LANG__", '"ru"', 1).replace("__FROM__", '"english"', 1), "hook", "exec"), m.__dict__)
 m.threading = types.SimpleNamespace(Thread=lambda target: types.SimpleNamespace(start=lambda: None))
 m.start()
 r.exports.change_language("japanese", force=True)

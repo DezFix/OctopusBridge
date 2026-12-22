@@ -4,7 +4,7 @@
 
 <h1 align="center">OctopusBridge</h1>
 
-<p align="center"><b>Перевод и читы для одиночных игр на Ren'Py, RPG Maker и Twine</b></p>
+<p align="center"><b>Перевод и читы для одиночных игр на Ren'Py, RPG Maker, Godot и Twine</b></p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="GPL-3.0"></a>
@@ -37,9 +37,10 @@
 |---|---|
 | RPG Maker MV / MZ | да |
 | Ren'Py | 8.3; версии 6 и 7 ещё нет |
+| Godot 3 и 4 | ещё нет |
 | Twine | SugarCube; Harlowe, Chapbook и Snowman ещё нет |
 
-**В планах, пока не поддерживаются:** Unity, Godot, Wolf RPG, TyranoScript, AjinSyoujyo и обычные HTML-игры. Пока они есть только в старой версии 7.36.
+**В планах, пока не поддерживаются:** Unity, Wolf RPG, TyranoScript, AjinSyoujyo и обычные HTML-игры. Пока они есть только в старой версии 7.36.
 
 Не поддерживаются: RPG Maker XP, VX и Ace, игры в `app.asar`, текст на картинках.
 
