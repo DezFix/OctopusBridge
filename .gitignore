@@ -1,40 +1,17 @@
-# ── Python ──
+# Сборка
+/target/
+/app/gen/
+
+# Python: только проверка хука Ren'Py
 __pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-.pytest_cache/
-.python-version
 
-# ── Сборка (PyInstaller / Inno Setup) ──
-build/
-dist/
-installer/
-*.spec.tmp
-
-# ── Локальные данные ──
-TEMP/
-projects/
-TZ.md
-crash.log
+# Локальное
 *.log
-
-# ── IDE / OS ──
 .idea/
 .vscode/
-*.swp
 .DS_Store
 Thumbs.db
 
-# ── Тесты на реальных играх: только локальные, не в репозиторий ──
+# Настоящие игры в репозиторий не кладём
 tests/real/
-tests/*/real/
-
-# ── Rust (задача C: порты парсеров; тулчейн — rustup stable-gnullvm) ──
-rust/*/target/
-rust/*/*.pyd
-rust/*/libunwind.dll
-
-# ── «Феникс»: схемы, которые tauri создаёт сам ──
-phoenix/app/gen/
+ob_translation/

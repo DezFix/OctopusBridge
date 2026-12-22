@@ -1,0 +1,13 @@
+[package]
+name = "ob_renpy_rpyc"
+version.workspace = true
+edition.workspace = true
+description = "Чтение скриптов Ren'Py (.rpyc) без самого Ren'Py: распаковка, pickle и извлечение строк"
+license.workspace = true
+
+[dependencies]
+flate2 = "1"
+
+[lib]
+name = "ob_renpy_rpyc"
+path = "src/lib.rs"

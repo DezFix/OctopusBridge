@@ -1,136 +1,66 @@
 <p align="center">
-  <a href="https://github.com/DezFix/OctopusBridge/blob/main/assets/ico.ico">
-    <img src="https://github.com/DezFix/OctopusBridge/raw/main/assets/ico.ico" width="96" alt="OctopusBridge logo">
-  </a>
+  <img src="ui/emblem.png" width="160" alt="OctopusBridge">
 </p>
 
 <h1 align="center">OctopusBridge</h1>
 
-<p align="center">
-  <b>AI-powered translation & modding tool for Twine, Ren'Py, RPG Maker and Tyrano games</b>
-</p>
+<p align="center"><b>Translation and cheats for single-player Ren'Py, RPG Maker and Twine games</b></p>
 
 <p align="center">
-  <a href="https://github.com/DezFix/OctopusBridge/blob/main/LICENSE">
-    <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License">
-  </a>
-  <a href="https://github.com/DezFix/OctopusBridge/releases">
-    <img src="https://img.shields.io/github/v/release/DezFix/OctopusBridge?color=blue" alt="Release">
-  </a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="Platform">
-  <img src="https://img.shields.io/badge/lang-RU%20%7C%20EN-lightgrey" alt="Languages">
-  <a href="https://ko-fi.com/k_k">
-    <img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi">
-  </a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="GPL-3.0"></a>
+  <a href="https://github.com/DezFix/OctopusBridge/releases"><img src="https://img.shields.io/github/v/release/DezFix/OctopusBridge?include_prereleases&color=blue" alt="Release"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="Windows 10/11">
+  <a href="https://ko-fi.com/k_k"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/DezFix/OctopusBridge/blob/main/README.ru.md">Русская версия</a>
-</p>
+<p align="center"><a href="README.ru.md">Русская версия</a></p>
 
-<!-- 🖼️ Drop a GIF or screenshot of the app here — this is the single highest-impact addition you can make.
-     Something like: open a project → extract text → translate → apply, 5–10 seconds, looping.
-     ![demo](docs/demo.gif) -->
+> **Version 8 is an early alpha**, rewritten from scratch in Rust. The interface is in Russian only for now. The old Python version (7.36) is still available on the [releases page](https://github.com/DezFix/OctopusBridge/releases).
 
-> **⚠️ Work in progress.** OctopusBridge is under active development. Bugs, crashes and corrupted translations are possible, especially for the **Twine** engine. Always keep a backup of your game before translating, and report any issues you find.
-
----
-
-## Table of contents
-
-- [What it does](#what-it-does)
-- [Features](#features)
-- [Supported engines](#supported-engines)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Quick start](#quick-start)
-- [Notes](#notes)
-- [License](#license)
-
----
+![Overview](docs/screenshots/overview.png)
 
 ## What it does
 
-OctopusBridge translates and mods PC games. Translation is **batch-based**: text is extracted from the game files, translated, and written back before the game is launched — no manual copy-pasting, no editing the game's source files by hand.
+- **Translates the whole game before you play.** Text is collected from the game files and translated in parallel batches. Anything that appears only at run time is translated while you play.
+- **Leaves the game text alone.** The translation is stored in `ob_translation` next to the game, not written into its files.
+- **Free translators, no keys.** Google, Yandex and Bing, switched automatically. Any OpenAI-compatible AI service is optional.
+- **A table you can edit.** Original, translation, place and status, with editing right in the cell.
+- **Cheats while the game runs.** Money, items, variables, switches, scenes, speed and more, depending on the engine.
+- **Game files and maps.** View, export and replace images, sound and fonts. RPG Maker maps are drawn with their events, which you can edit.
 
----
-
-## Features
-
-|  |  |
-|---|---|
-| ⚡ **Fast batch translation** | Up to 100 lines per batch, several batches in parallel — ~28,600 lines/min on Google's free endpoints. |
-| 🤖 **AI-assisted & free options** | No keys, no sign-up needed (free Google/Bing endpoints). For heavy workloads, connect any OpenAI-compatible API. |
-| 🎮 **In-game cheats & tools** | Variables, gold, teleport, map editor, save editor, resource browser, font patch — per engine. |
-| 📚 **Glossary & translation memory** | Shared SQLite database across all your projects, with automatic game-code masking (`\C[8]`, `<center>`, …). |
-| 🧠 **AI corrector** | Polishes translations using glossary + context, and shows you a diff to review before applying. |
-| 🌙 **Clean UI** | Dark theme, Russian/English, system tray, drag-and-drop, built-in changelog. |
-
----
-
-## Screenshots
-
-![Project list](assets/screenshots/home.png)
-![Translation](assets/screenshots/translate.png)
-![Main window](assets/screenshots/main.png)
-![RPG Maker cheats](assets/screenshots/Cheats-rpg.png)
-![Map editor](assets/screenshots/Map-rpg.png)
-![Resource browser](assets/screenshots/Resource.png)
-![Save editor (Twine)](assets/screenshots/Save%20editor%20Tvine.png)
-
----
+![Cheats](docs/screenshots/cheats.png)
+![Map](docs/screenshots/map.png)
 
 ## Supported engines
 
-| Engine | Status |
+| Engine | Tested on real games |
 |---|---|
-| RPG Maker MV / MZ | ✅ Stable (incl. Electron builds with `app.asar`) |
-| Ren'Py | ✅ Stable |
-| TyranoScript / TyranoBuilder | ✅ Supported |
-| Twine (SugarCube) | 🧪 Experimental |
-| Wolf RPG Editor | 🧪 Experimental (file translation + font, no cheats) |
+| RPG Maker MV / MZ | yes |
+| Ren'Py | 8.3; versions 6 and 7 not yet |
+| Twine | SugarCube; Harlowe, Chapbook and Snowman not yet |
 
----
+Not supported: RPG Maker XP, VX and Ace, games packed in `app.asar`, text drawn inside images.
 
-## Requirements
+## How to use
 
-- Windows 10/11 (64-bit)
-- ~500 MB of free disk space
+1. Download the exe from the [releases page](https://github.com/DezFix/OctopusBridge/releases). No installation needed. It is unsigned, so Windows may warn you: **More info**, then **Run anyway**.
+2. Drop the game folder or its exe into the window.
+3. Press **Перевести игру** (translate), then **Играть** (play).
 
----
+Keep a copy of your saves and only modify games you are allowed to.
 
-## Installation
+## Build
 
-1. Download `OctopusBridge.exe` from the [releases page](https://github.com/DezFix/OctopusBridge/releases) and run it.
+You need Rust and WebView2 (already part of Windows 11).
 
-> The EXE is unsigned — Windows SmartScreen may show a warning. Click **"More info" → "Run anyway"**.
+```powershell
+cargo install tauri-cli --version "^2"
+cd app
+cargo tauri build --no-bundle
+```
 
----
-
-## Quick start
-
-1. **Open a game** — drag the game folder or `Game.exe` into the app window (or use the "Projects" tab).
-2. **Translate** — go to the "File translation" tab, extract the text, press **Translate**, then **Apply** to write it back into the game.
-3. **Cheats / maps / saves** — available in the engine tabs once a project is open. Cheats and maps work with a running game; the save editor works directly with save files.
-
----
-
-## Notes
-
-- Google/Bing are unofficial free endpoints — no keys required, but volume may be limited. For large projects, connect an AI provider in settings.
-- Injections modify the game process in memory — only use this tool on games you own or are authorized to modify.
-- Full changelog: [CHANGELOG.md](https://github.com/DezFix/OctopusBridge/blob/main/CHANGELOG.md)
-
----
+The file appears in `target/release/octopusbridge.exe`.
 
 ## License
 
-GPL-3.0 — see [LICENSE](https://github.com/DezFix/OctopusBridge/blob/main/LICENSE). Projects you create with the app remain yours.
-
----
-
-<p align="center">
-  ⭐ If OctopusBridge helped you, consider starring the repo — it helps others find it.<br>
-  Found a bug? <a href="https://github.com/DezFix/OctopusBridge/issues">Open an issue</a> ·
-  Want to support development? <a href="https://ko-fi.com/k_k">Buy me a coffee on Ko-fi</a>
-</p>
+[GPL-3.0](LICENSE). Found a bug? [Open an issue](https://github.com/DezFix/OctopusBridge/issues). Want to help development? [Ko-fi](https://ko-fi.com/k_k).

@@ -15,20 +15,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-          cache: pip
 
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
 
-      - name: Run tests
-        run: python run_tests.py
+      - name: Game hooks
+        shell: bash
+        run: node core/tests/hooks.mjs && python core/tests/test_renpy_hook.py
 
-      - name: Build EXE (PyInstaller)
-        run: python build_app.py --no-clean
+      - name: Rust tests
+        run: cargo test --locked --workspace
+
+      - name: Build EXE
+        run: cargo build --release --locked -p octopusbridge --features tauri/custom-protocol
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: OctopusBridge-exe
-          path: dist/*.exe
+          path: target/release/octopusbridge.exe
           if-no-files-found: error

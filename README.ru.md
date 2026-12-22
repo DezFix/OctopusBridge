@@ -1,136 +1,66 @@
 <p align="center">
-  <a href="https://github.com/DezFix/OctopusBridge/blob/main/assets/ico.ico">
-    <img src="https://github.com/DezFix/OctopusBridge/raw/main/assets/ico.ico" width="96" alt="Логотип OctopusBridge">
-  </a>
+  <img src="ui/emblem.png" width="160" alt="OctopusBridge">
 </p>
 
 <h1 align="center">OctopusBridge</h1>
 
-<p align="center">
-  <b>Инструмент перевода и модификации игр на Twine, Ren'Py, RPG Maker и Tyrano</b>
-</p>
+<p align="center"><b>Перевод и читы для одиночных игр на Ren'Py, RPG Maker и Twine</b></p>
 
 <p align="center">
-  <a href="https://github.com/DezFix/OctopusBridge/blob/main/LICENSE">
-    <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="Лицензия">
-  </a>
-  <a href="https://github.com/DezFix/OctopusBridge/releases">
-    <img src="https://img.shields.io/github/v/release/DezFix/OctopusBridge?color=blue" alt="Релизы">
-  </a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="Платформа">
-  <img src="https://img.shields.io/badge/lang-RU%20%7C%20EN-lightgrey" alt="Языки">
-  <a href="https://ko-fi.com/k_k">
-    <img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi">
-  </a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="GPL-3.0"></a>
+  <a href="https://github.com/DezFix/OctopusBridge/releases"><img src="https://img.shields.io/github/v/release/DezFix/OctopusBridge?include_prereleases&color=blue" alt="Release"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="Windows 10/11">
+  <a href="https://ko-fi.com/k_k"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/DezFix/OctopusBridge/blob/main/README.md">English version</a>
-</p>
+<p align="center"><a href="README.md">English version</a></p>
 
-<!-- 🖼️ Лучшее, что можно сделать — GIF или скриншот приложения: открыли проект → извлекли текст → перевели → применили, 5–10 секунд, по кругу.
-     ![demo](docs/demo.gif) -->
+> **Версия 8 — ранняя альфа**, написана с нуля на Rust. Старая версия на Python (7.36) осталась на [странице релизов](https://github.com/DezFix/OctopusBridge/releases).
 
-> **⚠️ В разработке.** OctopusBridge активно дорабатывается. Возможны баги, падения и повреждённые переводы, особенно для движка **Twine**. Перед переводом всегда делайте резервную копию игры и сообщайте о найденных проблемах.
+![Обзор](docs/screenshots/overview.png)
 
----
+## Что умеет
 
-## Оглавление
+- **Переводит игру целиком до запуска.** Текст собирается из файлов игры и переводится пачками параллельно. То, что появляется только во время игры, переводится на ходу.
+- **Не переписывает текст игры.** Перевод лежит рядом с игрой, в папке `ob_translation`.
+- **Бесплатные переводчики без ключей.** Google, Яндекс и Bing, переключаются сами. ИИ по желанию: любой сервис, совместимый с OpenAI.
+- **Таблица с правкой.** Оригинал, перевод, место и статус, исправить можно прямо в ячейке.
+- **Читы во время игры.** Деньги, предметы, переменные, переключатели, сцены, скорость и другое, зависит от движка.
+- **Файлы и карты.** Просмотр, сохранение и замена картинок, звука и шрифтов. Карты RPG Maker с событиями, которые можно менять.
 
-- [Что это](#что-это)
-- [Возможности](#возможности)
-- [Скриншоты](#скриншоты)
-- [Поддерживаемые движки](#поддерживаемые-движки)
-- [Требования](#требования)
-- [Установка](#установка)
-- [Быстрый старт](#быстрый-старт)
-- [Примечания](#примечания)
-- [Лицензия](#лицензия)
+![Читы](docs/screenshots/cheats.png)
+![Карта](docs/screenshots/map.png)
 
----
+## Движки
 
-## Что это
-
-OctopusBridge переводит и модифицирует игры на ПК. Перевод **пакетный**: текст извлекается из файлов игры, переводится и записывается обратно до запуска игры — без ручного копирования и правки исходников игры.
-
----
-
-## Возможности
-
-|  |  |
+| Движок | Проверено на настоящих играх |
 |---|---|
-| ⚡ **Быстрый пакетный перевод** | До 100 строк в пакете, несколько пакетов параллельно — ~28 600 строк/мин на бесплатных endpoints Google. |
-| 🤖 **AI и бесплатные варианты** | Без ключей и регистрации (бесплатные endpoints Google/Bing). Для больших объёмов — любой OpenAI-совместимый API. |
-| 🎮 **Читы и инструменты в игре** | Переменные, золото, телепорт, редактор карт, редактор сейвов, просмотр ресурсов, патч шрифта — в зависимости от движка. |
-| 📚 **Глоссарий и память переводов** | Общая база SQLite для всех проектов, автоматическое маскирование игровых кодов (`\C[8]`, `<center>`, …). |
-| 🧠 **AI-корректор** | Полирует переводы с учётом глоссария и контекста, показывает дифф для проверки перед применением. |
-| 🌙 **Аккуратный интерфейс** | Тёмная тема, русский/английский, системный трей, drag-and-drop, встроенный чейнджлог. |
+| RPG Maker MV / MZ | да |
+| Ren'Py | 8.3; версии 6 и 7 ещё нет |
+| Twine | SugarCube; Harlowe, Chapbook и Snowman ещё нет |
 
----
+Не поддерживаются: RPG Maker XP, VX и Ace, игры в `app.asar`, текст на картинках.
 
-## Скриншоты
+## Как пользоваться
 
-![Список проектов](assets/screenshots/home.png)
-![Перевод](assets/screenshots/translate.png)
-![Главное окно](assets/screenshots/main.png)
-![Читы RPG Maker](assets/screenshots/Cheats-rpg.png)
-![Редактор карт](assets/screenshots/Map-rpg.png)
-![Просмотр ресурсов](assets/screenshots/Resource.png)
-![Редактор сейвов (Twine)](assets/screenshots/Save%20editor%20Tvine.png)
+1. Скачай exe со [страницы релизов](https://github.com/DezFix/OctopusBridge/releases), установка не нужна. Файл не подписан, поэтому Windows может предупредить: **Подробнее**, затем **Выполнить в любом случае**.
+2. Перетащи в окно папку игры или её exe.
+3. Нажми **Перевести игру**, потом **Играть**.
 
----
+Храни копию сохранений и меняй только те игры, которые тебе можно менять.
 
-## Поддерживаемые движки
+## Сборка
 
-| Движок | Статус |
-|---|---|
-| RPG Maker MV / MZ | ✅ Стабильно (в т. ч. Electron-сборки с `app.asar`) |
-| Ren'Py | ✅ Стабильно |
-| TyranoScript / TyranoBuilder | ✅ Поддерживается |
-| Twine (SugarCube) | 🧪 Экспериментально |
-| Wolf RPG Editor | 🧪 Экспериментально (перевод файлов + шрифт, без читов) |
+Нужны Rust и WebView2 (в Windows 11 он уже есть).
 
----
+```powershell
+cargo install tauri-cli --version "^2"
+cd app
+cargo tauri build --no-bundle
+```
 
-## Требования
-
-- Windows 10/11 (64-бит)
-- ~500 МБ свободного места на диске
-
----
-
-## Установка
-
-1. Скачайте `OctopusBridge.exe` со [страницы релизов](https://github.com/DezFix/OctopusBridge/releases) и запустите.
-
-> EXE не подписан — Windows SmartScreen может показать предупреждение. Нажмите **«Подробнее» → «Выполнить в любом случае»**.
-
----
-
-## Быстрый старт
-
-1. **Откройте игру** — перетащите папку игры или `Game.exe` в окно приложения (или используйте вкладку «Проекты»).
-2. **Переведите** — вкладка «Перевод файлов»: извлеките текст, нажмите **«Перевод»**, затем **«Применить»**, чтобы записать его обратно в игру.
-3. **Читы / карты / сейвы** — доступны во вкладках движка после открытия проекта. Читы и карты работают с запущенной игрой, редактор сейвов — напрямую с файлами сохранений.
-
----
-
-## Примечания
-
-- Google/Bing — неофициальные бесплатные endpoints: ключи не нужны, но объём может быть ограничен. Для больших проектов подключите AI-провайдера в настройках.
-- Инъекции изменяют процесс игры в памяти — используйте инструмент только на играх, которые вам принадлежат или которые вам разрешено модифицировать.
-- Полный чейнджлог: [CHANGELOG.md](https://github.com/DezFix/OctopusBridge/blob/main/CHANGELOG.md)
-
----
+Готовый файл: `target/release/octopusbridge.exe`.
 
 ## Лицензия
 
-GPL-3.0 — см. [LICENSE](https://github.com/DezFix/OctopusBridge/blob/main/LICENSE). Проекты, которые вы создаёте в приложении, остаются вашими.
-
----
-
-<p align="center">
-  ⭐ Если OctopusBridge вам помог — поставьте звёздочку репозиторию, это помогает другим его найти.<br>
-  Нашли баг? <a href="https://github.com/DezFix/OctopusBridge/issues">Откройте issue</a> ·
-  Хотите поддержать разработку? <a href="https://ko-fi.com/k_k">Кофе на Ko-fi</a>
-</p>
+[GPL-3.0](LICENSE). Нашёл ошибку? [Напиши](https://github.com/DezFix/OctopusBridge/issues). Хочешь помочь развитию? [Ko-fi](https://ko-fi.com/k_k).
