@@ -69,6 +69,15 @@ pub struct Entry {
 /// обязан быть кортежем длины ≥ 2 (как `(data, stmts)` у Ren'Py), иначе —
 /// `Err` (Python в этом случае молча берёт следующий слот / `None`).
 pub fn extract_rpyc(data: &[u8]) -> Result<Vec<Entry>, RpycError> {
+    stmts(data).map(|v| extract::walk_labeled(&v))
+}
+
+/// То же, но в `label` номер перевода: см. [`extract::walk_ids`].
+pub fn extract_rpyc_ids(data: &[u8]) -> Result<Vec<Entry>, RpycError> {
+    stmts(data).map(|v| extract::walk_ids(&v))
+}
+
+fn stmts(data: &[u8]) -> Result<pickle::Value, RpycError> {
     let payload = framing::unframe(data)?;
     let root = pickle::loads(&payload)?;
     let stmts = match root.store.nodes.get(root.root) {
@@ -79,8 +88,7 @@ pub fn extract_rpyc(data: &[u8]) -> Result<Vec<Entry>, RpycError> {
             ));
         }
     };
-    let sub = pickle::Value { store: root.store, root: stmts };
-    Ok(extract::walk_labeled(&sub))
+    Ok(pickle::Value { store: root.store, root: stmts })
 }
 
 #[cfg(test)]

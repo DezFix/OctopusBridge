@@ -238,8 +238,9 @@ fn pickle_global_whitelist() {
     }
     loads(&b"ccopyreg\n__newobj__\n.".to_vec());
     loads(&b"cbuiltins\nlist\n.".to_vec());
-    let e = loads_err(b"cos\nsystem\n.");
-    assert!(matches!(e, RpycError::Unsafe(_)));
+    // Чужое имя становится пустышкой: ни импорта, ни вызова.
+    let v = loads(b"cos\nsystem\n(X\x03\x00\x00\x00dirtR.");
+    assert!(matches!(&v.store.nodes[v.root], pickle::Node::Object { .. }));
     let e = loads_err(b"cbuiltins\neval\n.");
     assert!(matches!(e, RpycError::Unsafe(_)));
     // _codecs.encode — исключение (его испускает сам pickler для bytes).
@@ -264,10 +265,9 @@ fn pickle_py2_names_like_eternal() {
         }
         _ => panic!("ожидался mock-класс"),
     }
-    // __builtin__.<safe> — ВЕСЬ unpickle в отказ (базовый find_class
-    // не импортирует __builtin__ на py3).
-    let e = loads_err(b"c__builtin__\nset\n.");
-    assert!(matches!(e, RpycError::Decode(_)));
+    // Ren'Py 7 и 8 пишет встроенные типы под именем Python 2.
+    let v = loads(b"\x80\x02c__builtin__\nset\n]q\x00(K\x01K\x02e\x85q\x01R.");
+    assert!(matches!(&v.store.nodes[v.root], pickle::Node::Set(s) if s.len() == 2));
     // __builtin__.object и builtins.object — mock (база _reconstructor
     // в proto 0/1 и `object()` — безвредны, эталон мокает).
     for raw in [
@@ -422,4 +422,27 @@ fn pyparse_debug_dump() {
         }
         println!("OUT {src:?} => {:?}", pyparse::py_string_literals(src));
     }
+}
+
+#[test]
+fn renpy8_containers() {
+    // defaultdict(list), RevertableList и список из кода самой игры
+    let v = loads(b"\x80\x02ccollections\ndefaultdict\nc__builtin__\nlist\n\x85R(K\x01K\x02u.");
+    assert!(matches!(&v.store.nodes[v.root], pickle::Node::Dict(d) if d.items.len() == 1));
+    for cls in ["renpy.revertable\nRevertableList", "store.mygame\nItems"] {
+        let raw = [b"\x80\x02c".as_slice(), cls.as_bytes(), b"\n)\x81(K\x01K\x02e."].concat();
+        let v = loads(&raw);
+        assert!(matches!(&v.store.nodes[v.root], pickle::Node::List(l) if l.len() == 2), "{cls}");
+    }
+}
+
+#[test]
+fn framing_big_script() {
+    // Хорошо сжатый скрипт больше буфера: вход кончается раньше выхода
+    let body: Vec<u8> = (0..300_000u32).map(|i| (i / 700) as u8).collect();
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    std::io::Write::write_all(&mut z, &body).unwrap();
+    let z = z.finish().unwrap();
+    assert_eq!(framing::unframe(&z).unwrap(), body);
+    assert!(framing::unframe(&z[..z.len() / 2]).is_err());
 }

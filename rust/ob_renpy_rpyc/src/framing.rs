@@ -38,7 +38,7 @@ fn inflate_zlib(data: &[u8]) -> Result<Vec<u8>, RpycError> {
         let before_in = dec.total_in();
         let before_out = dec.total_out();
         let status = dec
-            .decompress(&data[pos..], &mut chunk, FlushDecompress::Finish)
+            .decompress(&data[pos..], &mut chunk, FlushDecompress::None)
             .map_err(|e| RpycError::Decode(format!("zlib: {e}")))?;
         pos += (dec.total_in() - before_in) as usize;
         let produced = (dec.total_out() - before_out) as usize;
@@ -52,9 +52,10 @@ fn inflate_zlib(data: &[u8]) -> Result<Vec<u8>, RpycError> {
         match status {
             Status::StreamEnd => break,
             Status::Ok | Status::BufError => {
-                // Кончился вход без конца потока — как обрезанный
-                // `zlib.decompress` в Python: ошибка, не паника.
-                if pos >= data.len() {
+                // Вход кончился, и выдать больше нечего: поток обрезан.
+                // Пока данные ещё выходят, продолжаем: у больших скриптов
+                // вход прочитан целиком задолго до конца распаковки.
+                if pos >= data.len() && produced == 0 {
                     return Err(RpycError::Decode(
                         "zlib: обрезанный поток".to_string(),
                     ));

@@ -26,11 +26,23 @@ use std::collections::HashSet;
 /// Обойти `stmts` и собрать `(kind, text, label)` (как
 /// `_walk_ast(stmts, labeled=True)`).
 pub fn walk_labeled(value: &Value) -> Vec<Entry> {
+    walk(value, false)
+}
+
+/// Тот же обход, но вместо метки у реплики её номер перевода
+/// (`Translate.identifier`), а у `TranslateString` ещё и запись `new`
+/// с оригиналом в поле `label`. Нужно, чтобы свести игру с её `tl/`.
+pub fn walk_ids(value: &Value) -> Vec<Entry> {
+    walk(value, true)
+}
+
+fn walk(value: &Value, ids: bool) -> Vec<Entry> {
     let mut ctx = Ctx {
         store: &value.store,
         out: Vec::new(),
         visited: HashSet::new(),
         label: String::new(),
+        ids,
     };
     // Ошибка здесь — только внутренняя (память под временные узлы);
     // битый вход отсечён раньше, на unpickle.
@@ -46,6 +58,8 @@ struct Ctx<'a> {
     out: Vec<(String, String, String)>,
     visited: HashSet<Ref>,
     label: String,
+    /// Вместо меток сюжета пишем номера переводов.
+    ids: bool,
 }
 
 impl<'a> Ctx<'a> {
@@ -93,6 +107,19 @@ impl<'a> Ctx<'a> {
             return Ok(());
         }
 
+        let outer = self.ids.then(|| {
+            let id = if nt == "Translate" || nt == "TranslateSay" {
+                get_attr(self.store, r, "identifier").and_then(|a| as_str(self.store, a))
+            } else {
+                None
+            };
+            let old = self.label.clone();
+            if let Some(id) = id {
+                self.label = id;
+            }
+            old
+        });
+
         if nt == "Say" || nt == "TranslateSay" {
             if let Some(what) = get_attr(self.store, r, "what") {
                 for part in string_parts(self.store, what) {
@@ -131,6 +158,10 @@ impl<'a> Ctx<'a> {
             if let Some(old) = get_attr(self.store, r, "old") {
                 if let Some(s) = as_str(self.store, old) {
                     if !s.is_empty() {
+                        let new = get_attr(self.store, r, "new").and_then(|n| as_str(self.store, n));
+                        if let (true, Some(new)) = (self.ids, new) {
+                            self.out.push(("new".into(), new, s.clone()));
+                        }
                         self.add("translated_string", s);
                     }
                 }
@@ -200,6 +231,9 @@ impl<'a> Ctx<'a> {
             if node_truthy(&self.store.nodes, body) {
                 self.walk_any(body)?;
             }
+        }
+        if let Some(old) = outer {
+            self.label = old;
         }
         Ok(())
     }

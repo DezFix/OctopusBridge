@@ -12,19 +12,11 @@
 //! на битом входе — `Err`, а не исключение наружу.
 //!
 //! Защита (чего нет у наивного unpickle):
-//! * `GLOBAL`/`STACK_GLOBAL` вне белого списка (`renpy.*`, безопасные
-//!   `builtins`, `copyreg.__newobj__/_reconstructor`, безвредные
-//!   mock-имена `copy_reg.*`/`__builtin__`-other/`builtins.object`/`_codecs.encode`)
-//!   — отказ (`Unsafe`). В Python чужой модуль уходил бы в mock
-//!   (`_mock_ext_*`) и разбор продолжался; здесь — `Unsafe`: молча
-//!   тянуть неизвестные классы в AST перевода нельзя. На настоящих
-//!   `.rpyc` (только `renpy.*` + builtins + copyreg/copy_reg + `object`
-//!   как база `_reconstructor`) поведение совпадает один в один;
-//! * py2-имена (`copy_reg`, `__builtin__`) обрабатываются БЕЗ ветвления
-//!   по протоколу — как в эталоне (там его нет): `copy_reg.*` мокается
-//!   всегда (иначе proto-0/1 графы сыпались бы в отказ, а Python их
-//!   разбирает в `_MockNode`), `__builtin__.<safe>` роняет весь unpickle
-//!   (базовый `find_class` не импортирует `__builtin__` на py3);
+//! * имена из `GLOBAL`/`STACK_GLOBAL` никогда не импортируются и не
+//!   вызываются. Встроенные типы строим сами, всё остальное (`renpy.*`,
+//!   классы самой игры) становится пустым объектом с атрибутами;
+//! * `builtins.*` и `copyreg.*` вне списка дают отказ (`Unsafe`);
+//! * `__builtin__` равен `builtins`: так пишет Ren'Py 7 и 8 (протокол 2);
 //! * `REDUCE`/`NEWOBJ`/`INST` с неизвестным callable — отказ
 //!   (в Python это был бы вызов mock-конструктора, который ничего
 //!   не делает, — здесь строже), кроме `set`/`frozenset`/`bytearray`
@@ -154,6 +146,7 @@ pub enum BuiltinKind {
     Bytes,
     Bytearray,
     Complex,
+    DefaultDict,
 }
 
 /// Класс из белого списка: как его строить и как его видит `_walk_ast`.
@@ -548,6 +541,7 @@ impl<'a> Vm<'a> {
                 b'a' => {
                     let v = self.pop()?;
                     let t = self.top()?;
+                    self.become_container(t, Node::List(Vec::new()));
                     match &mut self.store.nodes[t] {
                         Node::List(items) => items.push(v),
                         _ => {
@@ -561,6 +555,7 @@ impl<'a> Vm<'a> {
                 b'e' => {
                     let items = self.pop_mark()?;
                     let t = self.top()?;
+                    self.become_container(t, Node::List(Vec::new()));
                     match &mut self.store.nodes[t] {
                         Node::List(slot) => slot.extend(items),
                         _ => {
@@ -671,6 +666,7 @@ impl<'a> Vm<'a> {
                     let value = self.pop()?;
                     let key = self.pop()?;
                     let t = self.top()?;
+                    self.become_container(t, Node::Dict(DictData::default()));
                     if !matches!(
                         self.store.nodes.get(t),
                         Some(Node::Dict(_))
@@ -695,6 +691,7 @@ impl<'a> Vm<'a> {
                         ));
                     }
                     let t = self.top()?;
+                    self.become_container(t, Node::Dict(DictData::default()));
                     if !matches!(
                         self.store.nodes.get(t),
                         Some(Node::Dict(_))
@@ -957,6 +954,14 @@ impl<'a> Vm<'a> {
         Ok(())
     }
 
+    /// Незнакомый класс, в который кладут элементы, это наследник списка
+    /// или словаря (`RevertableList`, свои классы игры): становится им.
+    fn become_container(&mut self, r: Ref, empty: Node) {
+        if matches!(&self.store.nodes[r], Node::Object { attrs, .. } if attrs.is_empty()) {
+            self.store.nodes[r] = empty;
+        }
+    }
+
     /// `REDUCE` безопасного builtin-конструктора: повторяет вызов
     /// настоящего `set(...)`/`bytearray(...)`, которым unpickler строит
     /// объекты (pickler протоколов ≤ 3 пишет множества именно так:
@@ -1016,6 +1021,8 @@ impl<'a> Vm<'a> {
                 };
                 Ok(self.store.push(Node::Bytearray(bytes))?)
             }
+            // Фабрика `defaultdict(list)` не вызывается: нужны только записи
+            ClassKind::Builtin(BuiltinKind::DefaultDict) => Ok(self.store.push(Node::Dict(DictData::default()))?),
             _ => Err(Self::fail_unsafe("REDUCE от builtins запрещён")),
         }
     }
@@ -1167,7 +1174,7 @@ impl<'a> Vm<'a> {
         if args.is_empty() {
             let node = match kind {
                 BuiltinKind::List => Node::List(Vec::new()),
-                BuiltinKind::Dict => Node::Dict(DictData::default()),
+                BuiltinKind::Dict | BuiltinKind::DefaultDict => Node::Dict(DictData::default()),
                 BuiltinKind::Tuple => Node::Tuple(Vec::new()),
                 BuiltinKind::Set | BuiltinKind::Frozenset => {
                     Node::Set(Vec::new())
@@ -2171,9 +2178,8 @@ const RENPY_AST_PLAIN: [&str; 26] = [
 /// (проверено зондами на CPython 3.13, см. отчёт):
 /// * `copy_reg.*` (так C-pickler пишет `copyreg` при proto<2) эталон НЕ
 ///   мэппит, а мокает (`_mock_ext_copy_reg_*`, разбор продолжается);
-/// * `__builtin__.<safe>` (list/set/…) эталон НЕ резолвит: базовый
-///   `find_class` падает на `import __builtin__` (модуля нет на py3) и
-///   весь unpickle уходит в `None` — здесь это `Err(Decode)`;
+/// * `__builtin__.<safe>` (list/set/…) то же, что `builtins`: эталон
+///   здесь ошибался и терял файл целиком;
 /// * `__builtin__.<прочее>` (`object`, `unicode`, `long`) — mock
 ///   (`_mock_ext___builtin___*`, разбор продолжается).
 /// В `find_class` эталона НЕТ ветвления по протоколу — здесь тоже нет.
@@ -2257,18 +2263,24 @@ fn find_class(module: &str, name: &str) -> Result<ClassInfo, RpycError> {
             kind: ClassKind::Builtin(kind),
         });
     }
-    // `__builtin__` (py2-имя при proto<2): safe-имена роняют ВЕСЬ
-    // unpickle (базовый find_class не может импортировать `__builtin__`
-    // на py3), остальные — mock. Именно так ведёт себя эталон.
+    // Ren'Py 8 хранит так служебные таблицы экранов и переводов.
+    if module == "collections" && matches!(name, "defaultdict" | "OrderedDict") {
+        return Ok(ClassInfo {
+            module: module.to_string(),
+            name: name.to_string(),
+            type_name: name.to_string(),
+            kind: ClassKind::Builtin(BuiltinKind::DefaultDict),
+        });
+    }
+    // `__builtin__`: так встроенные типы пишет Ren'Py ради совместимости
+    // с Python 2, и настоящий Ren'Py читает их как обычные `builtins`.
     if module == "__builtin__" {
         if matches!(
             name,
             "list" | "dict" | "tuple" | "set" | "frozenset" | "str" | "int"
                 | "float" | "bool" | "bytes" | "bytearray" | "complex"
         ) {
-            return Err(RpycError::Decode(format!(
-                "pickle: __builtin__.{name} не резолвится на py3"
-            )));
+            return find_class("builtins", name);
         }
         return Ok(mock_plain(
             module,
@@ -2317,11 +2329,6 @@ fn find_class(module: &str, name: &str) -> Result<ClassInfo, RpycError> {
         return Ok(mock_plain(module, name, "_MockNode", ClassKind::Plain));
     }
     if module == "renpy" || module.starts_with("renpy.") {
-        if module == "renpy" {
-            return Err(RpycError::Unsafe(format!(
-                "pickle: модуль {module}.{name} вне белого списка"
-            )));
-        }
         return Ok(mock_plain(
             module,
             name,
@@ -2329,9 +2336,15 @@ fn find_class(module: &str, name: &str) -> Result<ClassInfo, RpycError> {
             ClassKind::Plain,
         ));
     }
-    Err(RpycError::Unsafe(format!(
-        "pickle: модуль {module}.{name} вне белого списка"
-    )))
+    // Классы самой игры и её расширений (`store.*`, свои модули). Имя
+    // никогда не импортируется и не вызывается: любой GLOBAL здесь лишь
+    // пустой объект с атрибутами, поэтому терять из-за него файл незачем.
+    Ok(mock_plain(
+        module,
+        name,
+        &format!("_mock_{name}"),
+        ClassKind::Plain,
+    ))
 }
 
 fn mock_plain(
