@@ -8,7 +8,8 @@
 ## 0. Что это за проект
 
 **OctopusBridge** — программа для Windows на Rust и Tauri 2. Перевод и читы для
-одиночных игр на Ren'Py, RPG Maker MV/MZ и Twine.
+одиночных игр на Ren'Py, RPG Maker MV/MZ и Twine. В планах: Unity, Godot, Wolf RPG,
+TyranoScript, AjinSyoujyo и обычные HTML-игры.
 
 - Лицензия GPL-3.0, публичный репозиторий GitHub: `DezFix/OctopusBridge`.
 - Ветка разработки — `main`. Ветка `archive/octopus-8` — замороженный снапшот

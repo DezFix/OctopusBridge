@@ -39,6 +39,8 @@
 | Ren'Py | 8.3; версии 6 и 7 ещё нет |
 | Twine | SugarCube; Harlowe, Chapbook и Snowman ещё нет |
 
+**В планах, пока не поддерживаются:** Unity, Godot, Wolf RPG, TyranoScript, AjinSyoujyo и обычные HTML-игры. Пока они есть только в старой версии 7.36.
+
 Не поддерживаются: RPG Maker XP, VX и Ace, игры в `app.asar`, текст на картинках.
 
 ## Как пользоваться
