@@ -971,6 +971,22 @@ TP врага | Enemy TP
 Поражение | Defeat
 не выбрано | not selected
 У этой команды нет настроек. | This command has no settings.
+Искать новую версию при запуске | Look for a new version at startup
+Обновить до {0} | Update to {0}
+Проверить обновления | Check for updates
+Сейчас версия {0} | Current version: {0}
+У вас самая новая версия | You have the newest version
+Новая версия {0} | New version {0}
+Скачается {0} МБ, потом программа перезапустится. | {0} MB will be downloaded, then the program restarts.
+Позже | Later
+Скачано {0}% | Downloaded {0}%
+Не удалось обновить | The update failed
+Можно скачать новую версию вручную и заменить ею эту. | You can download the new version yourself and replace this one with it.
+Открыть страницу релиза | Open the release page
+Добавлено | Added
+Изменено | Changed
+Исправления | Fixed
+Убрано | Removed
 `.split('\n').slice(1, -1).map(l => l.split(' | ')));
 
 /* Что приходит из программы: места строк в файле перевода и сообщения об ошибках. */
@@ -1101,6 +1117,14 @@ Windows не умеет читать этот язык: его нужно доб
 {0} прислал непонятный ответ. | {0} sent an unreadable answer.
 Переводчики просят подождать, попробуйте через минуту. | The translators ask to wait, try again in a minute.
 У сервиса нет ни одной модели. | The service has no models.
+Сначала закройте игру и дождитесь конца перевода. | Close the game and wait for the translation to finish first.
+Новой версии нет. | There is no new version.
+Обновление уже скачивается. | The update is already being downloaded.
+Загрузка оборвалась. Попробуйте ещё раз. | The download was interrupted. Try again.
+Загрузка отменена. | The download was cancelled.
+Скачанный файл не совпал с выложенным. Программа не изменена. | The downloaded file does not match the published one. The program was not changed.
+файл не найден | the file was not found
+Не удалось заменить | Could not replace
 `.split('\n').slice(1, -1).map(l => l.split(' | ')));
 
 const fill = (s, v) => s.replace(/\{(\d)\}/g, (_, n) => v[n]);

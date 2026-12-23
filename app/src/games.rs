@@ -34,6 +34,8 @@ pub struct Settings {
     pub ready_words: bool,
     /// Открывать игры в окне, если движок это позволяет.
     pub windowed: bool,
+    /// Искать новую версию программы при запуске.
+    pub updates: bool,
 }
 
 impl Default for Settings {
@@ -48,6 +50,7 @@ impl Default for Settings {
             glossary: vec![],
             ready_words: true,
             windowed: true,
+            updates: true,
         }
     }
 }
@@ -257,6 +260,14 @@ impl App {
         if let Some((g, _)) = self.by_window(label) {
             g.finish();
         }
+    }
+
+    /// Обновление перезапускает программу: посреди игры или перевода это нельзя.
+    pub fn idle(&self) -> Out<()> {
+        if self.open.lock().unwrap().values().any(|g| g.busy.load(Relaxed) || g.live().is_some()) {
+            return Err("Сначала закройте игру и дождитесь конца перевода.".into());
+        }
+        Ok(())
     }
 
     /// Программу закрывают: сохраняем переводы и убираем из игр адрес моста.

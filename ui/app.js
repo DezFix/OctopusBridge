@@ -96,7 +96,8 @@ function zoomMenu() {
   menu(r.left, r.bottom, [[tx`По размеру окна`, () => zoomSet('auto'), { on: Z.want === 'auto' }], '-', ...ZOOMS.map(z => [z + '%', () => zoomSet(z), { on: Z.want === String(z), off: z > big, key: z === 100 ? 'Ctrl 0' : '' }]), ...(big < 200 ? ['-', tx`Крупнее ${big}% не поместится в это окно`] : [])]);
 }
 function capbar(title, act = '', tabs = '', p = 100, back = !!id) {
-  const html = `${back ? `<button id="toall" data-a="home">${ic('games')}${tx`Все игры`}</button>` : ''}<div id="logo" data-tauri-drag-region>${oct(p)}<span>${esc(title)}</span></div>${tabs}<div class="drag" data-tauri-drag-region></div><div class="act">${act}<button id="zoom" data-a="zoom" aria-haspopup="menu" title="${tx`Масштаб окна`}" aria-label="${tx`Масштаб окна`}">${ic('zoom')}<b class="n">${Z.now}%</b></button></div>
+  capbar.args = [title, act, tabs, p, back];
+  const html = `${back ? `<button id="toall" data-a="home">${ic('games')}${tx`Все игры`}</button>` : ''}<div id="logo" data-tauri-drag-region>${oct(p)}<span>${esc(title)}</span></div>${tabs}<div class="drag" data-tauri-drag-region></div><div class="act">${upButton()}${act}<button id="zoom" data-a="zoom" aria-haspopup="menu" title="${tx`Масштаб окна`}" aria-label="${tx`Масштаб окна`}">${ic('zoom')}<b class="n">${Z.now}%</b></button></div>
     <button class="win" data-a="min" aria-label="${tx`Свернуть`}">${icon('M1 6h9')}</button><button class="win" data-a="max" aria-label="${tx`Развернуть`}">${icon('M1.5 1.5h8v8h-8z')}</button><button class="win x" data-a="close" aria-label="${tx`Закрыть`}">${icon('M1 1l9 9M10 1l-9 9')}</button>`;
   if (capbar.last !== html) { capbar.last = html; $('#head').innerHTML = html; }
 }
@@ -331,7 +332,7 @@ function settings() {
       <label class="f">${tx`Модель`}${list.length ? `<select data-set="ai_model">${options(known.map(m => [esc(m), esc(m) || tx`Выберите модель`]), esc(cfg.ai_model))}</select>` : `<input data-set="ai_model" value="${esc(cfg.ai_model)}" placeholder="${tx`Название модели`}">`}</label>
       ${models.url === cfg.ai_url && models.error ? `<p class="note s">${esc(told(models.error))}</p>` : ''}<div class="row"><button data-models>${list.length ? tx`Обновить список моделей` : tx`Показать модели`}</button></div></section>
     <section><h2>${tx`Мой словарь`}</h2><p class="mist s">${tx`Имена и названия, которые всегда переводятся одинаково`}</p><div class="row"><button data-lexopen="settings">${ic('words')}${tx`Открыть словарь: ${num(cfg.glossary.length)}`}</button></div><label class="chk"><input type="checkbox" data-set="ready_words" ${cfg.ready_words ? 'checked' : ''}>${tx`Использовать готовые слова`}</label><p class="mist s">${tx`«Новая игра», «Продолжить», «Сохранить» и другие пункты меню переводятся сразу верно, без переводчика.`}</p></section>
-    <section><h2>${tx`Программа`}</h2><label class="f">${tx`Язык программы`}<select data-ui>${options([['auto', tx`Авто, как в Windows`], ['ru', 'Русский'], ['en', 'English']], UI)}</select></label><label class="chk"><input type="checkbox" data-set="windowed" ${cfg.windowed ? 'checked' : ''}>${tx`Открывать игры в окне, а не на весь экран`}</label><p>${tx`Бесплатная, с открытым кодом, лицензия GPL-3.0.`}</p><div class="row"><button data-url="https://github.com/DezFix/OctopusBridge">${tx`Код на GitHub`}</button><button data-url="https://ko-fi.com/dezfix">${tx`Поддержать на Ko-fi`}</button></div></section></div>`;
+    <section><h2>${tx`Программа`}</h2><label class="f">${tx`Язык программы`}<select data-ui>${options([['auto', tx`Авто, как в Windows`], ['ru', 'Русский'], ['en', 'English']], UI)}</select></label><label class="chk"><input type="checkbox" data-set="windowed" ${cfg.windowed ? 'checked' : ''}>${tx`Открывать игры в окне, а не на весь экран`}</label><label class="chk"><input type="checkbox" data-set="updates" ${cfg.updates ? 'checked' : ''}>${tx`Искать новую версию при запуске`}</label><div class="row"><button data-a="${UP.found ? 'update' : 'updateCheck'}">${UP.found ? tx`Обновить до ${UP.found.version}` : tx`Проверить обновления`}</button><span class="mist s">${tx`Сейчас версия ${UP.now}`}</span></div><p>${tx`Бесплатная, с открытым кодом, лицензия GPL-3.0.`}</p><div class="row"><button data-url="https://github.com/DezFix/OctopusBridge">${tx`Код на GitHub`}</button><button data-url="https://ko-fi.com/dezfix">${tx`Поддержать на Ko-fi`}</button></div></section></div>`;
 }
 /** Список моделей спрашиваем у самого сервиса: он всегда свежий. */
 async function loadModels() {
@@ -362,7 +363,7 @@ async function setting(name, value) {
 /* ── Нажатия ── */
 const A = {
   home, settings: async () => { if (await leave()) settings(); },
-  zoom: zoomMenu, min: () => win().minimize(), max: () => win().toggleMaximize(), close: async () => { if (await leave()) win().close(); },
+  update: updateAsk, updateCheck, zoom: zoomMenu, min: () => win().minimize(), max: () => win().toggleMaximize(), close: async () => { if (await leave()) win().close(); },
   back: () => { shape = ''; $('#foot').innerHTML = ''; tick(); },
   folder: async () => { const p = await window.__TAURI__.dialog.open({ directory: true, title: tx`Папка игры` }); if (p) add(p); },
   file: async () => { const p = await window.__TAURI__.dialog.open({ title: tx`Файл игры`, filters: [{ name: tx`Игра`, extensions: ['exe', 'html', 'htm'] }] }); if (p) add(p); },
@@ -452,6 +453,7 @@ addEventListener('resize', () => document.querySelectorAll('.grid').forEach(g =>
 
 (async () => {
   cfg = await run('settings');
+  UP.now = await window.__TAURI__.app.getVersion();
   const back = sessionStorage.getItem('back');
   sessionStorage.removeItem('back');
   if (!back || back === '-') await home(); else await openGame(back);
@@ -460,4 +462,6 @@ addEventListener('resize', () => document.querySelectorAll('.grid').forEach(g =>
   on('tauri://drag-enter', () => over(true));
   on('tauri://drag-leave', () => over(false));
   on('tauri://drag-drop', e => { over(false); const p = e.payload.paths?.[0]; if (p) add(p); });
+  on('update', e => updateStep(e.payload));
+  if (cfg.updates) updateLook();
 })();

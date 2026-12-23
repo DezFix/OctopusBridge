@@ -7,6 +7,7 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Added
+- **The program updates itself.** At startup it looks for a new version on GitHub and shows an "Update" button in the header with the list of changes. The download is checked by size and checksum, the exe is replaced in place under the same name, and the program restarts. It never updates by itself or while a game or a translation is running. The startup check can be turned off in Settings. This version still has to be downloaded by hand: older ones cannot update themselves.
 - **Window zoom.** The magnifier in the header: 80% to 200% or "Fit the window". Ctrl with plus, minus and 0 or with the mouse wheel does the same. The choice is remembered.
 - **Games open in a window.** One checkbox for Wolf RPG, RPG Maker MV/MZ, Ren'Py, Godot and TyranoScript, on by default. The setting of the game comes back after you quit, and full screen still works from inside the game.
 - **Mouse in Wolf RPG.** The engine can advance text and pick answers with the mouse, but authors rarely turn it on. A checkbox on the Overview tab does it. Walking and home-made menus still need the keyboard. Wolf RPG 3.5 is not supported.

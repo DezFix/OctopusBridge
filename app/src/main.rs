@@ -6,6 +6,7 @@ mod games;
 mod ocr;
 mod page;
 mod sensors;
+mod update;
 
 use games::{App, Settings};
 use ob_core::project::Status;
@@ -337,7 +338,8 @@ fn main() {
         library, add, forget, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, play, cheat,
         set_shown, set_mouse, ready_words, words_load, words_save, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
         places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
-        ocr_langs, ocr_setup, ocr, phrases, picture_save, guard, sensor_setup
+        ocr_langs, ocr_setup, ocr, phrases, picture_save, guard, sensor_setup,
+        update::update_check, update::update_ready, update::update_install, update::update_stop
     ]);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -345,6 +347,7 @@ fn main() {
         .setup(|app| {
             let app_state = App::new(app.path().app_config_dir()?, app.path().app_local_data_dir()?)?;
             app.manage(app_state);
+            app.manage(update::Updater::new()?);
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("obgame", |ctx, req, answer| {
@@ -372,6 +375,7 @@ fn main() {
         .run(|h, e| {
             if let tauri::RunEvent::Exit = e {
                 h.state::<Arc<App>>().shutdown();
+                h.state::<update::Updater>().relaunch();
             }
         });
 }

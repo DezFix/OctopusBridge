@@ -107,3 +107,4 @@ label.f{font-size:12.5px;color:var(--mist);display:grid;gap:2px}label.f :is(inpu
 #toast{position:fixed;left:50%;bottom:36px;transform:translateX(-50%);z-index:10}#toast div{background:var(--foam);color:var(--ink);border-radius:6px;padding:8px 14px;font-weight:600;max-width:80vw}
 dialog{background:var(--slab);color:inherit;border:1px solid var(--edge);border-radius:8px;padding:16px;width:440px;max-height:88vh;overflow:auto}dialog::backdrop{background:#070620cc}dialog>*+*{margin-top:10px}#form-f{display:grid;gap:8px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#up{width:560px}#up[open]{display:flex;flex-direction:column}#up-n{overflow:auto;max-height:46vh;display:grid;gap:8px;user-select:text;background:var(--abyss);border-radius:5px;padding:8px 12px}#up-n ul{margin:0;padding-left:18px;display:grid;gap:5px}#up-s .line{margin-top:6px}

@@ -74,6 +74,8 @@
 
 The program speaks the language of Windows. You can switch between English and Russian in **Settings**, **Interface language**.
 
+When a new version comes out, an **Update** button appears in the header: the program downloads it from this page's releases, checks it and restarts. To find out, it asks GitHub at startup; you can turn this off in **Settings**.
+
 Keep a copy of your saves and only modify games you are allowed to.
 
 ## Build

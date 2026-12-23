@@ -26,6 +26,7 @@ mod smaz;
 pub mod translate;
 pub mod twine;
 pub mod tyrano;
+pub mod update;
 pub mod wolf;
 pub mod words;
 pub mod world;

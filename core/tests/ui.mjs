@@ -107,6 +107,11 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
   assert.deepEqual([zoomFor('100', 1280, 800), zoomFor('125', 1280, 800), zoomFor('200', 1280, 800), zoomFor('200', 900, 560), zoomFor('80', 900, 560), zoomFor('200', 2560, 1440)], [100, 125, 142, 100, 80, 200]);
   assert.deepEqual([zoomFor('auto', 1280, 800), zoomFor('auto', 1920, 1040), zoomFor('auto', 2560, 1400), zoomFor('auto', 900, 560), zoomFor('мусор', 1280, 800)], [100, 130, 175, 100, 100]);
 }
+// Что нового в обновлении: разметка видна, а чужой HTML из сети остаётся текстом
+{
+  const upNotes = vm.runInNewContext(`const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'), UP_HEADS = { Added: 'Новое' }; (${/function upNotes[^]*?\n}/.exec(read('ui/update.js'))[0]})`);
+  assert.equal(upNotes('## [8.1.0] - d\n\n### Added\n- **A.** `b`\n\n- [c](http://x)\nend <img src=x>'), '<h2>8.1.0 - d</h2><h3>Новое</h3><ul><li><b>A.</b> <code>b</code></li><li>c</li></ul><p>end &lt;img src=x></p>');
+}
 // Каждая находка проверки игры объяснена человеку
 {
   const kinds = new Set([...read('core/src/guard.rs').split('#[cfg(test)]')[0].matchAll(/(?:\(|mark\()"([a-z]+)",\s*(?:r[#"]|&)/g)].map(m => m[1]).filter(k => k !== 'pck')), src = read('ui/guard.js').replace(/^const SENSOR.*/m, '');
