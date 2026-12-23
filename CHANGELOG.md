@@ -4,7 +4,7 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
-## [Unreleased]
+## [8.0.0-alpha.3] - 2026-12-23
 
 ### Added
 - **The program updates itself.** At startup it looks for a new version on GitHub and shows an "Update" button in the header with the list of changes. The download is checked by size and checksum, the exe is replaced in place under the same name, and the program restarts. It never updates by itself or while a game or a translation is running. The startup check can be turned off in Settings. This version still has to be downloaded by hand: older ones cannot update themselves.
