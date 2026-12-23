@@ -15,6 +15,14 @@ pub enum Engine {
     Godot,
     #[serde(rename = "twine")]
     Twine,
+    /// TyranoScript, TyranoBuilder и AjinSyoujyo.
+    #[serde(rename = "tyrano")]
+    Tyrano,
+    #[serde(rename = "wolf")]
+    Wolf,
+    /// RPG Maker XP, VX и VX Ace.
+    #[serde(rename = "rgss")]
+    Rgss,
 }
 
 impl Engine {
@@ -24,6 +32,9 @@ impl Engine {
             Engine::Rpgm => "rpgmaker",
             Engine::Godot => "godot",
             Engine::Twine => "twine",
+            Engine::Tyrano => "tyrano",
+            Engine::Wolf => "wolf",
+            Engine::Rgss => "rgss",
         }
     }
 }
@@ -64,7 +75,7 @@ pub fn detect(path: &Path) -> Res<Game> {
             _ => {}
         }
     }
-    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker MV и MZ, Godot, Twine.".into()))
+    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Twine.".into()))
 }
 
 fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
@@ -90,7 +101,19 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
             .unwrap_or_else(|| folder_name(d));
         return game(Engine::Rpgm, crate::rpgm::label(&base), start, title);
     }
+    if let Some(label) = crate::rgss::label(d) {
+        let start = exe(d, picked).ok_or("В папке игры RPG Maker нет exe.")?;
+        return game(Engine::Rgss, label.into(), start, crate::rgss::title(d).unwrap_or_else(|| folder_name(d)));
+    }
+    if crate::wolf::is_game(d) {
+        let start = exe(d, picked).ok_or("В папке игры Wolf RPG нет exe.")?;
+        return game(Engine::Wolf, "Wolf RPG Editor".into(), start, crate::wolf::title(d).unwrap_or_else(|| folder_name(d)));
+    }
     if let Some(start) = exe(d, picked) {
+        if let Some(site) = crate::tyrano::find(d, Some(&start)) {
+            let name = site.title().unwrap_or_else(|| folder_name(d));
+            return game(Engine::Tyrano, site.label(), start, name);
+        }
         if let Some(r) = crate::godot::about(&start) {
             let (label, name) = r?;
             let name = name.unwrap_or_else(|| start.file_stem().unwrap_or_default().to_string_lossy().into_owned());
@@ -99,9 +122,6 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
     }
     if d.join("resources/app.asar").is_file() || d.join("package.nw").is_file() {
         return Err("Файлы игры упакованы в один архив. Такие игры пока не поддерживаются.".into());
-    }
-    if d.join("Game.rgss3a").is_file() || d.join("Game.rgss2a").is_file() || d.join("Game.rgssad").is_file() {
-        return Err("Это старый RPG Maker (XP, VX или VX Ace). Поддерживаются MV и MZ.".into());
     }
     let mut html: Vec<_> = fs::read_dir(d)
         .map(|r| r.flatten().map(|e| e.path()).filter(|p| matches!(files::ext(p).as_str(), "html" | "htm")).collect())
@@ -123,7 +143,7 @@ fn exe(d: &Path, picked: Option<&Path>) -> Option<PathBuf> {
     all.sort();
     let rank = |p: &PathBuf| {
         let n = p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
-        let helper = ["unins", "crash", "notification", "python", "setup", "config", "console", "vc_redist", "dxweb"];
+        let helper = ["unins", "crash", "notification", "python", "setup", "config", "console", "vc_redist", "dxweb", "_ob"];
         if helper.iter().any(|h| n.contains(h)) {
             3
         } else if n.ends_with("-32") {

@@ -4,7 +4,7 @@
 
 <h1 align="center">OctopusBridge</h1>
 
-<p align="center"><b>Translation and cheats for single-player Ren'Py, RPG Maker, Godot and Twine games</b></p>
+<p align="center"><b>Translation and cheats for single-player Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot and Twine games</b></p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="GPL-3.0"></a>
@@ -22,11 +22,12 @@
 ## What it does
 
 - **Translates the whole game before you play.** Text is collected from the game files and translated in parallel batches. Anything that appears only at run time is translated while you play.
-- **Leaves the game text alone.** The translation is stored in `ob_translation` next to the game, not written into its files.
+- **Leaves the game text alone.** The translation is stored in `ob_translation` next to the game, not written into its files. Wolf RPG is the one exception, see below.
 - **Free translators, no keys.** Google, Yandex and Bing, switched automatically. Any OpenAI-compatible AI service is optional.
 - **A table you can edit.** Original, translation, place and status, with editing right in the cell.
 - **Cheats while the game runs.** Money, items, variables, switches, scenes, speed and more, depending on the engine.
 - **Game files and maps.** View, export and replace images, sound and fonts. RPG Maker maps are drawn with their events, which you can edit.
+- **Text on pictures, without AI.** The program finds pictures with text, translates it, erases the old lettering and draws the new one. You see "before" and "after" and confirm every picture.
 
 ![Map](docs/screenshots/map-en.png)
 
@@ -38,10 +39,31 @@
 | Ren'Py | 8.3; versions 6 and 7 not yet |
 | Godot 3 and 4 | one game so far |
 | Twine | SugarCube; Harlowe, Chapbook and Snowman not yet |
+| RPG Maker XP, VX and VX Ace | not yet |
+| TyranoScript, TyranoBuilder, AjinSyoujyo | not yet |
+| Wolf RPG Editor | not yet |
 
-**Planned, not supported yet:** Unity, Wolf RPG, TyranoScript, AjinSyoujyo and plain HTML games. For now they are only in the old version 7.36.
+"Not yet" means the engine works on made-up games in tests, and nobody has checked a real one.
 
-Not supported: RPG Maker XP, VX and Ace, games packed in `app.asar`, text drawn inside images.
+**What to know about the new engines**
+
+- **RPG Maker XP, VX, VX Ace:** live translation and cheats. There is no map tab for them. One small loader is added to the game scripts and removed on request.
+- **TyranoScript:** live translation and cheats, also when the game is packed in `app.asar`, `package.nw` or its own exe. Recent Electron builds may forbid outside files, then the program says it could not connect.
+- **Wolf RPG:** the translation is written into the game files, the originals are kept and come back with one button. There are no cheats and no live translation. Games protected by the author (Wolf RPG Pro) are not supported.
+
+**Planned, not supported yet:** Unity. For now it is only in the old version 7.36.
+
+**Safety**
+
+- Before launch the program reads the game's code and files and shows what the game can do: start other programs, download files, use the camera or microphone, go online, run hidden code. If something an ordinary game does not need is found, it asks before launch.
+- While the game runs, the program watches the Windows log and tells you if the game turned on the camera or microphone. It cannot block them.
+- This is not an antivirus. It knows typical signs and can miss well hidden code. What it could not read is counted separately. Files of the engine itself are not compared with the originals.
+
+**Text on pictures**
+
+- Reading is done by Windows itself. It knows the languages installed in Windows; others, such as Japanese, are added in its settings.
+- Buttons, menus and signs on an even or smoothly changing background come out well. On a busy background a smudge may remain, and the program warns about it. Drawn logos and handwriting are often not recognized: drag a frame around them and type the translation.
+- Works for `.png`, `.jpg`, `.webp` and `.bmp`. Pictures inside archives can be changed only in Ren'Py.
 
 ## How to use
 

@@ -444,3 +444,16 @@ fn framing_big_script() {
     assert_eq!(framing::unframe(&z).unwrap(), body);
     assert!(framing::unframe(&z[..z.len() / 2]).is_err());
 }
+
+#[test]
+fn code_of_a_script() {
+    // (data, [PyCode((1, "import os", None, "exec"))]) и PyExpr рядом с репликой
+    let src = b"import os\nos.getcwd()";
+    let mut p = b"\x80\x02}](crenpy.ast\nPyCode\n)\x81(K\x01X".to_vec();
+    p.extend((src.len() as u32).to_le_bytes());
+    p.extend(src);
+    p.extend(b"NX\x04\0\0\0exectbX\x05\0\0\0Helloe\x86.");
+    let got = code(&rpc2(&p)).unwrap();
+    assert_eq!(got, vec!["import os\nos.getcwd()"], "реплика это не код");
+    assert!(code(b"garbage").is_err());
+}

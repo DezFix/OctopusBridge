@@ -359,6 +359,22 @@ fn all(v: &Var, out: &mut Vec<String>) {
 /// Строки из собранного скрипта `.gdc` и имя перед каждой: в `label.text = "Play"`
 /// и `add_item("Play")` это `text` и `add_item`. Имени может и не быть.
 pub fn script(d: &[u8]) -> Option<Vec<(String, String)>> {
+    let mut code = String::new();
+    compiled(d, &mut code).map(|x| x.0)
+}
+
+/// Имена собранного скрипта так, как они стоят в коде: `OS.execute`, и его строки.
+/// `None`, если сам код разобрать не вышло: молчать об этом нельзя.
+pub fn code(d: &[u8]) -> Option<String> {
+    let mut code = String::new();
+    let (strings, whole) = compiled(d, &mut code)?;
+    strings.iter().for_each(|(s, _)| code += &format!("\n{s:?}"));
+    whole.then_some(code)
+}
+
+type Strings = Vec<(String, String)>;
+
+fn compiled(d: &[u8], code: &mut String) -> Option<(Strings, bool)> {
     let mut b = Bin::new(d.strip_prefix(b"GDSC")?);
     let version = b.u32()?;
     let full;
@@ -397,13 +413,13 @@ pub fn script(d: &[u8]) -> Option<Vec<(String, String)>> {
     }
     // Дальше идёт сам код. Не разобрали его: строки всё равно есть, просто без имён
     if whole {
-        let _ = owners(&mut b, version, lines, tokens, &words, &mut out);
+        whole = owners(&mut b, version, lines, tokens, &words, &mut out, code).is_some();
     }
-    Some(out.into_iter().flatten().collect())
+    Some((out.into_iter().flatten().collect(), whole))
 }
 
 /// Ищем в коде тройки «имя, знак, строка».
-fn owners(b: &mut Bin, version: u32, lines: u32, tokens: u32, words: &[String], out: &mut [Option<(String, String)>]) -> Option<()> {
+fn owners(b: &mut Bin, version: u32, lines: u32, tokens: u32, words: &[String], out: &mut [Option<(String, String)>], code: &mut String) -> Option<()> {
     let new = version >= 100;
     // Номера строк: в новых версиях за ними ещё и столбцы
     b.take((lines as usize).checked_mul(if new { 16 } else { 8 })?)?;
@@ -422,6 +438,11 @@ fn owners(b: &mut Bin, version: u32, lines: u32, tokens: u32, words: &[String], 
                     s.1 = w.clone();
                 }
             }
+        }
+        if let Some(w) = words.get(i).filter(|_| long && kind == name) {
+            // Между двумя именами один знак: почти всегда это точка
+            code.push(if last[0].is_some() && last[1].is_none() { '.' } else { '\n' });
+            code.push_str(w);
         }
         last = [last[1], (long && kind == name).then_some(i)];
     }

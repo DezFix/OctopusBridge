@@ -102,7 +102,7 @@ fn phrases(text: &str, harlowe: bool, out: &mut Vec<Found>, place: &str) {
 }
 
 /// Строка из кода похожа на то, что увидит игрок: фраза или кусок страницы.
-fn phrase(s: &str, harlowe: bool, out: &mut Vec<Found>, place: &str) {
+pub(crate) fn phrase(s: &str, harlowe: bool, out: &mut Vec<Found>, place: &str) {
     let page = rx!(r"(?s)<[A-Za-z/][^<>]*>").is_match(s);
     for src in pieces(s, harlowe) {
         let first = src.chars().find(|c| c.is_alphabetic());
@@ -123,7 +123,7 @@ fn phrase(s: &str, harlowe: bool, out: &mut Vec<Found>, place: &str) {
 }
 
 /// Все строки кода: в кавычках и в обратных кавычках. Комментарии и `${...}` пропускаем.
-fn literals(code: &str, mut f: impl FnMut(&str)) {
+pub(crate) fn literals(code: &str, mut f: impl FnMut(&str)) {
     let c: Vec<char> = code.chars().collect();
     let mut i = 0;
     while i < c.len() {

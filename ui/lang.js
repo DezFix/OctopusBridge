@@ -58,6 +58,114 @@ const EN = new Map(`
 Переводим | Translating
 Остановить | Stop
 Перевод убран из игры | Translation is removed from the game
+Перевести картинки | Translate pictures
+Перевести текст | Translate the text
+Перевести текст на картинке | Translate the text on the picture
+Обычный | Regular
+Жирный | Bold
+Узкий | Narrow
+С засечками | Serif
+Рукописный | Handwritten
+Машинопись | Typewriter
+Проверьте | Check it
+В игре | In the game
+Пропущена | Skipped
+Не прочитано картинок: {0} | Pictures that could not be read: {0}
+Картинка записана. Игра покажет её после перезапуска | The picture is written. The game will show it after a restart
+К файлам | Back to files
+Язык на картинках | Language on pictures
+Добавить язык | Add a language
+Добавить язык для чтения картинок? | Add a language for reading pictures?
+Откроются параметры Windows. Нажмите «Добавить язык», найдите нужный, например японский, и отметьте распознавание текста. Потом вернитесь сюда: язык появится в списке. | Windows settings will open. Press “Add a language”, find the one you need, Japanese for example, and tick text recognition. Then come back here: the language will appear in the list.
+Открыть параметры | Open settings
+Было | Before
+Станет | After
+Пропустить | Skip
+Вернуть исходную | Restore the original
+Просмотрено {0} из {1}, с текстом: {2} | Looked through {0} of {1}, with text: {2}
+Найти текст на картинках: {0} | Find text on pictures: {0}
+Windows пока не умеет читать картинки ни на одном языке. | Windows cannot read pictures in any language yet.
+Здесь появятся картинки, на которых есть текст. | Pictures that have text will appear here.
+Программа читает картинки из списка на вкладке «Файлы». Чтобы искать быстрее, выберите там нужную папку. Каждую картинку вы проверяете сами: без вашей кнопки в игру ничего не записывается. | The program reads the pictures listed on the Files tab. To search faster, choose a folder there first. You check every picture yourself: nothing is written to the game until you press the button.
+Менять | Change
+На картинке | On the picture
+Сложный фон | Busy background
+Не влезает | Does not fit
+Убрать надпись из списка | Remove from the list
+Текст не найден. Обведите надпись мышью на картинке «Станет». | No text found. Drag a frame around it on the “After” picture.
+Каждая строка отдельно | Every line on its own
+Буквы | Letters
+Обводка | Outline
+Цвет обводки | Outline colour
+Выравнивание | Alignment
+Слева | Left
+По центру | Centre
+Фон под надписью неровный: посмотрите, не осталось ли пятна. | The background under the text is uneven: check that no smudge is left.
+Перевод длинный: сократите его или уменьшите размер. | The translation is long: shorten it or make it smaller.
+Пропущенную надпись можно обвести мышью на картинке «Станет». | If some text was missed, drag a frame around it on the “After” picture.
+Безопасность | Safety
+Проверено не всё | Not everything was checked
+Запускает другие программы | Starts other programs
+Может скачивать файлы на диск | Can download files to disk
+Обращается к камере, микрофону или экрану | Uses the camera, microphone or screen
+Запускает спрятанный код | Runs hidden code
+Ищет чужие пароли или кошельки | Looks for passwords or wallets
+Прописывает себя в автозапуск | Adds itself to startup
+Программа под видом другого файла | A program disguised as another file
+Командный файл Windows рядом с игрой | A Windows command file next to the game
+Выходит в интернет | Goes online
+Открывает ссылки или файлы | Opens links or files
+Ещё одна программа рядом с игрой | Another program next to the game
+Незнакомая библиотека | Unknown library
+Обращается к Windows напрямую | Calls Windows directly
+Код запутан автором | Code scrambled by the author
+Удаляет файлы и папки | Deletes files and folders
+Камера | Camera
+Микрофон | Microphone
+Проверка игры: обратите внимание, {0} | Game check: needs attention, {0}
+Проверка игры: часть файлов не прочиталась | Game check: some files could not be read
+Проверка игры: опасного не найдено | Game check: nothing dangerous found
+Игра включила камеру! | The game turned on the camera!
+Игра включила микрофон! | The game turned on the microphone!
+Проверяем игру перед запуском | Checking the game before launch
+Запустить игру? | Start the game?
+Проверка нашла то, что обычной игре не нужно: {0}. Подробности на вкладке «Безопасность». | The check found things an ordinary game does not need: {0}. See the Safety tab for details.
+Всё равно играть | Play anyway
+Проверить заново | Check again
+Проверка ищет в файлах игры известные признаки и ничего не меняет. Хорошо спрятанный код она может не заметить и антивирус не заменяет. | The check looks for known signs in the game files and changes nothing. It can miss well hidden code and does not replace an antivirus.
+Проверяем файлы игры | Checking the game files
+Обратите внимание: {0} | Needs attention: {0}
+Опасного не найдено | Nothing dangerous found
+Скриптов у Wolf RPG нет, проверены только файлы: {0} | Wolf RPG has no scripts, only files were checked: {0}
+Файлов с кодом: {0}, всего файлов: {1} | Files with code: {0}, files in total: {1}
+Не прочитано: {0} | Could not be read: {0}
+Камера и микрофон: игра идёт в окне программы, отдельного журнала для неё нет. | Camera and microphone: the game runs in the program window, there is no separate log for it.
+Камера и микрофон: Windows не ведёт журнал обращений. | Camera and microphone: Windows keeps no access log.
+Камера и микрофон: игра ими не пользовалась. | Camera and microphone: the game has not used them.
+включено сейчас | on right now
+Открыть настройки доступа | Open access settings
+Что умеет игра | What the game can do
+Строка | Line
+Раз | Times
+Код | Code
+Ничего подозрительного не нашлось. | Nothing suspicious found.
+Копировать имя файла | Copy the file name
+Копировать код | Copy the code
+Так запускают и лаунчер, и вирус. Посмотрите в столбце «Код», что именно запускается. | Launchers and viruses both do this. See the Code column for what exactly is started.
+В одном файле есть и выход в интернет, и запись на диск. Бывает у игр с обновлениями. | One file both goes online and writes to disk. Games with updates do this.
+Обычной игре это не нужно. Если она про камеру или запись, всё в порядке. | An ordinary game does not need this. If the game is about a camera or recording, it is fine.
+Код распаковывается уже во время игры, и увидеть его заранее нельзя. | The code is unpacked while the game runs and cannot be seen in advance.
+В коде записан путь к паролям браузера или кошелькам. Такую игру лучше не запускать. | The code contains a path to browser passwords or wallets. Better not to start this game.
+Игра может запускаться вместе с Windows. Обычной игре это не нужно. | The game may start together with Windows. An ordinary game does not need this.
+Внутри файла программа для Windows, а имя у него другое. Проверьте его антивирусом. | There is a Windows program inside, but the file name says otherwise. Check it with an antivirus.
+Командные файлы сами не запускаются. Не открывайте их, если не знаете зачем. | Command files do not start by themselves. Do not open them unless you know why.
+Часто это таблица рекордов, проверка обновлений или статистика. | Often this is a leaderboard, an update check or statistics.
+Обычно это кнопка «Сайт автора» или «Discord». | Usually this is an “Author's site” or “Discord” button.
+Часто это настройки игры или второй способ запуска. Сама она не запустится. | Often this is game settings or a second way to start. It will not start by itself.
+Программа не знает этой библиотеки. Часто это плагин движка. | The program does not know this library. Often it is an engine plugin.
+Через такие вызовы игра может делать всё, что и обычная программа. Часто так меняют окно. | Such calls let the game do anything an ordinary program can. Often they are used to change the window.
+Авторы платных плагинов часто прячут код от копирования. Прочитать его проверка не может. | Authors of paid plugins often hide code from copying. The check cannot read it.
+Обычно игра так чистит свои временные файлы. | Usually the game cleans up its temporary files this way.
 Добавить папку игры | Add a game folder
 Добавить exe или html | Add an exe or html file
 Остановить перевод | Stop translating
@@ -65,7 +173,10 @@ const EN = new Map(`
 Открыть папку игры | Open the game folder
 Игру можно бросить прямо в это окно | You can drop a game right into this window
 Перетащите сюда игру | Drop a game here
-Папку или exe. Ren'Py, RPG Maker MV и MZ, Godot, Twine: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker MV and MZ, Godot, Twine: the engine is detected for you.
+Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Twine: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Twine: the engine is detected for you.
+Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет. | Wolf RPG does not show the program what happens in the game. The translation is written into its files, the originals are kept next to them and come back with one button. There are no cheats and no live translation here.
+Метки | Labels
+Метка в открытом файле сценария | Label in the open script file
 Выбрать папку игры | Choose a game folder
 Выбрать exe или html | Choose an exe or html file
 Мои игры | My games
@@ -844,6 +955,11 @@ const TOLD = new Map(`
 Данные плагинов | Plugin data
 Словарь игры | Game terms
 Название игры | Game title
+Персонажи | Characters
+Классы | Classes
+Общие события | Common events
+Скрипты | Scripts
+База данных | Database
 Для читов | For cheats
 Карта {0} | Map {0}
 выбор | choice
@@ -874,11 +990,39 @@ Google, второй адрес | Google, second address
 Нет доступа | Access denied
 Это не игра на Twine: в файле нет её истории. | This is not a Twine game: the file has no story in it.
 Папка не найдена: {0} | Folder not found: {0}
-Движок не определён. Поддерживаются Ren'Py, RPG Maker MV и MZ, Godot, Twine. | Engine not recognized. Ren'Py, RPG Maker MV and MZ, Godot and Twine are supported.
+Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Twine. | Engine not recognized. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot and Twine are supported.
 В папке игры Ren'Py нет exe. | The Ren'Py game folder has no exe.
 В папке игры RPG Maker нет exe. | The RPG Maker game folder has no exe.
+В папке игры Wolf RPG нет exe. | The Wolf RPG game folder has no exe.
+Картинка не дошла до программы. | The picture did not reach the program.
+Windows не прочитала картинку: {0} | Windows could not read the picture: {0}
+Windows не умеет читать этот язык: его нужно добавить в параметрах. | Windows cannot read this language: add it in the settings.
+В игре нет данных RPG Maker. | The game has no RPG Maker data.
+В папке Data нет файлов игры. | The Data folder has no game files.
+Скрипты игры не читаются: подключить перевод некуда. | The game scripts cannot be read, so there is nowhere to connect the translation.
+В скриптах игры не найден раздел Main: подключить перевод некуда. | The game scripts have no Main section, so there is nowhere to connect the translation.
+Скрипт перевода не запустился в этой игре: {0}. | The translation script did not start in this game: {0}.
+Игра не вышла на связь. Скорее всего, автор защитил или переделал её скрипты. | The game did not connect. Most likely the author protected or rewrote its scripts.
+Игра не вышла на связь. Похоже, автор запретил ей загружать файлы рядом с app.asar, и подключить перевод нельзя. | The game did not connect. It looks like the author forbade it to load files next to app.asar, so the translation cannot be connected.
+Игра не вышла на связь. Возможно, она запускает другой exe: добавьте в программу его. | The game did not connect. It may start another exe: add that one to the program.
+Этот файл лежит в архиве игры, менять его программа не умеет. | This file is inside the game archive, the program cannot change it.
+Архив игры больше 4 ГБ, такой программа не меняет. | The game archive is larger than 4 GB, the program does not change such archives.
+Такое сжатие архива программа не знает. | The program does not know this kind of archive compression.
+Архив повреждён. | The archive is damaged.
+Файл не найден. | The file was not found.
+оглавление испорчено | the table of contents is damaged
+файл слишком короткий | the file is too short
+неизвестная версия или ключ автора | unknown version or the author's own key
+незнакомый формат | unknown format
+файл обрывается | the file ends too early
+незнакомое устройство файла | unknown file structure
+файл защищён автором | the file is protected by the author
+сжатие повреждено | the compressed data is damaged
+Не удалось вернуть архив | Could not restore the archive
+Не удалось отложить архив | Could not set the archive aside
+Не удалось разобрать | Could not read
+Перевод не сложился в файл | The translation did not fit into the file
 Файлы игры упакованы в один архив. Такие игры пока не поддерживаются. | The game files are packed into one archive. Such games are not supported yet.
-Это старый RPG Maker (XP, VX или VX Ace). Поддерживаются MV и MZ. | This is an old RPG Maker (XP, VX or VX Ace). MV and MZ are supported.
 Архив игры .pck не найден. | The game's .pck archive was not found.
 Это Godot {0}. Поддерживаются Godot 3 и 4. | This is Godot {0}. Godot 3 and 4 are supported.
 Скрипт не заработал в этой игре. Пришлите это сообщение автору программы: {0} | The script did not work in this game. Send this message to the program's author: {0}

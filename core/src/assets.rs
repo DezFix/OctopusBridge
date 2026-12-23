@@ -2,8 +2,9 @@
 
 use crate::detect::{Engine, Game};
 use crate::pck::Pck;
+use crate::pack::Pack;
 use crate::rpa::Rpa;
-use crate::{files, godot, gres, rpgm, twine, Res};
+use crate::{files, godot, gres, rgss, rpgm, twine, tyrano, wolf, Res};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,9 +27,12 @@ pub struct Item {
 
 pub struct Assets {
     engine: Engine,
+    root: PathBuf,
     dir: PathBuf,
     key: Option<Vec<u8>>,
-    packs: Vec<(String, Rpa)>,
+    packs: Vec<(String, Pack)>,
+    /// Где в архиве начинается сама игра.
+    inner: String,
     godot: Option<Godot>,
 }
 
@@ -104,6 +108,7 @@ fn find_key(base: &Path) -> Option<Vec<u8>> {
 
 impl Assets {
     pub fn open(game: &Game) -> Self {
+        let mut inner = String::new();
         let (dir, key, packs) = match game.engine {
             Engine::Rpgm => {
                 let b = rpgm::base(&game.root);
@@ -116,10 +121,30 @@ impl Assets {
                     .into_iter()
                     .filter(|p| files::ext(p) == "rpa")
                     // Архив с защитой автора пропускаем: остальные файлы всё равно покажем
-                    .filter_map(|p| Some((p.strip_prefix(&d).ok()?.to_string_lossy().replace('\\', "/"), Rpa::open(&p).ok()?)))
+                    .filter_map(|p| Some((p.strip_prefix(&d).ok()?.to_string_lossy().replace('\\', "/"), Pack::Rpa(Rpa::open(&p).ok()?))))
                     .collect();
                 (d, None, packs)
             }
+            Engine::Rgss => (game.root.clone(), None, rgss::packs(&game.root).into_iter().map(|(n, p)| (n, Pack::Rgss(p))).collect()),
+            Engine::Wolf => (game.root.clone(), None, wolf::packs(&game.root).into_iter().map(|(n, p)| (n, Pack::Dxa(p))).collect()),
+            Engine::Tyrano => match tyrano::find(&game.root, Some(&game.start)) {
+                Some(s) => {
+                    inner = s.prefix.clone();
+                    let name = |p: &Path| p.strip_prefix(&game.root).unwrap_or(p).to_string_lossy().replace('\\', "/");
+                    let mut packs = vec![];
+                    packs.extend(s.asar.map(|a| ("resources/app.asar".to_string(), Pack::Asar(a))));
+                    if let tyrano::Kind::Zip(p) = &s.kind {
+                        packs.extend(s.zip.map(|z| (name(p), Pack::Zip(z))));
+                    }
+                    let dir = match &s.kind {
+                        tyrano::Kind::Folder(d) => d.clone(),
+                        tyrano::Kind::Patched => game.root.join("resources/app/override"),
+                        _ => game.root.clone(),
+                    };
+                    (dir, None, packs)
+                }
+                None => (game.root.clone(), None, vec![]),
+            },
             Engine::Godot | Engine::Twine => (game.root.clone(), None, vec![]),
         };
         let godot = (game.engine == Engine::Godot).then(|| {
@@ -127,7 +152,7 @@ impl Assets {
             let pack = godot::find_pack(&game.start)?.file_name()?.to_string_lossy().into_owned();
             Some(Godot { names: godot::names(&pck), pack, pck })
         });
-        Assets { engine: game.engine, dir, key, packs, godot: godot.flatten() }
+        Assets { engine: game.engine, root: game.root.clone(), dir, key, packs, inner, godot: godot.flatten() }
     }
 
     fn shown(&self, p: &str) -> bool {
@@ -140,6 +165,9 @@ impl Assets {
             Engine::Renpy => !matches!(top, "saves" | "cache") && !matches!(files::ext(Path::new(p)).as_str(), "rpa" | "rpyc" | "rpymc" | "rpyb" | "py" | "pyc" | "pyo"),
             // Сцены и скрипты показать нечем
             Engine::Godot => !matches!(kind(p), "other"),
+            Engine::Rgss => matches!(top.to_lowercase().as_str(), "graphics" | "audio" | "fonts" | "movies") && p.contains('/'),
+            Engine::Wolf => !matches!(kind(p), "other" | "text") && (p.starts_with("Data/") || files::ext(Path::new(p)) == "ttf"),
+            Engine::Tyrano => top == "data" && !matches!(files::ext(Path::new(p)).as_str(), "ks" | "tjs"),
             // Рядом с html могут лежать личные файлы человека
             Engine::Twine => !matches!(kind(p), "other" | "text"),
         }
@@ -165,10 +193,12 @@ impl Assets {
         }
         let loose: std::collections::HashSet<String> = out.iter().map(|i| i.path.to_lowercase()).collect();
         for (name, rpa) in &self.packs {
-            for (p, (_, len, _)) in &rpa.index {
+            for (p, size) in rpa.list() {
+                let Some(p) = p.strip_prefix(&self.inner) else { continue };
+                let p = self.lift(name) + p;
                 // Файл из папки главнее архива: игра возьмёт его
-                if self.shown(p) && !loose.contains(&p.to_lowercase()) {
-                    out.push(Item { path: p.clone(), size: *len, kind: kind(p), pack: Some(name.clone()), changed: false });
+                if self.shown(&p) && !loose.contains(&p.to_lowercase()) {
+                    out.push(Item { kind: kind(&p), path: p, size, pack: Some(name.clone()), changed: false });
                 }
             }
         }
@@ -194,7 +224,12 @@ impl Assets {
             return self.dir.join(pack.unwrap_or_default());
         }
         let p: PathBuf = pack.unwrap_or(path).split('/').collect();
-        self.dir.join(p)
+        if pack.is_some() && self.engine == Engine::Tyrano { self.root.join(p) } else { self.dir.join(p) }
+    }
+
+    /// Архив Wolf это бывшая папка: показываем файлы так, будто она на месте.
+    fn lift(&self, pack: &str) -> String {
+        if self.engine == Engine::Wolf { pack.trim_end_matches(".wolf").to_string() + "/" } else { String::new() }
     }
 
     pub fn read(&self, path: &str, pack: Option<&str>) -> Res<Vec<u8>> {
@@ -204,16 +239,35 @@ impl Assets {
         }
         if let Some(name) = pack {
             let (_, r) = self.packs.iter().find(|(n, _)| n == name).ok_or("Архив не найден.")?;
-            return r.read(path);
+            let path = path.strip_prefix(&self.lift(name)).unwrap_or(path);
+            return r.read(&format!("{}{path}", self.inner));
         }
         let p = self.disk(path)?;
         let mut d = std::fs::read(&p).map_err(|e| files::err("Не удалось прочитать", &p, e))?;
+        self.open_up(&mut d)?;
+        Ok(d)
+    }
+
+    /// Каким файл был до замены: переведённую картинку правим от исходной.
+    pub fn original(&self, path: &str, pack: Option<&str>) -> Res<Vec<u8>> {
+        let bak = twine::inside(&self.dir, path).filter(|p| pack.is_none() && files::backup_path(p).is_file());
+        let Some(p) = bak else { return self.read(path, pack) };
+        let mut d = files::read_backup(&p)?;
+        if d == NONE {
+            let name = self.packs.iter().find(|(_, r)| r.list().iter().any(|(n, _)| n == path)).ok_or("Файл не найден.")?.0.clone();
+            return self.read(path, Some(&name));
+        }
+        self.open_up(&mut d)?;
+        Ok(d)
+    }
+
+    fn open_up(&self, d: &mut Vec<u8>) -> Res<()> {
         if d.starts_with(SIGN) {
             let key = self.key.as_ref().ok_or("Файл зашифрован, а ключа в игре нет.")?;
             d.drain(..16);
-            xor(&mut d, key);
+            xor(d, key);
         }
-        Ok(d)
+        Ok(())
     }
 
     pub fn replace(&self, path: &str, pack: Option<&str>, mut data: Vec<u8>) -> Res<()> {
@@ -222,6 +276,9 @@ impl Assets {
         }
         if self.engine == Engine::Godot {
             return Err("Файлы Godot лежат в одном архиве, менять их программа не умеет.".into());
+        }
+        if pack.is_some() && self.engine != Engine::Renpy {
+            return Err("Этот файл лежит в архиве игры, менять его программа не умеет.".into());
         }
         if data.is_empty() {
             return Err("Выбранный файл пустой.".into());

@@ -69,7 +69,7 @@ for (const [name, dict] of [['EN', en.EN], ['TOLD', en.TOLD]])
   }
 
 // Всё, что говорит программа: русские строки из Rust, кроме проверок и пояснений
-const quiet = [/^Жя/, /xX/, /^подождать$/, /^Не удалось запустить программу$/];
+const quiet = [/^.$/, /^Жя/, /xX/, /^подождать$/, /^Не удалось запустить программу$/];
 for (const dir of ['core/src/', 'app/src/'])
   for (const f of readdirSync(new URL(dir, root)).filter(f => f.endsWith('.rs'))) {
     const s = read(dir + f).split(/#\[cfg\(test\)\]\nmod /)[0].split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
@@ -99,4 +99,72 @@ assert.equal(en.placed('Карта 012, выбор, Глава Меню.rpy'), '
 // «Авто» смотрит на язык Windows
 assert.deepEqual([load(null, 'ru').RU, load('auto', 'uk-UA').RU, load('auto', 'en-US').RU, load(null, 'de-DE').RU], [true, true, false, false]);
 assert.deepEqual([load(null, 'en-US').LOCALE, load(null, 'de-DE').LOCALE, load('ru', 'en-US').LOCALE], ['en-US', 'en-GB', 'ru-RU']);
+// Файлы интерфейса делят одну область имён: два одинаковых имени ломают окно целиком
+new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(m => read('ui/' + m[1])).join('\n'));
+// Каждая находка проверки игры объяснена человеку
+{
+  const kinds = new Set([...read('core/src/guard.rs').split('#[cfg(test)]')[0].matchAll(/(?:\(|mark\()"([a-z]+)",\s*(?:r[#"]|&)/g)].map(m => m[1]).filter(k => k !== 'pck')), src = read('ui/guard.js').replace(/^const SENSOR.*/m, '');
+  assert.ok(kinds.size >= 14, [...kinds].join());
+  for (const k of kinds) assert.equal(src.match(RegExp(`\\b${k}: tx`, 'g'))?.length, 2, `guard.js: нет названия или пояснения для ${k}`);
+}
+// Надписи на картинках: расчёты над точками, окно для них не нужно
+{
+  const w = {}; vm.createContext(w);
+  vm.runInContext(read('ui/retouch.js') + ';Object.assign(globalThis, { texty, toBlocks, erase, room, fitText, toBmp });', w);
+  const { texty, toBlocks, erase, room, fitText, toBmp } = w, W = 200, H = 80, plain = v => JSON.parse(JSON.stringify(v));
+  assert.deepEqual(['New Game', 'はい', 'xx', '|||', '12 34', 'Привет мир', 'brrr'].map(s => texty(s, 'ru')), [true, true, false, false, false, false, false]);
+  assert.equal(texty('Привет мир', 'en'), true);
+  const word = (t, x, y, w = 40, h = 14) => [t, x, y, w, h];
+  // Две колонки в одной строке, фраза на две строки, далёкая надпись
+  const b = toBlocks([[word('Start', 10, 10), word('game', 54, 10), word('Load', 150, 10)], [word('right', 10, 28), word('now', 54, 28)], [word('Exit', 10, 70)]]);
+  assert.deepEqual(plain(b.map(x => [x.text, x.lines])), [['Start game right now', 2], ['Load', 1], ['Exit', 1]]);
+  assert.equal(toBlocks([[word('はい', 0, 0), word('そう', 42, 0)]])[0].text, 'はいそう');
+  const em = toBlocks([[word('Game', 0, 0, 40, 20)], [word('Settings', 0, 60, 40, 26)]]).map(b => b.em);
+  assert.ok(Math.abs(em[0] - em[1]) < 1, 'один шрифт, один размер');
+  assert.equal(toBlocks([[word('One', 0, 0)], [word('Two', 0, 16)]], true).length, 2);
+  // bg(x, y) рисует фон, поверх него «буквы»: полоски в рамке 60..140 на 30..50
+  const box = { x: 60, y: 30, w: 80, h: 20, lines: 1, left: [60], mid: [100] };
+  const make = (bg, ink, edge) => {
+    const px = new Uint8ClampedArray(W * H * 4), clean = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const inside = x >= 60 && x < 140 && y >= 30 && y < 50, k = (x - 60) % 10, c = bg(x, y), i = (y * W + x) * 4;
+      clean.set(c, i); px.set(inside && k < 5 ? (edge && (k < 1 || k > 3 || y === 30 || y === 49) ? edge : ink) : c, i);
+    }
+    return { px, clean };
+  };
+  const worst = ({ px, clean }) => px.reduce((m, v, i) => Math.max(m, Math.abs(v - clean[i])), 0);
+  const button = (x, y) => x >= 30 && x < 170 && y >= 15 && y < 65 ? [40, 60, 120, 255] : [200, 190, 180, 255];
+  const flat = make(button, [250, 240, 200, 255]), r = erase(flat.px, W, H, box, 20);
+  assert.deepEqual([worst(flat), r.fg, r.edge, r.hard], [0, '#faf0c8', '', false], 'ровная кнопка');
+  // Перевод растёт до края кнопки, но не дальше
+  const p = room(flat.px, W, H, box, 20);
+  assert.ok(p.x > 30 && p.x < 45 && p.x + p.w < 170 && p.x + p.w > 155 && p.align === 'center', JSON.stringify(p));
+  assert.equal(room(flat.px, W, H, { ...box, x: 40, w: 40 }, 20).align, 'left');
+  const near = room(flat.px, W, H, box, 20, [{ x: 145, y: 30, w: 10, h: 20 }]);
+  assert.ok(near.x + near.w <= 145, 'соседнюю надпись не задеваем');
+  const grad = make((x, y) => [x, 80 + y, 120, 255], [255, 255, 255, 255]);
+  const gr = erase(grad.px, W, H, box, 20);
+  assert.deepEqual([gr.fg, gr.edge, gr.hard], ['#ffffff', '', false]);
+  const mild = make((x, y) => [20 + (x >> 1), 35 + (y >> 1), 110, 255], [250, 250, 250, 255]), ml = erase(mild.px, W, H, { ...box, x: 40, w: 120 }, 20);
+  assert.deepEqual([ml.fg, ml.edge, ml.hard], ['#fafafa', '', false], 'слабый переход это не ровный фон');
+  // Тонкие буквы: размытый край это смесь буквы и фона, а не обводка
+  const blur = make(() => [30, 50, 110, 255], [250, 250, 250, 255], [140, 150, 180, 255]), bl = erase(blur.px, W, H, box, 20);
+  assert.deepEqual([bl.fg, bl.edge], ['#fafafa', ''], 'размытый край не обводка');
+  // Крутой переход: фон внутри рамки не принимаем за буквы
+  const steep = make((x, y) => [20 + x, 30 + y * 2, 110, 255], [250, 250, 250, 255]), st = erase(steep.px, W, H, { ...box, x: 40, w: 120, y: 15, h: 50 }, 20);
+  assert.deepEqual([st.fg, st.edge, st.hard], ['#fafafa', '', false]);
+  assert.ok(worst(grad) <= 6, `переход цвета: ${worst(grad)}`);
+  const glass = make(() => [0, 0, 0, 0], [255, 255, 255, 255], [20, 20, 20, 255]), g = erase(glass.px, W, H, box, 20);
+  assert.deepEqual([worst(glass), g.fg, g.edge], [0, '#ffffff', '#141414'], 'прозрачный фон и обводка');
+  const busy = make((x, y) => { const v = (x * 7919 + y * 104729) % 251; return [v, 255 - v, v, 255]; }, [255, 0, 0, 255]);
+  assert.equal(erase(busy.px, W, H, box, 20).hard, true, 'о пёстром фоне говорим честно');
+  // Надпись во всю картинку и у самого края не роняет расчёт
+  erase(busy.px, W, H, { x: -5, y: -5, w: 300, h: 200 }, 20); room(busy.px, W, H, { x: 0, y: 0, w: 200, h: 80, lines: 1, left: [0], mid: [100] }, 20);
+  const m = (s, z) => s.length * z / 2, f = fitText('Начать новую игру', 60, 40, 20, m);
+  assert.ok(f.ok && f.lines.length > 1 && f.lines.join(' ') === 'Начать новую игру' && f.lines.every(l => m(l, f.size) <= 60));
+  assert.equal(fitText('Да', 60, 20, 20, m).size, 20);
+  assert.equal(fitText('Оченьдлинноеслововоткакое', 30, 20, 20, m).ok, false);
+  const bmp = toBmp(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255]), 1, 2);
+  assert.deepEqual([bmp.length, ...bmp.slice(54)], [62, 6, 5, 4, 0, 3, 2, 1, 0]);
+}
 console.log('ui ok');

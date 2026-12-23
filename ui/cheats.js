@@ -4,7 +4,9 @@ const CHEATS = {
   rpgmaker: [['main', tx`Основное`], ['party', tx`Отряд`], ['items', tx`Предметы`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`]],
   renpy: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Сцены`]],
   godot: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Сцены`]],
-  twine: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Места`]]
+  twine: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Места`]],
+  tyrano: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Метки`]],
+  rgss: [['main', tx`Основное`], ['party', tx`Отряд`], ['items', tx`Предметы`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`]]
 };
 const PARAMS = [tx`Макс. HP`, tx`Макс. MP`, tx`Атака`, tx`Защита`, tx`Маг. атака`, tx`Маг. защита`, tx`Ловкость`, tx`Удача`];
 const SCREENS = [['Scene_Menu', tx`Меню`], ['Scene_Item', tx`Предметы`], ['Scene_Skill', tx`Навыки`], ['Scene_Equip', tx`Снаряжение`], ['Scene_Status', tx`Состояние`], ['Scene_Save', tx`Сохранить`], ['Scene_Load', tx`Загрузить`],
@@ -49,6 +51,9 @@ function mainCheats(m, bar) {
     <section><h2>${tx`Сцена`}</h2><p class="s" style="overflow-wrap:anywhere">${esc(m.scene.replace('res://', '') || tx`Не загружена`)}</p><div class="row">${cmdBtn('restart', tx`Начать сцену заново`, {}, !m.scene)}</div></section>
     <section class="wide"><h2>${tx`Скрытые панели`}</h2>${m.screens.length ? `<p class="mist s">${tx`Автор прячет здесь окна, меню и экраны отладки. Не каждая панель покажет что-то полезное.`}</p><div class="row">${m.screens.map(k => cmdBtn('show', esc(k.split('/').slice(-2).join('/')), { id: k })).join('')}</div>` : `<p class="mist s">${tx`Сейчас в игре скрытых панелей нет.`}</p>`}${m.opened ? `<div class="row">${cmdBtn('hide', tx`Скрыть открытые`)}</div>` : ''}</section>
     <section class="wide"><h2>${tx`Состояние`}</h2><p class="mist s">${tx`Движок Godot ${esc(m.info[0])}. Надписей на экране и рядом: ${num(m.info[1])}, из них переведено: ${num(m.info[2])}. В словаре строк: ${num(m.info[3])}.`}</p></section></div></div>`);
+  if (game.engine === 'tyrano') return paint('m' + JSON.stringify(m), `<div class="view"><div class="bar">${bar}</div><div class="cols"><section><h2>${tx`Чтение`}</h2>${check('skip', tx`Листать диалоги автоматически`, m.skip)}${check('instant', tx`Показывать текст сразу целиком`, m.instant)}</section>
+    <section><h2>${tx`Сцена`}</h2><p class="s" style="overflow-wrap:anywhere">${esc(m.scene || tx`Не загружена`)}</p></section></div></div>`);
+  if (game.engine === 'rgss') return oldMaker(m, bar);
   const o = m.on, key = 'm' + JSON.stringify([o, m.speed, m.noclip, m.battle, m.goldFrozen, m.map, m.screens]);
   const slide = (id, name, v, a, b, attr) => `<label class="f">${name}<input type="range" min="${a}" max="${b}" ${attr}="${id}" value="${v}"></label>`;
   if (paint(key, `<div class="view"><div class="bar">${bar}</div><div class="cols">
@@ -60,6 +65,18 @@ function mainCheats(m, bar) {
     <section><h2>${tx`Скорость и текст`}</h2>${slide('speed', tx`Скорость игры: ×${m.speed}`, m.speed, 1, 8, 'data-op')}${slide('run', tx`Скорость ходьбы: +${o.run}`, o.run, 0, 3, 'data-range')}${check('instant', tx`Показывать текст сразу целиком`, o.instant)}${check('skip', tx`Листать диалоги автоматически`, o.skip)}${m.focus ? check('background', tx`Не останавливать игру в фоне`, o.background) : ''}</section>
     <section class="wide"><h2>${tx`Экраны игры`}</h2>${m.map ? '' : `<p class="mist s">${tx`Открываются, когда герой стоит на карте.`}</p>`}<div class="row">${SCREENS.map(([k, n]) => cmdBtn('scene', n, { id: k }, !m.map)).join('')}${cmdBtn('title', tx`В главное меню игры`, {}, !m.map)}</div>
       ${m.screens.length ? `<h3>${tx`Добавил автор игры: галереи, журналы, справочники`}</h3><div class="row">${m.screens.map(k => cmdBtn('scene', esc(k.slice(6)), { id: k }, !m.map)).join('')}</div>` : ''}</section></div></div>`)) $('#gold').value = m.gold;
+  else if ($('#gold') !== document.activeElement) $('#gold').value = m.gold;
+}
+
+/** RPG Maker XP, VX и Ace: правил, которые можно менять, здесь меньше. */
+function oldMaker(m, bar) {
+  const o = m.on;
+  if (paint('m' + JSON.stringify([o, m.speed, m.battle, m.goldFrozen, m.map]), `<div class="view"><div class="bar">${bar}</div><div class="cols">
+    <section><h2>${tx`Деньги`}</h2><div class="row"><input type="number" min="0" id="gold" data-gold aria-label="${tx`Деньги`}" style="width:120px"><label class="chk"><input type="checkbox" data-freeze-gold ${m.goldFrozen ? 'checked' : ''}>${tx`Заморозить`}</label></div>
+      <div class="row">${[1000, 10000, 100000, -1000].map(v => `<button data-add="${v}">${v > 0 ? '+' : '−'}${num(Math.abs(v))}</button>`).join('')}</div></section>
+    <section><h2>${tx`Бой`}</h2>${check('god', tx`Отряд не получает урон`, o.god)}${check('mighty', tx`Враги падают с одного удара`, o.mighty)}<div class="row">${cmdBtn('win', tx`Победить`, {}, !m.battle)}${cmdBtn('heal', tx`Вылечить отряд`)}</div></section>
+    <section><h2>${tx`Мир`}</h2>${check('noclip', tx`Ходить сквозь стены`, o.noclip)}${check('peace', tx`Без случайных боёв`, o.peace)}<label class="f">${tx`Скорость игры: ×${m.speed}`}<input type="range" min="1" max="8" data-op="speed" value="${m.speed}"></label></section>
+    <section><h2>${tx`Экраны игры`}</h2>${m.map ? '' : `<p class="mist s">${tx`Открываются, когда герой стоит на карте.`}</p>`}<div class="row">${cmdBtn('scene', tx`Меню`, { id: 'menu' }, !m.map)}${cmdBtn('scene', tx`Сохранить`, { id: 'save' }, !m.map)}</div></section></div></div>`)) $('#gold').value = m.gold;
   else if ($('#gold') !== document.activeElement) $('#gold').value = m.gold;
 }
 
@@ -77,7 +94,7 @@ function moved(list) {
   return list;
 }
 function values(list, bar) {
-  const flags = cheat === 'flags', rpg = game.engine === 'rpgmaker';
+  const flags = cheat === 'flags', rpg = ['rpgmaker', 'rgss'].includes(game.engine);
   sheetOf('v' + cheat, `${bar}${search(flags ? tx`Название или номер` : tx`Название, номер или значение`)}${chooser([['', tx`Все`], ['moved', tx`Недавно менялись`], ['named', tx`С названием`], ['frozen', tx`Замороженные`], ...(flags ? [['on', tx`Включённые`]] : [])], kindOf)}<span class="mist s n" id="count"></span>`);
   let show = moved(list).filter(x => match(x.name, x.value, rpg ? x.id.slice(1) : '') && ({ moved: x.at, named: x.name, frozen: x.frozen, on: x.value === true }[kindOf] ?? true));
   if (kindOf === 'moved') show.sort((a, b) => b.at - a.at);
@@ -109,6 +126,13 @@ function items(list, bar) {
 }
 const label = (list, i) => (N[list] || []).find(x => x[0] === i)?.[1] || (i ? NO + i : '');
 function party(list, bar, live) {
+  if (game.engine === 'rgss') {
+    sheetOf('party', `${bar}${cmdBtn('heal', tx`Вылечить всех`)}`);
+    const col = (k, t) => ({ t, w: '90px', num: true, k, set: (x, value) => send({ op: k, id: x.id, value }) });
+    return grid($('#g'), 'party', [{ t: tx`Имя`, w: 'minmax(130px,1.5fr)', k: 'name' }, { t: tx`Класс`, w: 'minmax(110px,1fr)', k: 'cls', cls: 'mist' }, col('level', tx`Уровень`), col('hp', 'HP'), col('mp', 'MP')], list, {
+      fast: true, empty: tx`В отряде никого нет.`, menu: x => [[tx`Вылечить`, () => send({ op: 'heal', id: x.id })]]
+    });
+  }
   const others = live.others || [];
   if (!list.some(a => a.id === hero)) hero = list[0]?.id || 0;
   const a = list.find(x => x.id === hero);
@@ -133,9 +157,9 @@ function party(list, bar, live) {
 }
 function rooms(list, bar) {
   const renpy = game.engine !== 'twine';
-  sheetOf('rooms', `${bar}${renpy ? '' : cmdBtn('back', tx`Шаг назад`) + cmdBtn('forward', tx`Шаг вперёд`) + cmdBtn('refresh', tx`Обновить страницу`)}${search(renpy ? tx`Найти сцену` : tx`Найти место`)}<span class="mist s n" id="count"></span>`);
+  sheetOf('rooms', `${bar}${renpy ? '' : cmdBtn('back', tx`Шаг назад`) + cmdBtn('forward', tx`Шаг вперёд`) + cmdBtn('refresh', tx`Обновить страницу`)}${search(renpy && game.engine !== 'tyrano' ? tx`Найти сцену` : tx`Найти место`)}<span class="mist s n" id="count"></span>`);
   const show = list.filter(n => match(n)).map((name, i) => ({ id: name, name, i: list.indexOf(name) + 1 }));
   const go = async x => { if (!rooms.told && !await ask(tx`Перейти?`, tx`Игра может не ждать вас там без нужных предметов и событий. Сначала сохранитесь.`, tx`Перейти`)) return; rooms.told = true; send({ op: 'goto', id: x.name }); };
-  grid($('#g'), 'rooms', [{ t: NO, w: '58px', num: true, k: 'i', cls: 'mist' }, { t: game.engine === 'godot' ? tx`Файл сцены` : renpy ? tx`Сцена в порядке автора` : tx`Место в истории`, k: 'name' }], show, { open: go, menu: x => [[tx`Перейти сюда`, () => go(x)]] });
+  grid($('#g'), 'rooms', [{ t: NO, w: '58px', num: true, k: 'i', cls: 'mist' }, { t: game.engine === 'godot' ? tx`Файл сцены` : game.engine === 'tyrano' ? tx`Метка в открытом файле сценария` : renpy ? tx`Сцена в порядке автора` : tx`Место в истории`, k: 'name' }], show, { open: go, menu: x => [[tx`Перейти сюда`, () => go(x)]] });
   $('#count').textContent = tx`${num(show.length)}. Двойной щелчок переходит`;
 }

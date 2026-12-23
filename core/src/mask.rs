@@ -12,10 +12,13 @@ fn codes(engine: &str) -> &'static Regex {
     static RPGM: OnceLock<Regex> = OnceLock::new();
     static GODOT: OnceLock<Regex> = OnceLock::new();
     static TWINE: OnceLock<Regex> = OnceLock::new();
+    static WOLF: OnceLock<Regex> = OnceLock::new();
     match engine {
         // [[ и {{ это обычные скобки, [имя!t] подстановка, {b} тег, %(имя)s старый формат
         "renpy" => re(&RENPY, r"\[\[|\{\{|\[[^\[\]\n]+(?:\[[^\[\]\n]*\][^\[\]\n]*)*\]|\{[^{}\n]*\}|%\([A-Za-z_]\w*\)[sdf]|%%|\\?\n"),
-        "rpgmaker" => re(&RPGM, r"\n|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+<[^>]*>|\\[A-Za-z]+|\\[^A-Za-z\s]|%\d+|</?[A-Za-z][^<>]{0,40}>|\b(?:HP|MP|TP|SP|EXP)\b"),
+        "rpgmaker" | "rgss" => re(&RPGM, r"\n|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+<[^>]*>|\\[A-Za-z]+|\\[^A-Za-z\s]|%\d+|</?[A-Za-z][^<>]{0,40}>|\b(?:HP|MP|TP|SP|EXP)\b"),
+        // `@1` в начале реплики это портрет, внутри скобок бывает ещё один код
+        "wolf" => re(&WOLF, r"^@-?\d+\s*?\n|\n|\\[A-Za-z]+\[(?:[^\[\]]|\[[^\]]*\])*\]|\\[A-Za-z]|\\[^A-Za-z\s]|<[CRL]>|%\d+|\b(?:HP|MP|SP|EXP)\b"),
         // [b] и [url=...] разметка, %s и {name} подстановка
         "godot" => re(&GODOT, r"%%|%[+0-]*\d*(?:\.\d+)?[sdfcxXov]|\{[^{}\n]*\}|\[/?[A-Za-z_][^\[\]\n]*\]|\n"),
         _ => re(&TWINE, r"%\d+"),
@@ -110,12 +113,24 @@ fn join_lines(s: &str) -> String {
 fn speaker(line: &str) -> bool {
     static N: OnceLock<Regex> = OnceLock::new();
     let clean = codes("rpgmaker").replace_all(line, "");
-    re(&N, r"^\s*(?:【[^】]+】|≪[^≫]+≫|《[^》]+》|〈[^〉]+〉|＜[^＞]+＞|\[[^\]]+\]|[^:：.!?。！？]{1,24}[:：])\s*$").is_match(&clean)
+    re(&N, r"^\s*(?:@-?\d+|【[^】]+】|≪[^≫]+≫|《[^》]+》|〈[^〉]+〉|＜[^＞]+＞|\[[^\]]+\]|[^:：.!?。！？]{1,24}[:：])\s*$").is_match(&clean)
+}
+
+/// Подсказка чтения над иероглифами `\r[слово,чтение]` в переводе не нужна.
+fn ruby(s: &str) -> String {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"\\r\[([^,\[\]]*),[^\[\]]*\]").replace_all(s, "$1").into_owned()
 }
 
 pub fn mask(engine: &str, src: &str) -> Masked {
-    let joined;
-    let s = if engine == "rpgmaker" && src.contains('\n') {
+    let (joined, clean);
+    let src = if engine == "wolf" {
+        clean = ruby(src);
+        &clean
+    } else {
+        src
+    };
+    let s = if matches!(engine, "rpgmaker" | "rgss" | "wolf") && src.contains('\n') {
         joined = join_lines(src);
         &joined
     } else {
@@ -196,6 +211,7 @@ pub fn unmask(m: &Masked, translated: &str) -> Option<String> {
 
 /// Те же коды в тех же количествах. Порядок может меняться: так требует грамматика.
 pub fn same_codes(engine: &str, a: &str, b: &str) -> bool {
+    let (a, b) = if engine == "wolf" { (ruby(a), ruby(b)) } else { (a.into(), b.into()) };
     let list = |s: &str| {
         let mut v: Vec<String> = codes(engine)
             .find_iter(s)
@@ -207,7 +223,7 @@ pub fn same_codes(engine: &str, a: &str, b: &str) -> bool {
         v.sort();
         v
     };
-    list(a) == list(b)
+    list(&a) == list(&b)
 }
 
 fn escape(s: &str) -> String {
@@ -272,7 +288,7 @@ pub fn fold(engine: &str, s: &str) -> String {
         "renpy" => re(&R, r"\{\d+\}|\{[^{}]*\}|\[[^\[\]]*\]|\d+(?:[.,:]\d+)*"),
         "godot" => re(&G, r"%[+0-]*\d*(?:\.\d+)?[sdfcxXov]|\{[^{}]*\}|\[[^\[\]]*\]|\d+(?:[.,:]\d+)*"),
         // В кодах RPG Maker число меняет смысл: \C[2]
-        "rpgmaker" if s.contains('\\') => return s,
+        "rpgmaker" | "rgss" | "wolf" if s.contains('\\') => return s,
         _ => re(&T, r"%\d+|\d+"),
     };
     rx.replace_all(&s, |c: &Captures| {
@@ -290,6 +306,6 @@ pub fn looks_like_code(s: &str) -> bool {
         return true;
     }
     static F: OnceLock<Regex> = OnceLock::new();
-    re(&F, r"(?i)^(\S*\.(png|jpe?g|webp|gif|bmp|ogg|mp3|wav|opus|m4a|mp4|webm|ogv|mkv|ttf|otf|json|js|css|html?|rpyc?|txt)|\S+://\S*|#[0-9a-f]{3,8}|[a-z0-9]+(_[a-z0-9]+)+|[\w./\\-]*[/\\][\w./\\-]*)$")
+    re(&F, r"(?i)^(\S*\.(png|jpe?g|webp|gif|bmp|ogg|mp3|wav|opus|m4a|mp4|webm|ogv|mkv|ttf|otf|midi?|wma|avi|mps|dat|ini|wolf|ks|tjs|json|js|css|html?|rpyc?|txt)|\S+://\S*|#[0-9a-f]{3,8}|[a-z0-9]+(_[a-z0-9]+)+|[\w./\\-]*[/\\][\w./\\-]*)$")
         .is_match(s.trim())
 }

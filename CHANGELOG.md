@@ -6,6 +6,19 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+- **Safety tab.** Checks the game's code and files before launch and shows what the game can do, with the file, line and code. If something an ordinary game does not need is found, the program asks before launch. While the game runs, it tells you if the game turned on the camera or microphone. No administrator rights are needed.
+- **Text on pictures.** "Translate pictures" on the Files tab reads the listed pictures with the text recognition built into Windows, translates them and shows "before" and "after". The colour, outline and size of the letters are taken from the original and can be changed; missed text can be framed with the mouse. Nothing is written without your button, and the original comes back with one button.
+- **RPG Maker XP, VX and VX Ace.** Text comes from the data files and the game scripts, also inside `.rgssad`, `.rgss2a` and `.rgss3a`. The translation is shown while the game draws, long lines are wrapped to the window, Japanese fonts with wide Cyrillic are replaced. Cheats: money, party, items, variables and switches with freezing, no damage, one-hit kills, walking through walls, no random battles, speed. The archive is not repacked: a few bytes change and return to what they were.
+- **TyranoScript, TyranoBuilder and AjinSyoujyo.** Plain folders, `app.asar`, `package.nw` and games glued to the exe. Dialogue split by line breaks is translated as a whole. Cheats: variables, switches, jumping to labels, auto-advance, instant text.
+- **Wolf RPG Editor.** Loose files and `.wolf` archives of versions 5, 6 and 8, with the 3.5 format. The engine runs no scripts, so the translation is written into the game files; the originals are kept and come back with one button.
+- **If the translation did not connect**, the program now explains it for RPG Maker XP/VX/Ace and TyranoScript too.
+
+The new engines are checked only on made-up games so far.
+
+### Changed
+- **Plain HTML games are no longer planned.** Each one is written in its own way, and there is no approach that would fit them all.
+
 ## [8.0.0-alpha.1] - 2026-12-23
 
 ### Added
@@ -40,7 +53,7 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 - **RPG Maker.** Speeding up the game no longer repeats key presses. The game title in the data does not change (in browser mode MV recognizes saves by it). `plugins.js` is not rewritten: our part is added at the end and removed byte for byte. A name on its own line is not glued to the dialogue. Fonts with Cyrillic as wide as a hieroglyph are replaced with a system one. Long descriptions shrink to fit the window.
 
 ### Removed
-- **The old Python app.** Versions up to 7.36 stay in the releases and in the git history. Unity, Wolf RPG, TyranoScript, AjinSyoujyo and plain HTML games are not supported in 8.0 yet, but they are planned.
+- **The old Python app.** Versions up to 7.36 stay in the releases and in the git history. Unity, Wolf RPG, TyranoScript and AjinSyoujyo are not supported in this release yet, but they are planned.
 
 ## 7.36 and earlier
 
