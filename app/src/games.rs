@@ -1,0 +1,869 @@
+//! Библиотека игр и всё, что происходит с открытой игрой.
+
+use ob_core::bridge::{Server, Session};
+use ob_core::detect::{detect, Engine, Game};
+use ob_core::project::{Project, Stats, Status};
+use ob_core::translate::{self, Config, Provider};
+use ob_core::assets::{self, Assets};
+use ob_core::lang::{self, Own};
+use ob_core::{files, font, godot, mask, renpy, rpgm, twine, world, Found};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{mpsc, Arc, Mutex, OnceLock, Weak};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+type Out<T> = Result<T, String>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub provider: Provider,
+    pub source: String,
+    pub target: String,
+    pub ai_url: String,
+    pub ai_model: String,
+    /// Настройки сохранены уже после появления режима «Авто».
+    pub auto_known: bool,
+    pub glossary: Vec<(String, String)>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            provider: Provider::Auto,
+            source: "auto".into(),
+            target: "ru".into(),
+            ai_url: "https://api.deepseek.com/v1".into(),
+            ai_model: "deepseek-chat".into(),
+            auto_known: true,
+            glossary: vec![],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Item {
+    game: Game,
+    /// Название на языке перевода.
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    stats: Stats2,
+    /// Перевод убран из игры по просьбе человека.
+    #[serde(default)]
+    hidden: bool,
+}
+
+/// Счётчики для главного меню, чтобы не читать файлы всех игр.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+struct Stats2 {
+    total: usize,
+    done: usize,
+    skipped: usize,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    settings: Settings,
+    games: Vec<Item>,
+}
+
+pub struct App {
+    file: PathBuf,
+    local: PathBuf,
+    saved: Mutex<Saved>,
+    open: Mutex<HashMap<String, Arc<Open>>>,
+    server: Server,
+}
+
+fn key_entry(url: &str) -> Out<keyring::Entry> {
+    keyring::Entry::new("OctopusBridge", &format!("ai:{}", translate::host(url))).map_err(|e| e.to_string())
+}
+
+/// Ключ именно этого сервиса: ключ от одного нельзя отправить другому.
+pub fn ai_key(url: &str) -> Option<String> {
+    key_entry(url).ok()?.get_password().ok()
+}
+
+/// Первые сборки хранили один ключ на всех. Отдаём его выбранному сервису.
+fn move_old_key(url: &str) {
+    let Ok(old) = keyring::Entry::new("OctopusBridge", "ai") else { return };
+    if let Ok(k) = old.get_password() {
+        if ai_key(url).is_some() || set_ai_key(url, &k).is_ok() {
+            let _ = old.delete_credential();
+        }
+    }
+}
+
+/// Ключ лежит в хранилище паролей Windows, а не в файле настроек.
+pub fn set_ai_key(url: &str, k: &str) -> Out<()> {
+    let e = key_entry(url)?;
+    if k.is_empty() {
+        match e.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    } else {
+        e.set_password(k).map_err(|e| e.to_string())
+    }
+}
+
+impl App {
+    pub fn new(config: PathBuf, local: PathBuf) -> Out<Arc<Self>> {
+        let file = config.join("settings.json");
+        let mut saved = match files::read_text(&file) {
+            Ok(t) => serde_json::from_str(&t).unwrap_or_else(|_| {
+                // Испорченные настройки откладываем в сторону, а не теряем
+                let _ = std::fs::rename(&file, file.with_extension("broken.json"));
+                Saved::default()
+            }),
+            Err(_) => Saved::default(),
+        };
+        if !saved.settings.auto_known {
+            // «Авто» перебирает и прежний выбор тоже. ИИ человек выбрал сам, его не трогаем
+            if saved.settings.provider != Provider::Ai {
+                saved.settings.provider = Provider::Auto;
+            }
+            saved.settings.auto_known = true;
+        }
+        move_old_key(&saved.settings.ai_url);
+        let server = Server::start().map_err(|e| e.to_string())?;
+        Ok(Arc::new(App { file, local, saved: Mutex::new(saved), open: Mutex::default(), server }))
+    }
+
+    fn change<T>(&self, f: impl FnOnce(&mut Saved) -> T) -> Out<T> {
+        let mut s = self.saved.lock().unwrap();
+        let r = f(&mut s);
+        files::atomic_write(&self.file, &serde_json::to_vec_pretty(&*s).map_err(|e| e.to_string())?)?;
+        Ok(r)
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.saved.lock().unwrap().settings.clone()
+    }
+
+    pub fn set_settings(&self, v: Settings) -> Out<()> {
+        if self.settings().target != v.target {
+            // У каждого языка свой файл: открытые игры надо перечитать
+            let mut open = self.open.lock().unwrap();
+            if open.values().any(|g| g.busy.load(Relaxed) || g.live().is_some()) {
+                return Err("Закройте игру и дождитесь конца перевода, чтобы сменить язык.".into());
+            }
+            open.clear();
+        }
+        self.change(|s| s.settings = v)
+    }
+
+    pub fn config(&self) -> Config {
+        let s = self.settings();
+        Config {
+            ai_key: if s.provider == Provider::Ai { ai_key(&s.ai_url).unwrap_or_default() } else { String::new() },
+            provider: s.provider,
+            source: s.source,
+            target: s.target,
+            ai_url: s.ai_url,
+            ai_model: s.ai_model,
+            glossary: s.glossary,
+        }
+    }
+
+    pub fn library(&self) -> Value {
+        let list = self.saved.lock().unwrap().games.clone();
+        list.iter()
+            .map(|i| {
+                json!({"id": i.game.start, "name": i.title.as_ref().unwrap_or(&i.game.name), "label": i.game.label, "engine": i.game.engine,
+                       "stats": i.stats, "missing": !i.game.start.is_file()})
+            })
+            .collect()
+    }
+
+    pub fn add(&self, path: &Path) -> Out<String> {
+        let game = detect(path)?;
+        let id = game.start.display().to_string();
+        self.change(|s| {
+            let old = s.games.iter().position(|i| i.game.start == game.start).map(|p| s.games.remove(p));
+            let (stats, hidden, title) = old.map(|o| (o.stats, o.hidden, o.title)).unwrap_or_default();
+            s.games.insert(0, Item { game, title, stats, hidden });
+        })?;
+        Ok(id)
+    }
+
+    /// Убрать из списка. Файлы игры и перевод остаются на месте.
+    pub fn forget(&self, id: &str) -> Out<()> {
+        if let Some(g) = self.open.lock().unwrap().get(id) {
+            if g.busy.load(Relaxed) || g.live().is_some() {
+                return Err("Сначала закройте игру и остановите перевод.".into());
+            }
+        }
+        self.open.lock().unwrap().remove(id);
+        self.change(|s| s.games.retain(|i| i.game.start != Path::new(id)))
+    }
+
+    pub fn open(self: &Arc<Self>, id: &str) -> Out<Arc<Open>> {
+        let mut open = self.open.lock().unwrap();
+        if let Some(g) = open.get(id) {
+            return Ok(g.clone());
+        }
+        let (item, target) = {
+            let s = self.saved.lock().unwrap();
+            let i = s.games.iter().find(|i| i.game.start == Path::new(id)).cloned();
+            (i.ok_or("Игры нет в списке.")?, s.settings.target.clone())
+        };
+        if !item.game.start.is_file() {
+            return Err("Игра перемещена или удалена. Добавьте её заново.".into());
+        }
+        let project = Project::load(&item.game.root, item.game.engine.key(), &target)?;
+        let g = Arc::new(Open {
+            window: format!("game-{:016x}", hash(id)),
+            game: item.game,
+            project: Mutex::new(project),
+            hidden: AtomicBool::new(item.hidden),
+            app: Arc::downgrade(self),
+            live: Mutex::default(),
+            error: Mutex::default(),
+            busy: AtomicBool::new(false),
+            cancel: AtomicBool::new(false),
+            assets: Mutex::default(),
+            langs: OnceLock::new(),
+        });
+        open.insert(id.into(), g.clone());
+        Ok(g)
+    }
+
+    pub fn by_window(&self, label: &str) -> Option<(Arc<Open>, Arc<Session>)> {
+        let g = self.open.lock().unwrap().values().find(|g| g.window == label)?.clone();
+        let s = g.live()?;
+        Some((g, s))
+    }
+
+    pub fn window_closed(&self, label: &str) {
+        if let Some((g, _)) = self.by_window(label) {
+            g.finish();
+        }
+    }
+
+    /// Программу закрывают: сохраняем переводы и убираем из игр адрес моста.
+    pub fn shutdown(&self) {
+        let all: Vec<_> = self.open.lock().unwrap().values().cloned().collect();
+        for g in all {
+            g.cancel();
+            if g.busy.load(Relaxed) || g.live().is_some() {
+                let _ = g.save();
+            }
+            g.finish();
+        }
+    }
+}
+
+/// Имя папки профиля. Обычный Hasher не обещает одинаковый результат в новых версиях.
+fn hash(s: &str) -> u64 {
+    s.to_lowercase().bytes().fold(0xcbf29ce484222325, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+}
+
+/// «Карта 012, выбор» и «Карта 012» это одно место.
+fn group(place: &str) -> &str {
+    place.split(", ").next().unwrap_or(place)
+}
+
+fn translate_name(p: &Project, v: &mut Value) {
+    if let Some(e) = v.as_str().and_then(|s| p.find(s.trim())).map(|i| &p.entries[i]).filter(|e| e.live()) {
+        *v = e.tr.clone().into();
+    }
+}
+
+struct Live {
+    token: String,
+    session: Arc<Session>,
+}
+
+pub struct Open {
+    pub game: Game,
+    window: String,
+    project: Mutex<Project>,
+    hidden: AtomicBool,
+    app: Weak<App>,
+    live: Mutex<Option<Live>>,
+    error: Mutex<Option<String>>,
+    busy: AtomicBool,
+    cancel: AtomicBool,
+    assets: Mutex<Option<Arc<Assets>>>,
+    /// Языки, вложенные автором. Считаем один раз: у Ren'Py ради них читаются архивы.
+    langs: OnceLock<Vec<Own>>,
+}
+
+impl Open {
+    fn app(&self) -> Out<Arc<App>> {
+        self.app.upgrade().ok_or_else(|| "Программа закрывается.".into())
+    }
+
+    fn live(&self) -> Option<Arc<Session>> {
+        self.live.lock().unwrap().as_ref().map(|l| l.session.clone())
+    }
+
+    pub fn status(&self, want: &str) -> Value {
+        let (stats, title, stale) = {
+            let p = self.project.lock().unwrap();
+            (p.stats(), self.title(&p), p.stale())
+        };
+        let live = self.live();
+        json!({
+            "title": title, "stale": stale, "service": translate::used(),
+            "stats": stats, "busy": self.busy.load(Relaxed), "error": *self.error.lock().unwrap(),
+            "hidden": self.hidden.load(Relaxed), "running": live.is_some(),
+            "connected": live.as_ref().is_some_and(|s| s.connected()),
+            "state": live.map(|s| s.state(want))
+        })
+    }
+
+    fn title(&self, p: &Project) -> Option<String> {
+        p.find(&self.game.name).map(|i| &p.entries[i]).filter(|e| e.live()).map(|e| e.tr.clone())
+    }
+
+    fn save(&self) -> Out<()> {
+        let (stats, title) = {
+            let p = self.project.lock().unwrap();
+            p.save(&self.game.root)?;
+            (p.stats(), self.title(&p))
+        };
+        let Stats { total, done, skipped, .. } = stats;
+        self.app()?.change(|s| {
+            if let Some(i) = s.games.iter_mut().find(|i| i.game.start == self.game.start) {
+                i.stats = Stats2 { total, done, skipped };
+                i.title = title;
+            }
+        })
+    }
+
+    pub fn langs(&self) -> &[Own] {
+        self.langs.get_or_init(|| ob_core::langs(&self.game))
+    }
+
+    /// С какого языка автора переводим. `None`: в игре он один.
+    pub fn from(&self) -> Option<String> {
+        let list = self.langs();
+        if list.len() < 2 {
+            return None;
+        }
+        let p = self.project.lock().unwrap();
+        p.from.clone().filter(|f| list.iter().any(|o| o.code == *f)).or_else(|| lang::pick(list, &p.target))
+    }
+
+    pub fn set_from(&self, to: &str) -> Out<()> {
+        if self.live().is_some() {
+            return Err("Сначала закройте игру.".into());
+        }
+        if !self.langs().iter().any(|o| o.code == to) {
+            return Err("Такого языка в игре нет.".into());
+        }
+        let now = self.from().unwrap_or_default();
+        if now == to {
+            return Ok(());
+        }
+        if self.busy.swap(true, Relaxed) {
+            return Err("Сначала остановите перевод.".into());
+        }
+        let work = || {
+            self.project.lock().unwrap().switch(&self.game.root, &now, to)?;
+            self.scan()?;
+            self.apply_quietly()
+        };
+        let r = work();
+        self.busy.store(false, Relaxed);
+        r
+    }
+
+    pub fn font(&self) -> Option<String> {
+        self.project.lock().unwrap().font.clone()
+    }
+
+    /// Чем рисовать перевод. `file`: свой шрифт, копия ляжет рядом с переводом.
+    /// Возвращает предупреждение, если в нём нет нужных букв.
+    pub fn set_font(&self, mode: &str, file: Option<&Path>) -> Out<Option<String>> {
+        if self.live().is_some() {
+            return Err("Сначала закройте игру.".into());
+        }
+        let mut warn = None;
+        let font = match file {
+            Some(p) => {
+                let d = std::fs::read(p).map_err(|e| format!("Не удалось прочитать {}: {e}", p.display()))?;
+                let target = self.project.lock().unwrap().target.clone();
+                if !font::covers(&d, "A").ok_or("Это не шрифт TTF или OTF.")? || !font::covers(&d, font::letters(&target)).unwrap_or(false) {
+                    warn = Some("В этом шрифте нет части букв языка перевода. Вместо них в игре будут пустые квадраты.".to_string());
+                }
+                let ext = Some(files::ext(p)).filter(|e| matches!(e.as_str(), "ttf" | "otf" | "ttc")).unwrap_or("ttf".into());
+                let name = format!("font.{ext}");
+                files::atomic_write(&self.game.root.join(ob_core::project::DIR).join(&name), &d)?;
+                Some(name)
+            }
+            None => Some(mode.to_string()).filter(|m| matches!(m.as_str(), "always" | "off")),
+        };
+        self.project.lock().unwrap().font = font;
+        self.save()?;
+        self.apply_quietly()?;
+        Ok(warn)
+    }
+
+    pub fn scan(&self) -> Out<usize> {
+        let found = ob_core::extract(&self.game, self.from().as_deref())?;
+        let target = self.app()?.settings().target;
+        // Название видно в списке игр, даже если в самой игре оно другое
+        let name = Found::new(self.game.name.as_str(), "Название игры");
+        let found = found.into_iter().chain([name]).map(|f| Found { skip: f.skip || !mask::worth_translating(&target, &f.src), ..f }).collect();
+        let n = {
+            let mut p = self.project.lock().unwrap();
+            if p.stale() {
+                // Старый способ поиска: лишние строки уйдут, прежний файл сохраняем рядом
+                files::backup_once(&ob_core::project::path(&self.game.root, &p.target))?;
+            }
+            p.sync(found);
+            p.stats().total
+        };
+        self.save()?;
+        Ok(n)
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.store(true, Relaxed);
+    }
+
+    /// Перевести строки и сразу показать их в игре, если она запущена.
+    fn translate(&self, ids: Vec<usize>) -> Out<Option<String>> {
+        let cfg = self.app()?.config();
+        let texts: Vec<String> = {
+            let p = self.project.lock().unwrap();
+            ids.iter().map(|&i| p.entries[i].src.clone()).collect()
+        };
+        let saved = Mutex::new(Instant::now());
+        let e = translate::run(self.game.engine.key(), &texts, &cfg, &self.cancel, &|got| {
+            let mut fresh = vec![];
+            {
+                let mut p = self.project.lock().unwrap();
+                for (k, tr) in got {
+                    // Пока шёл запрос, список могли собрать заново: ищем по тексту
+                    let Some(i) = p.find(&texts[k]) else { continue };
+                    if p.set_machine(i, tr) == Status::Done {
+                        let e = &p.entries[i];
+                        fresh.push((e.src.clone(), e.tr.clone()));
+                    }
+                }
+            }
+            self.publish(fresh);
+            let mut t = saved.lock().unwrap();
+            if t.elapsed() > Duration::from_secs(3) {
+                *t = Instant::now();
+                let _ = self.save();
+            }
+        });
+        self.save()?;
+        Ok(e)
+    }
+
+    fn publish(&self, list: Vec<(String, String)>) {
+        if !self.hidden.load(Relaxed) {
+            if let Some(s) = self.live() {
+                s.publish(list);
+            }
+        }
+    }
+
+    pub fn translate_all(self: &Arc<Self>) -> Out<()> {
+        if self.busy.swap(true, Relaxed) {
+            return Ok(());
+        }
+        self.cancel.store(false, Relaxed);
+        *self.error.lock().unwrap() = None;
+        let g = self.clone();
+        std::thread::spawn(move || {
+            let work = || -> Out<Option<String>> {
+                // Файлы могли обновиться вместе с игрой, поэтому ищем текст каждый раз
+                let scan = g.scan();
+                let ids = g.project.lock().unwrap().pending();
+                if ids.is_empty() {
+                    scan?;
+                }
+                let e = g.translate(ids)?;
+                g.set_shown(true)?;
+                Ok(e)
+            };
+            let r = work();
+            *g.error.lock().unwrap() = r.unwrap_or_else(Some);
+            g.busy.store(false, Relaxed);
+        });
+        Ok(())
+    }
+
+    pub fn translate_row(&self, row: usize) -> Out<()> {
+        {
+            let mut p = self.project.lock().unwrap();
+            let e = p.entries.get_mut(row).ok_or("Нет такой строки")?;
+            e.status = Status::New;
+        }
+        if !self.busy.load(Relaxed) {
+            self.cancel.store(false, Relaxed);
+        }
+        if let Some(e) = self.translate(vec![row])? {
+            return Err(e);
+        }
+        self.apply_quietly()
+    }
+
+    pub fn rows(&self, query: &str, filter: &str, place: &str, from: usize, count: usize) -> Value {
+        let q = query.trim().to_lowercase();
+        let p = self.project.lock().unwrap();
+        let mut total = 0;
+        let mut rows = vec![];
+        for (i, e) in p.entries.iter().enumerate() {
+            let ok = match filter {
+                "new" => matches!(e.status, Status::New | Status::Broken),
+                "done" => matches!(e.status, Status::Done | Status::Edited),
+                "edited" => e.status == Status::Edited,
+                "skip" => e.status == Status::Skip,
+                _ => true,
+            };
+            if !ok || !(place.is_empty() || group(&e.place) == place) || !(q.is_empty() || e.src.to_lowercase().contains(&q) || e.tr.to_lowercase().contains(&q)) {
+                continue;
+            }
+            if total >= from && rows.len() < count {
+                rows.push(json!({"i": i, "src": e.src, "tr": e.tr, "status": e.status, "place": e.place}));
+            }
+            total += 1;
+        }
+        json!({"total": total, "rows": rows})
+    }
+
+    /// Где в игре лежит текст: место, сколько строк, сколько готово.
+    pub fn places(&self) -> Vec<(String, usize, usize)> {
+        let p = self.project.lock().unwrap();
+        let mut at: HashMap<&str, usize> = HashMap::new();
+        let mut out: Vec<(String, usize, usize)> = vec![];
+        for e in p.entries.iter().filter(|e| e.status != Status::Skip) {
+            let g = group(&e.place);
+            let i = *at.entry(g).or_insert_with(|| {
+                out.push((g.into(), 0, 0));
+                out.len() - 1
+            });
+            out[i].1 += 1;
+            out[i].2 += matches!(e.status, Status::Done | Status::Edited) as usize;
+        }
+        out
+    }
+
+    /// Перевод строк, показанных в другом месте программы: в событиях, в названиях.
+    pub fn lookup(&self, list: &[String]) -> Vec<Option<String>> {
+        let p = self.project.lock().unwrap();
+        list.iter().map(|s| p.find(s.trim()).map(|i| &p.entries[i]).filter(|e| e.live()).map(|e| e.tr.clone())).collect()
+    }
+
+    // ── Файлы игры ──
+
+    pub fn assets(&self) -> Arc<Assets> {
+        self.assets.lock().unwrap().get_or_insert_with(|| Arc::new(Assets::open(&self.game))).clone()
+    }
+
+    pub fn files(&self) -> Vec<assets::Item> {
+        // Список просят заново: игру могли обновить вместе с архивами
+        *self.assets.lock().unwrap() = None;
+        self.assets().list()
+    }
+
+    /// Сохранить копии файлов в папку человека, уже расшифрованными.
+    pub fn files_save(&self, items: &[(String, Option<String>)], to: &Path) -> Out<usize> {
+        let a = self.assets();
+        let one = items.len() == 1 && !to.is_dir();
+        for (path, pack) in items {
+            let d = a.read(path, pack.as_deref())?;
+            let mut p = if one { to.to_path_buf() } else { to.join(path) };
+            if !one {
+                p.set_extension(assets::real_ext(path));
+            }
+            files::atomic_write(&p, &d)?;
+        }
+        Ok(items.len())
+    }
+
+    // ── Карты и события ──
+
+    fn base(&self) -> Out<PathBuf> {
+        if self.game.engine == Engine::Rpgm { Ok(rpgm::base(&self.game.root)) } else { Err("Карты есть только в играх на RPG Maker.".into()) }
+    }
+
+    pub fn maps(&self) -> Out<Vec<Value>> {
+        let mut v = world::maps(&self.base()?)?;
+        let p = self.project.lock().unwrap();
+        v.iter_mut().for_each(|m| translate_name(&p, &mut m["name"]));
+        Ok(v)
+    }
+
+    pub fn map(&self, id: u32) -> Out<Value> {
+        world::map(&self.base()?, id)
+    }
+
+    pub fn names(&self) -> Out<Value> {
+        let mut v = world::names(&self.base()?);
+        let p = self.project.lock().unwrap();
+        for list in v.as_object_mut().into_iter().flat_map(|o| o.values_mut()).filter_map(|l| l.as_array_mut()) {
+            for x in list {
+                translate_name(&p, if x.is_array() { &mut x[1] } else { x });
+            }
+        }
+        Ok(v)
+    }
+
+    pub fn event_save(&self, map: u32, index: usize, ev: Value) -> Out<()> {
+        world::save_event(&self.base()?, map, index, ev)
+    }
+
+    pub fn event_restore(&self, map: u32) -> Out<()> {
+        assets::restore(&world::file(&self.base()?, map))
+    }
+
+    pub fn edit(&self, row: usize, text: String) -> Out<Status> {
+        let (st, pair) = {
+            let mut p = self.project.lock().unwrap();
+            let st = p.edit(row, text)?;
+            let e = &p.entries[row];
+            (st, e.live().then(|| (e.src.clone(), e.tr.clone())))
+        };
+        self.save()?;
+        self.publish(pair.into_iter().collect());
+        self.apply_quietly()?;
+        Ok(st)
+    }
+
+    /// Обновить уже стоящий в игре перевод. Сам он при этом не появляется.
+    fn apply_quietly(&self) -> Out<()> {
+        if self.live().is_none() && self.installed() { self.install(None) } else { Ok(()) }
+    }
+
+    fn installed(&self) -> bool {
+        match self.game.engine {
+            Engine::Rpgm => rpgm::base(&self.game.root).join("js/plugins/OctopusBridge.js").is_file(),
+            Engine::Renpy => self.game.root.join("game/ob_octopus.rpy").is_file(),
+            Engine::Godot => godot::installed(&self.game.root),
+            Engine::Twine => false,
+        }
+    }
+
+    pub fn shown_dict(&self) -> Map<String, Value> {
+        if self.hidden.load(Relaxed) { Map::new() } else { self.project.lock().unwrap().dict() }
+    }
+
+    /// Поставить скрипт в игру или убрать его, если показывать нечего.
+    fn install(&self, token: Option<&str>) -> Out<()> {
+        let root = &self.game.root;
+        let app = self.app()?;
+        let dict = self.shown_dict();
+        let keep = token.is_some() || !dict.is_empty();
+        match self.game.engine {
+            Engine::Twine => Ok(()),
+            Engine::Rpgm if keep => {
+                let lang = self.project.lock().unwrap().target.clone();
+                rpgm::install(root, &dict, token.map(|t| app.server.url(t)).as_deref(), &lang, self.from().as_deref())
+            }
+            Engine::Rpgm => rpgm::uninstall(root),
+            Engine::Renpy | Engine::Godot if keep => {
+                let lang = if dict.is_empty() && self.hidden.load(Relaxed) { String::new() } else { self.project.lock().unwrap().target.clone() };
+                let font = self.font();
+                if self.game.engine == Engine::Godot {
+                    return godot::install(&self.game, token.map(|t| app.server.url(t)).as_deref(), &lang, self.from().as_deref(), font.as_deref());
+                }
+                renpy::install(root, token.map(|t| (app.server.port, t)), &lang, self.from().as_deref(), font.as_deref())
+            }
+            Engine::Renpy => renpy::uninstall(root),
+            Engine::Godot => godot::uninstall(root),
+        }
+    }
+
+    pub fn set_shown(&self, on: bool) -> Out<()> {
+        self.hidden.store(!on, Relaxed);
+        let token = self.live.lock().unwrap().as_ref().map(|l| l.token.clone());
+        self.install(token.as_deref())?;
+        self.app()?.change(|s| {
+            if let Some(i) = s.games.iter_mut().find(|i| i.game.start == self.game.start) {
+                i.hidden = !on;
+            }
+        })
+    }
+
+    pub fn play(self: &Arc<Self>, h: &tauri::AppHandle) -> Out<()> {
+        let app = self.app()?;
+        let (tx, rx) = mpsc::channel::<Vec<String>>();
+        let token = {
+            let mut live = self.live.lock().unwrap();
+            if live.is_some() {
+                return Err("Игра уже запущена.".into());
+            }
+            let tx = Mutex::new(tx);
+            let session = Session::new(Box::new(move |m| {
+                let _ = tx.lock().unwrap().send(m);
+            }));
+            let token = app.server.add(session.clone());
+            *live = Some(Live { token: token.clone(), session });
+            token
+        };
+        let g = self.clone();
+        std::thread::spawn(move || g.catch(rx));
+        let started = if self.game.engine == Engine::Twine { self.window(h, &app) } else { self.process(&token) };
+        if started.is_err() {
+            self.finish();
+        }
+        started
+    }
+
+    fn process(self: &Arc<Self>, token: &str) -> Out<()> {
+        self.install(Some(token))?;
+        let mut child = std::process::Command::new(&self.game.start)
+            .current_dir(&self.game.root)
+            .spawn()
+            .map_err(|e| format!("Игра не запустилась: {e}"))?;
+        if self.game.engine == Engine::Godot {
+            // Скрипт для Godot работает не в каждой игре: говорим об этом прямо
+            let (g, session) = (self.clone(), self.live());
+            std::thread::spawn(move || {
+                let Some(s) = session else { return };
+                let mine = || g.live().is_some_and(|l| Arc::ptr_eq(&l, &s));
+                let mut told = false;
+                for sec in 0.. {
+                    std::thread::sleep(Duration::from_secs(1));
+                    if s.met() || !mine() {
+                        break;
+                    }
+                    if sec == 25 {
+                        *g.error.lock().unwrap() = Some(godot::trouble(&g.game.root));
+                        told = true;
+                    }
+                }
+                // Игра просто долго грузилась: жалоба больше не нужна
+                if told && s.met() {
+                    *g.error.lock().unwrap() = None;
+                }
+            });
+        }
+        let g = self.clone();
+        std::thread::spawn(move || {
+            let start = Instant::now();
+            let _ = child.wait();
+            // Steam и похожие запускают игру через помощника: он сразу выходит,
+            // а сама игра появляется позже. Даём ей время выйти на связь.
+            while start.elapsed() < Duration::from_secs(45) && g.live().is_some_and(|s| !s.met()) {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            while g.live().is_some_and(|s| s.connected()) {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            g.finish();
+        });
+        Ok(())
+    }
+
+    fn window(&self, h: &tauri::AppHandle, app: &App) -> Out<()> {
+        // Свой профиль у каждой игры, иначе сохранения разных игр перемешаются
+        let profile = app.local.join("twine").join(&self.window);
+        WebviewWindowBuilder::new(h, &self.window, WebviewUrl::CustomProtocol("obgame://localhost/".parse().unwrap()))
+            .title(&self.game.name)
+            .inner_size(1200.0, 800.0)
+            .data_directory(profile)
+            .on_navigation(|u| {
+                let own = matches!(u.scheme(), "about" | "blob" | "data") || matches!(u.host_str(), Some("obgame.localhost"));
+                if !own && matches!(u.scheme(), "http" | "https") {
+                    let _ = tauri_plugin_opener::open_url(u.as_str(), None::<&str>);
+                }
+                own
+            })
+            .build()
+            .map(|_| ())
+            .map_err(|e| format!("Окно игры не открылось: {e}"))
+    }
+
+    /// Игра закрыта: убираем адрес моста, перевод оставляем.
+    fn finish(&self) {
+        let Some(l) = self.live.lock().unwrap().take() else { return };
+        if let Some(app) = self.app.upgrade() {
+            app.server.remove(&l.token);
+        }
+        if let Err(e) = self.install(None) {
+            *self.error.lock().unwrap() = Some(e);
+        }
+    }
+
+    /// Строки, которых не оказалось в файлах: переводим, пока человек играет.
+    fn catch(&self, rx: mpsc::Receiver<Vec<String>>) {
+        let mut tried = HashSet::new();
+        while let Ok(mut list) = rx.recv() {
+            std::thread::sleep(Duration::from_millis(60));
+            list.extend(rx.try_iter().flatten());
+            let Ok(app) = self.app() else { return };
+            if self.hidden.load(Relaxed) {
+                continue;
+            }
+            let target = app.settings().target;
+            // Смотрим на текст без кодов: в `[name]` и `{b}` переводить нечего
+            let engine = self.game.engine.key();
+            list.retain(|s| mask::worth_translating(&target, &mask::strip(engine, s)) && !mask::looks_like_code(s) && tried.insert(s.clone()));
+            let ids = self.project.lock().unwrap().played(&list);
+            if !ids.is_empty() {
+                if !self.busy.load(Relaxed) {
+                    self.cancel.store(false, Relaxed);
+                }
+                match self.translate(ids) {
+                    Ok(e) => *self.error.lock().unwrap() = e,
+                    Err(e) => *self.error.lock().unwrap() = Some(e),
+                }
+            }
+        }
+    }
+
+    pub fn cheat(&self, mut cmd: Value) -> Out<()> {
+        let s = self.live().filter(|s| s.connected()).ok_or("Игра не на связи.")?;
+        if cmd["op"] == "dump" {
+            let t = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            cmd["id"] = t.to_string().into();
+        }
+        s.send(cmd);
+        Ok(())
+    }
+
+    pub fn export(&self) -> Out<String> {
+        let p = self.project.lock().unwrap();
+        Ok(twine::export(&self.game, &p.dict(), &p.target)?.display().to_string())
+    }
+
+    fn saves_dir(&self) -> PathBuf {
+        self.game.root.join(ob_core::project::DIR).join("saves")
+    }
+
+    /// Страница прислала свои сохранения: кладём копию рядом с игрой.
+    pub fn keep_dump(&self, req: &Value) {
+        let d = &req["state"]["dump"];
+        let Some(id) = d["id"].as_str().filter(|s| s.bytes().all(|b| b.is_ascii_digit()) && !s.is_empty()) else { return };
+        let p = self.saves_dir().join(format!("{id}.json"));
+        if let Err(e) = files::atomic_write(&p, d["data"].to_string().as_bytes()) {
+            *self.error.lock().unwrap() = Some(e);
+        }
+    }
+
+    pub fn saves(&self) -> Vec<String> {
+        let mut v: Vec<String> = files::walk(&self.saves_dir())
+            .iter()
+            .filter(|p| files::ext(p) == "json")
+            .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .collect();
+        v.sort();
+        v.reverse();
+        v
+    }
+
+    pub fn save_restore(&self, name: &str) -> Out<()> {
+        if !self.saves().iter().any(|s| s == name) {
+            return Err("Такой копии нет.".into());
+        }
+        let t = files::read_text(&self.saves_dir().join(format!("{name}.json")))?;
+        let data: Map<String, Value> = serde_json::from_str(&t).map_err(|_| "Копия повреждена.")?;
+        self.cheat(json!({"op": "restore", "data": data}))
+    }
+}

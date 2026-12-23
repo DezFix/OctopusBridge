@@ -1,11 +1,12 @@
 * text=auto
 
+*.rs text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
 *.py text eol=lf
+*.rpy text eol=lf
 *.md text eol=lf
-*.txt text eol=lf
 *.json text eol=lf
-*.iss text eol=lf
-*.bat text eol=crlf
-*.svg text eol=lf
+*.rpyc binary
 *.ico binary
-*.ttf binary
+*.png binary

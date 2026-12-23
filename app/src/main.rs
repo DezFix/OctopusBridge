@@ -1,0 +1,298 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Окно программы: команды для интерфейса, запуск игр, окно Twine.
+
+mod clip;
+mod games;
+mod page;
+
+use games::{App, Settings};
+use ob_core::project::Status;
+use ob_core::translate::{self, Provider};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::ipc::Invoke;
+use tauri::{Manager, State};
+use tauri_plugin_opener::OpenerExt;
+
+type Out<T> = Result<T, String>;
+type A<'a> = State<'a, Arc<App>>;
+
+#[tauri::command(async)]
+fn library(app: A) -> Value {
+    app.library()
+}
+
+#[tauri::command(async)]
+fn add(app: A, path: String) -> Out<String> {
+    app.add(&PathBuf::from(path))
+}
+
+#[tauri::command(async)]
+fn forget(app: A, id: String) -> Out<()> {
+    app.forget(&id)
+}
+
+#[tauri::command(async)]
+fn open(app: A, id: String) -> Out<Value> {
+    let g = app.open(&id)?;
+    Ok(json!({"name": g.game.name, "label": g.game.label, "engine": g.game.engine.key(), "root": g.game.root}))
+}
+
+#[tauri::command(async)]
+fn status(app: A, id: String, want: String) -> Out<Value> {
+    Ok(app.open(&id)?.status(&want))
+}
+
+/// Языки, вложенные автором, и тот, с которого переводим.
+#[tauri::command(async)]
+fn langs(app: A, id: String) -> Out<Value> {
+    let g = app.open(&id)?;
+    Ok(json!({"list": g.langs(), "from": g.from(), "font": g.font()}))
+}
+
+#[tauri::command(async)]
+fn set_from(app: A, id: String, code: String) -> Out<()> {
+    app.open(&id)?.set_from(&code)
+}
+
+#[tauri::command(async)]
+fn set_font(app: A, id: String, mode: String, file: Option<PathBuf>) -> Out<Option<String>> {
+    app.open(&id)?.set_font(&mode, file.as_deref())
+}
+
+#[tauri::command(async)]
+fn scan(app: A, id: String) -> Out<usize> {
+    app.open(&id)?.scan()
+}
+
+#[tauri::command(async)]
+fn translate_all(app: A, id: String) -> Out<()> {
+    app.open(&id)?.translate_all()
+}
+
+#[tauri::command(async)]
+fn cancel(app: A, id: String) -> Out<()> {
+    app.open(&id)?.cancel();
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn rows(app: A, id: String, query: String, filter: String, place: String, from: usize, count: usize) -> Out<Value> {
+    Ok(app.open(&id)?.rows(&query, &filter, &place, from, count))
+}
+
+#[tauri::command(async)]
+fn edit(app: A, id: String, row: usize, text: String) -> Out<Status> {
+    app.open(&id)?.edit(row, text)
+}
+
+#[tauri::command(async)]
+fn translate_row(app: A, id: String, row: usize) -> Out<()> {
+    app.open(&id)?.translate_row(row)
+}
+
+#[tauri::command(async)]
+fn play(app: A, handle: tauri::AppHandle, id: String) -> Out<()> {
+    app.open(&id)?.play(&handle)
+}
+
+#[tauri::command(async)]
+fn cheat(app: A, id: String, cmd: Value) -> Out<()> {
+    app.open(&id)?.cheat(cmd)
+}
+
+#[tauri::command(async)]
+fn set_shown(app: A, id: String, on: bool) -> Out<()> {
+    app.open(&id)?.set_shown(on)
+}
+
+#[tauri::command(async)]
+fn export(app: A, id: String) -> Out<String> {
+    app.open(&id)?.export()
+}
+
+#[tauri::command(async)]
+fn saves(app: A, id: String) -> Out<Vec<String>> {
+    Ok(app.open(&id)?.saves())
+}
+
+#[tauri::command(async)]
+fn save_restore(app: A, id: String, name: String) -> Out<()> {
+    app.open(&id)?.save_restore(&name)
+}
+
+#[tauri::command(async)]
+fn show_folder(app: A, handle: tauri::AppHandle, id: String) -> Out<()> {
+    let g = app.open(&id)?;
+    handle.opener().reveal_item_in_dir(&g.game.start).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn places(app: A, id: String) -> Out<Vec<(String, usize, usize)>> {
+    Ok(app.open(&id)?.places())
+}
+
+#[tauri::command(async)]
+fn lookup(app: A, id: String, list: Vec<String>) -> Out<Vec<Option<String>>> {
+    Ok(app.open(&id)?.lookup(&list))
+}
+
+#[tauri::command(async)]
+fn files(app: A, id: String) -> Out<Vec<ob_core::assets::Item>> {
+    Ok(app.open(&id)?.files())
+}
+
+/// Начало текстового файла: огромный целиком окно не потянет.
+#[tauri::command(async)]
+fn file_text(app: A, id: String, path: String, pack: Option<String>) -> Out<String> {
+    let mut d = app.open(&id)?.assets().read(&path, pack.as_deref())?;
+    d.truncate(200_000);
+    Ok(String::from_utf8_lossy(&d).into_owned())
+}
+
+#[tauri::command(async)]
+fn files_save(app: A, id: String, items: Vec<(String, Option<String>)>, to: PathBuf) -> Out<usize> {
+    app.open(&id)?.files_save(&items, &to)
+}
+
+#[tauri::command(async)]
+fn file_replace(app: A, id: String, path: String, pack: Option<String>, from: PathBuf) -> Out<()> {
+    let d = std::fs::read(&from).map_err(|e| format!("Не удалось прочитать {}: {e}", from.display()))?;
+    app.open(&id)?.assets().replace(&path, pack.as_deref(), d)
+}
+
+#[tauri::command(async)]
+fn file_restore(app: A, id: String, path: String) -> Out<()> {
+    app.open(&id)?.assets().restore(&path)
+}
+
+#[tauri::command(async)]
+fn file_show(app: A, handle: tauri::AppHandle, id: String, path: String, pack: Option<String>) -> Out<()> {
+    let p = app.open(&id)?.assets().on_disk(&path, pack.as_deref());
+    handle.opener().reveal_item_in_dir(p).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn maps(app: A, id: String) -> Out<Vec<Value>> {
+    app.open(&id)?.maps()
+}
+
+#[tauri::command(async)]
+fn map(app: A, id: String, map: u32) -> Out<Value> {
+    app.open(&id)?.map(map)
+}
+
+#[tauri::command(async)]
+fn names(app: A, id: String) -> Out<Value> {
+    app.open(&id)?.names()
+}
+
+#[tauri::command(async)]
+fn event_save(app: A, id: String, map: u32, index: usize, event: Value) -> Out<()> {
+    app.open(&id)?.event_save(map, index, event)
+}
+
+#[tauri::command(async)]
+fn event_restore(app: A, id: String, map: u32) -> Out<()> {
+    app.open(&id)?.event_restore(map)
+}
+
+/// Текст из буфера обмена. Браузерный способ каждый раз спрашивает разрешение.
+#[tauri::command(async)]
+fn paste() -> String {
+    clip::text().unwrap_or_default()
+}
+
+#[tauri::command(async)]
+fn settings(app: A) -> Value {
+    let mut v = serde_json::to_value(app.settings()).unwrap_or_default();
+    // Сам ключ интерфейсу не отдаём, только есть он или нет
+    v["has_key"] = games::ai_key(&app.settings().ai_url).is_some().into();
+    v
+}
+
+#[tauri::command(async)]
+fn set_settings(app: A, value: Settings) -> Out<()> {
+    app.set_settings(value)
+}
+
+#[tauri::command(async)]
+fn set_key(app: A, key: String) -> Out<()> {
+    games::set_ai_key(&app.settings().ai_url, key.trim())
+}
+
+#[tauri::command(async)]
+fn ai_models(app: A) -> Out<Vec<String>> {
+    let url = app.settings().ai_url;
+    translate::models(&url, &games::ai_key(&url).unwrap_or_default())
+}
+
+/// Проверка переводчика на безобидной строке.
+#[tauri::command(async)]
+fn check(app: A, provider: Provider) -> Out<String> {
+    let mut cfg = app.config();
+    cfg.provider = provider;
+    let got = std::sync::Mutex::new(String::new());
+    let e = translate::run("twine", &["The door is open.".into()], &cfg, &Default::default(), &|v| {
+        if let Some((_, s)) = v.into_iter().next() {
+            *got.lock().unwrap() = s;
+        }
+    });
+    let s = got.into_inner().unwrap();
+    if s.is_empty() { Err(e.unwrap_or_else(|| "Переводчик не ответил.".into())) } else { Ok(s) }
+}
+
+/// Окно игры это чужой код: командами программы ему пользоваться нельзя.
+fn main_only(commands: impl Fn(Invoke<tauri::Wry>) -> bool) -> impl Fn(Invoke<tauri::Wry>) -> bool {
+    move |invoke| {
+        if invoke.message.webview_ref().label() != "main" {
+            invoke.resolver.reject("Нет доступа");
+            return true;
+        }
+        commands(invoke)
+    }
+}
+
+fn main() {
+    let commands = main_only(tauri::generate_handler![
+        library, add, forget, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, play, cheat,
+        set_shown, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
+        places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste
+    ]);
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let app_state = App::new(app.path().app_config_dir()?, app.path().app_local_data_dir()?)?;
+            app.manage(app_state);
+            Ok(())
+        })
+        .register_asynchronous_uri_scheme_protocol("obgame", |ctx, req, answer| {
+            let app = ctx.app_handle().state::<Arc<App>>().inner().clone();
+            let label = ctx.webview_label().to_string();
+            std::thread::spawn(move || answer.respond(page::serve(&app, &label, &req)));
+        })
+        .register_asynchronous_uri_scheme_protocol("obfile", |ctx, req, answer| {
+            let app = ctx.app_handle().state::<Arc<App>>().inner().clone();
+            let main = ctx.webview_label() == "main";
+            std::thread::spawn(move || answer.respond(page::asset(&app, main, &req)));
+        })
+        .invoke_handler(commands)
+        .on_window_event(|w, e| {
+            if matches!(e, tauri::WindowEvent::Destroyed) {
+                if w.label() == "main" {
+                    w.app_handle().exit(0);
+                } else {
+                    w.state::<Arc<App>>().window_closed(w.label());
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("Не удалось запустить программу")
+        .run(|h, e| {
+            if let tauri::RunEvent::Exit = e {
+                h.state::<Arc<App>>().shutdown();
+            }
+        });
+}

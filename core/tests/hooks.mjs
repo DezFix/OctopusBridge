@@ -1,0 +1,243 @@
+// Скрипты внутри игры на поддельном движке. Запуск: node tests/hooks.mjs
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+
+const src = readFileSync(new URL('../hooks/rpgmaker.js', import.meta.url), 'utf8');
+function game(dict, link) {
+  const sent = [], timers = [];
+  let reply = { tr: [], rev: 0, cmds: [], want: 'main' };
+  const w = { document: { title: '' }, console, JSON, Math, Object, setInterval: f => timers.push(f), setTimeout: f => timers.push(f), drawn: [] };
+  w.window = w;
+  w.XMLHttpRequest = class {
+    open() {}
+    send(b) { sent.push(JSON.parse(b)); this.responseText = JSON.stringify(reply); this.onload(); }
+  };
+  vm.createContext(w);
+  vm.runInContext(`
+    function Scene_Map() {}
+    function Game_Message() { this.t = []; this.c = []; }
+    Game_Message.prototype.allText = function () { return this.t.join('\\n'); };
+    Game_Message.prototype.choices = function () { return this.c; };
+    Game_Message.prototype.faceName = function () { return ''; };
+    function Game_Map() {} Game_Map.prototype.displayName = function () { return 'Village'; };
+    function Game_Actor() {} Game_Actor.prototype.name = function () { return 'Harold'; };
+    function Bitmap() {} Bitmap.prototype.drawText = function (s) { drawn.push(s); };
+    Bitmap.prototype.measureTextWidth = function (s) { return s.length * 10; };
+    function Window_Base() { this.contents = new Bitmap(); this.contents.width = 212; }
+    Window_Base.prototype.drawText = function (s) { this.contents.drawText(s); };
+    Window_Base.prototype.textWidth = function (s) { return s.length * 10; };
+    Window_Base.prototype.convertEscapeCharacters = function (s) { return s.replace(/\\\\/g, '\\x1b'); };
+    Window_Base.prototype.drawTextEx = function (s) { this.last = s; };
+    Window_Base.prototype.resetFontSettings = function () {};
+    function Window_Help() { Window_Base.call(this); } Window_Help.prototype = Object.create(Window_Base.prototype);
+    function Scene_Boot() {} Scene_Boot.prototype.start = function () {};
+    function Game_Player() {} Game_Player.prototype.isThrough = function () { return false; };
+    var SceneManager = { n: 0, updateInputData: function () {}, updateScene: function () { this.n++; }, isSceneChanging: function () { return false; }, _scene: { _messageWindow: new Window_Base() } };
+    var $dataItems = [null, { id: 1, name: 'Potion', description: 'Heals 50 HP.' }];
+    var $dataSystem = { currencyUnit: 'Gold', gameTitle: 'T', elements: [], skillTypes: [], weaponTypes: [], armorTypes: [], equipTypes: [],
+      terms: { basic: ['Level'], commands: ['Fight'], params: [], messages: { x: 'Took %1 damage!' } }, variables: ['', 'Coins'], switches: ['', 'Door'] };
+    var vars = [0, 7], sw = [false, true];
+    var $gameVariables = { value: function (i) { return vars[i]; }, setValue: function (i, v) { vars[i] = v; } };
+    var $gameSwitches = { value: function (i) { return sw[i]; }, setValue: function (i, v) { sw[i] = v; } };
+    var $gameParty = { _gold: 10, n: 2, gold: function () { return this._gold; }, maxGold: function () { return 99999; }, inBattle: function () { return false; },
+      members: function () { return []; }, numItems: function () { return this.n; }, gainItem: function (x, k) { this.n += k; } };
+  `, w);
+  vm.runInContext(src.replace('__LINK__', () => JSON.stringify(link)).replace('__LANG__', '"ru"').replace('__SWAP__', '{}').replace('__DICT__', () => JSON.stringify(dict)), w);
+  return { w, sent, js: s => vm.runInContext(s, w), tick(r) { reply = { ...reply, ...r }; const t = timers.splice(0); t.forEach(f => f()); } };
+}
+
+{
+  const g = game({
+    'Welcome to the\nvillage.': 'Добро пожаловать в нашу деревню', Yes: 'Да', Potion: 'Зелье', 'Heals 50 HP.': 'Лечит 50 ОЗ.',
+    'Took %1 damage!': 'Урон: %1!', 'Day %1': 'День %1', Fight: 'Бой', Level: 'Ур.'
+  }, 'http://x');
+  assert.equal(g.js(`var m = new Game_Message(); m.t = ['Welcome to the', 'village.']; m.allText()`), 'Добро пожаловать в\nнашу деревню');
+  assert.equal(g.js(`m.c = ['Yes', 'No']; m.choices().join()`), 'Да,No');
+  g.js(`new Window_Base().drawText('  Yes '); new Window_Base().drawText('Day 15'); new Bitmap().drawText('Plugin text')`);
+  assert.deepEqual([...g.w.drawn], ['  Да ', 'День 15', 'Plugin text']);
+  g.js('new Scene_Boot().start()');
+  assert.equal(g.js('$dataItems[1].name + $dataSystem.terms.messages.x + $dataSystem.terms.basic[0]'), 'ЗельеУрон: %1!Ур.');
+  g.tick({ want: 'main', tr: [['Plugin text', 'Текст плагина'], ['Gold', 'Золото']], rev: 2, cmds: [{ op: 'set', id: 'gold', value: 500 }, { op: 'freeze', id: 'v1', on: true, value: 3 }, { op: 'speed', value: 4 }, { op: 'item', id: 'i1', value: 9 }] });
+  const missed = g.sent.flatMap(x => x.missed || []);
+  assert.ok(missed.includes('No') && missed.includes('Plugin text') && missed.includes('Gold'));
+  assert.ok(!missed.some(x => /[а-я]/i.test(x)), 'перевод не уходит на перевод');
+  assert.equal(g.js('$gameParty._gold + "," + $gameParty.n + "," + $dataSystem.currencyUnit'), '500,9,Золото');
+  g.js('vars[1] = 1'); g.tick({ want: 'vars', tr: [], cmds: [] });
+  assert.equal(g.js('SceneManager.updateScene(); SceneManager.n'), 4);
+  g.tick({});
+  assert.deepEqual(JSON.parse(g.js('JSON.stringify(__octopus.state("flags").flags)')), [{ id: 's1', name: 'Door', value: true, frozen: false }]);
+}
+{
+  const g = game({ Yes: 'Да' }, null);
+  assert.equal(g.sent.length, 0, 'без программы игра никуда не обращается');
+  assert.equal(g.js('typeof __octopus'), 'undefined');
+}
+
+// ── Различия MV и MZ ──
+function engine(kind, dict) {
+  const xhr = [], ticks = [], w = { console, JSON, Math, Object, ticks, clearTimeout() {}, setInterval(f) { ticks.push(f); }, setTimeout() {}, drawn: [], files: {} };
+  w.window = w;
+  w.document = { title: 'Game', fonts: { check: () => true }, createElement: () => ({ getContext: () => ({ font: '', measureText(s) { return { width: s.length * (/Wide/.test(this.font) ? 100 : 55) }; } }) }) };
+  w.XMLHttpRequest = class {
+    open(m, u) { this.u = u; }
+    send(b) { if (b) { this.b = JSON.parse(b); xhr.push(this); } else { this.responseText = w.files[this.u]; this.onload(); } }
+  };
+  vm.createContext(w);
+  vm.runInContext(`
+    var MZ = ${kind === 'mz'};
+    String.prototype.format = function () { var a = arguments; return this.replace(/%([0-9]+)/g, function (s, n) { return a[Number(n) - 1]; }); };
+    function Bitmap(w, h) { this.width = w || 816; this.height = h || 72; this.fontFace = 'Plain'; this.fontSize = 28; this.textColor = '#fff'; }
+    Bitmap.prototype.drawText = function (s) { drawn.push(s); };
+    Bitmap.prototype.measureTextWidth = function (s) { return s.length * this.fontSize / 2; };
+    Bitmap.prototype._makeFontNameText = function () { return this.fontSize + 'px ' + this.fontFace; };
+    function Window_Base() { this.contents = new Bitmap(); this.visible = true; }
+    Window_Base.prototype.resetFontSettings = function () { this.contents.fontSize = MZ ? 26 : 28; };
+    Window_Base.prototype.convertEscapeCharacters = function (s) { return s.replace(/\\\\/g, '\\x1b').replace(/\\x1bV\\[(\\d+)\\]/gi, function (m, i) { return $gameVariables.value(+i); }); };
+    Window_Base.prototype.drawText = function (s) { this.contents.drawText(s); };
+    Window_Base.prototype.textWidth = function (s) { return this.contents.measureTextWidth(s); };
+    Window_Base.prototype.drawTextEx = function (s) { this.resetFontSettings(); this.size = this.contents.fontSize; this.last = this.convertEscapeCharacters(s); };
+    function sub(n) { n.prototype = Object.create(Window_Base.prototype); }
+    function Window_Help() { Window_Base.call(this); } sub(Window_Help);
+    function Window_Message() { Window_Base.call(this); this.contents.height = 144; } sub(Window_Message);
+    Window_Message.prototype.newLineX = MZ
+      ? function (state) { return $gameMessage.faceName() ? 144 + 20 : state.rtl ? 0 : 4; }
+      : function () { return $gameMessage.faceName() ? 168 : 0; };
+    Window_Message.prototype.isTriggered = function () { return false; };
+    Window_Message.prototype.updateWait = function () { return false; };
+    Window_Message.prototype.canStart = function () { return $gameMessage.t.length > 0; };
+    function Window_BattleLog() {} sub(Window_BattleLog);
+    function Game_Message() { this.t = []; this.f = ''; }
+    Game_Message.prototype.allText = function () { return this.t.join('\\n'); };
+    Game_Message.prototype.faceName = function () { return this.f; };
+    Game_Message.prototype.scrollMode = function () { return false; };
+    if (MZ) Game_Message.prototype.speakerName = function () { return 'Old man'; };
+    function Game_Map() {} Game_Map.prototype.displayName = function () { return ''; };
+    Object.assign(Game_Map.prototype, { mapId: function () { return 1; }, width: function () { return 2; }, height: function () { return 1; }, isPassable: function () { return true; }, events: function () { return [ev]; }, event: function (i) { return i === 1 ? ev : null; }, canvasToMapX: function (x) { return x; }, canvasToMapY: function (y) { return y; } });
+    var ev = { x: 1, y: 0, _pageIndex: 0, _erased: false, eventId: function () { return 1; }, erase: function () { this._erased = true; }, locate: function (x, y) { this.x = x; this.y = y; } };
+    function Game_Actor() {} Game_Actor.prototype.name = function () { return 'Rin'; };
+    function Game_Player() {} Game_Player.prototype.isThrough = function () { return false; };
+    function Scene_Boot() {} Scene_Boot.prototype.start = function () {};
+    function Scene_Base() {} function Scene_MenuBase() {} Scene_MenuBase.prototype = Object.create(Scene_Base.prototype);
+    function kid(n) { n.prototype = Object.create(Scene_MenuBase.prototype); } function Scene_Map() {} function Scene_Menu() {} function Scene_Shop() {} function Scene_Gallery() {} [Scene_Menu, Scene_Shop, Scene_Gallery].forEach(kid);
+    var goods = null, Input = { isPressed: function () { return true; } }, TouchInput = { x: 5, y: 6, isTriggered: function () { return true; } };
+    Scene_Map.prototype.processMapTouch = function () { log.push('walk'); };
+    function Game_Action() {} Game_Action.prototype.subject = function () { return { isActor: function () { return true; } }; }; Game_Action.prototype.itemCri = function () { return 0.1; }; Game_Action.prototype.itemEva = function () { return 0.5; };
+    function Game_Troop() {} Game_Troop.prototype.goldTotal = function () { return 10; };
+    var log = [], presses = 1, moves = 0;
+    var SceneManager = { _scene: new Scene_Map(), isSceneChanging: function () { return false; }, updateInputData: function () { presses = 0; }, updateScene: function () { moves += presses; }, push: function (s) { log.push(s.name); }, prepareNextScene: function (g) { goods = g; } };
+    if (MZ) SceneManager.isGameActive = function () { return false; };
+    SceneManager._scene._messageWindow = new Window_Message();
+    SceneManager._scene.endCommandSelection = function () { log.push('end'); };
+    var BattleManager = { _phase: 'input', startTurn: function () { this._phase = 'turn'; }, processAbort: function () { log.push('abort'); } };
+    var $dataItems = [null, { id: 1, name: 'Fire', description: '' }], $dataActors = [null, { id: 1, name: 'Rin' }, { id: 2, name: 'Thor' }];
+    var $dataCommonEvents = [null, { id: 1, name: 'Gallery', list: [1, 2] }, { id: 2, name: '', list: [1, 2] }], $dataMapInfos = [null, { id: 1, name: 'Village' }, { id: 2, name: 'Cave' }];
+    var $dataTilesets = [null, { flags: [16, 0, 15] }];
+    var $dataSystem = { currencyUnit: 'G', gameTitle: 'Village', elements: [], skillTypes: [], weaponTypes: [], armorTypes: [], equipTypes: [], terms: { basic: [], commands: [], params: [], messages: {} }, variables: ['', 'Secret'], switches: [''] };
+    var vars = [0, 'Red key'], sets = 0, fight = false;
+    var $gameVariables = { value: function (i) { return vars[i]; }, setValue: function (i, v) { sets++; vars[i] = v; } }, $gameSwitches = { value: function () { return false; } };
+    var $gameSelfSwitches = { _data: {}, setValue: function (k, v) { this._data[k] = v; } }, $gameActors = { actor: function (i) { return i === 1 ? hero : null; } };
+    var hero = { sk: [], learnSkill: function (i) { this.sk.push(i); }, forgetSkill: function () { this.sk.pop(); }, forceChangeEquip: function (s, i) { this.eq = [s, i && i.name]; }, refresh: function () {} };
+    var $gameMap = new Game_Map(); $gameMap._interpreter = { l: null, isRunning: function () { return !!this.l; }, setup: function (l, e) { this.l = l; this.e = e; } };
+    var $gamePlayer = { x: 0, y: 0, _direction: 2, _characterName: 'Hero', _characterIndex: 3, locate: function (x, y) { log.push('at' + x + y); }, requestMapReload: function () { log.push('fresh'); }, reserveTransfer: function (m, x, y) { log.push([m, x, y].join()); } }, $gameTemp = { reserveCommonEvent: function (i) { log.push('common' + i); } };
+    var foe = { deathStateId: function () { return 1; }, addNewState: function () { log.push('dead'); }, performCollapse: function () {} }, $gameTroop = { aliveMembers: function () { return [foe]; } };
+    var $gameParty = { gold: function () { return 1; }, inBattle: function () { return fight; }, members: function () { return [{ actorId: function () { return 1; }, name: function () { return 'Rin'; }, param: function () { return 1; } }]; }, addActor: function (i) { log.push('join' + i); }, numItems: function () { return 0; } };
+    var $gameMessage = new Game_Message(), PIXI = { Text: function (s) { this._text = s; } };
+    Object.defineProperty(PIXI.Text.prototype, 'text', { get: function () { return this._text; }, set: function (v) { this._text = v; } });
+    PIXI.Text.prototype.updateText = function () { this.shown = this._text; };
+  `, w);
+  vm.runInContext(src.replace('__LINK__', '"x"').replace('__LANG__', '"ru"').replace('__SWAP__', '{}').replace('__DICT__', () => JSON.stringify(dict)), w);
+  const js = s => vm.runInContext(s, w);
+  const answer = r => { const x = xhr.at(-1); x.responseText = JSON.stringify({ tr: [], rev: 0, cmds: [], want: '', ...r }); x.onload(); };
+  js('new Scene_Boot().start()');
+  return { w, js, answer, sent: xhr };
+}
+
+for (const kind of ['mv', 'mz']) {
+  const g = engine(kind, {
+    'Long story': 'слово '.repeat(40).trim(), 'First part': 'Первая часть', 'Second\npart': 'Вторая часть', 'Red key': 'Красный ключ', Village: 'Деревня', Cave: 'Пещера', Secret: 'Тайна',
+    Fire: 'Огонь', '%1 used %2!': '%1: %2!', 'Old man': 'Старик', 'Help me': 'описание '.repeat(30).trim(), Title: 'Титры', Gallery: 'Галерея', Thor: 'Тор', "It's\\C[1]you": "Это \\C[1]ты"
+  });
+  const { js } = g, plain = s => JSON.parse(js(`JSON.stringify(${s})`));
+  // Перенос учитывает портрет, и ни одна строка не вылезает за окно
+  const size = kind === 'mz' ? 13 : 14, longest = s => Math.max(...s.split('\n').map(l => l.length)) * size;
+  const wide = js(`$gameMessage.t = ['Long story']; $gameMessage.allText()`), face = js(`$gameMessage.f = 'Actor1'; $gameMessage.allText()`);
+  assert.ok(longest(wide) <= 816 && longest(wide) > 600 && longest(face) <= 816 - (kind === 'mz' ? 164 : 168), kind);
+  assert.equal(js(`$gameMessage.f = ''; $gameMessage.t = ['First part', 'Second', 'part']; $gameMessage.allText()`), 'Первая часть\nВторая часть', 'склеенные реплики');
+  assert.equal(js(`$gameMessage.t = ['First part', 'Unknown words']; $gameMessage.allText()`), 'First part\nUnknown words', 'половину не переводим');
+  assert.equal(js(`var h = new Window_Help(); h.drawTextEx('Help me', 0, 0); h.size < 28 && h.last.split('\\n').length`) > 1, true, 'описание уменьшилось');
+  assert.equal(js(`h.drawTextEx('Ok', 0, 0); h.size`), kind === 'mz' ? 26 : 28, 'размер вернулся');
+  assert.equal(js(`h.drawTextEx('Got \\\\V[1]', 0, 0); h.last`), 'Got Красный ключ');
+  assert.equal(js(`'%1 used %2!'.format('Rin', 'Fire')`), 'Rin: Огонь!');
+  assert.equal(js(`'img/%1.png'.format('Fire') + '%1_big'.format('Fire')`), 'img/Fire.pngFire_big', 'пути к файлам не тронуты');
+  assert.equal(js(`$dataSystem.gameTitle`), 'Village', 'по названию MV ищет сохранения');
+  assert.equal(js(`var b = new Bitmap(); b.fontFace = 'WideFont'; b._makeFontNameText()`), '28px "Segoe UI", WideFont');
+  assert.equal(js(`new Bitmap()._makeFontNameText()`), '28px Plain');
+  assert.equal(js(`var p = new PIXI.Text('Title'); p.updateText(); p.shown`), 'Титры');
+  // Цвет по краям не мешает узнать фразу
+  assert.equal(js(`$gameMessage.t = ['\\\\C[2]First part\\\\C[0]']; $gameMessage.allText()`), '\\C[2]Первая часть\\C[0]');
+  assert.equal(js(`document.title = 'Village'; ticks.forEach(function (f) { f(); }); document.title`), 'Деревня');
+  // Незнакомая реплика ждёт перевода, знакомая нет
+  js(`Date.now = function () { return clock; }; var clock = 1000, m = new Window_Message(); $gameMessage.t = ['First part']`);
+  assert.equal(js(`m.updateWait()`), false);
+  assert.equal(js(`$gameMessage.t = ['Brand new words']; m.updateWait()`), true);
+  g.answer({ rev: 1, tr: [['Brand new words', 'Новые слова']] });
+  assert.equal(js(`m.updateWait() + $gameMessage.allText()`), 'falseНовые слова');
+  // Перевод не пришёл: показываем оригинал, а после второй неудачи не ждём совсем
+  assert.equal(js(`var r = []; ['Lost one', 'Lost two', 'Lost three'].forEach(function (s) { $gameMessage.t = [s]; r.push(m.updateWait()); clock += 3000; r.push(m.updateWait(), m.updateWait()); }); r.join()`), 'true,false,false,true,false,false,false,false,false');
+  // Ускорение не повторяет нажатия
+  g.answer({ cmds: [{ op: 'speed', value: 8 }, { op: 'mode', id: 'background', value: true }, { op: 'mode', id: 'skip', value: true }] });
+  assert.equal(js(`SceneManager.updateScene(); moves`), 1);
+  assert.equal(js(`new Window_Message().isTriggered()`), true);
+  assert.equal(js(`typeof SceneManager.isGameActive === 'function' ? SceneManager.isGameActive() : 'нет'`), kind === 'mz' ? true : 'нет');
+  // Команды сцены
+  js(`__octopus.run({ op: 'scene', id: 'Scene_Menu' }); __octopus.run({ op: 'scene', id: 'Game_Map' }); __octopus.run({ op: 'common', id: 1 }); __octopus.run({ op: 'teleport', map: 2, x: 3, y: 4 }); __octopus.run({ op: 'join', id: 2 })`);
+  js(`var sceneMap = SceneManager._scene; SceneManager._scene = {}; __octopus.run({ op: 'scene', id: 'Scene_Menu' }); __octopus.run({ op: 'list', list: [1] })`);
+  assert.deepEqual(plain('[log, $gameMap._interpreter.l]'), [['Scene_Menu', 'common1', '2,3,4', 'join2'], null], 'вне карты экраны и сцены не открываем');
+  js(`log = []; fight = true; SceneManager._scene = { endCommandSelection: function () { log.push('end'); } }; __octopus.run({ op: 'win' }); __octopus.run({ op: 'escape' })`);
+  assert.deepEqual(plain('[log, BattleManager._phase]'), [['dead', 'end', 'abort'], 'turn']);
+  // Карта: где герой, какая страница у события, личные переключатели
+  js(`fight = false; SceneManager._scene = sceneMap; log = []`);
+  assert.deepEqual(plain(`__octopus.state('map').live`), { id: 1, x: 0, y: 0, dir: 2, sprite: ['Hero', 3], on: true, busy: false, events: [[1, 1, 0, 0, 0]], self: [] });
+  js(`[{ op: 'self', map: 1, event: 1, id: 'A', value: true }, { op: 'self', map: 12, event: 1, id: 'B', value: true }, { op: 'watch', ids: ['v1', 'p1', 'p2', 'i1'] }, { op: 'locate', id: 1, x: 4, y: 5 }, { op: 'erase', id: 1 }, { op: 'erase', id: 9 },
+    { op: 'list', list: [7], event: 1 }, { op: 'list', list: [8] }, { op: 'reload' }].forEach(__octopus.run)`);
+  assert.deepEqual(plain(`(function (s) { return [s.live.events, s.live.self, s.live.busy, s.watch, $gameMap._interpreter.l, log]; })(__octopus.state('events'))`),
+    [[[1, 4, 5, 0, 1]], ['1,A'], true, { v1: 'Red key', p1: true, p2: false, i1: 0 }, [7], ['fresh', '1,0,0']], 'идущую сцену второй не перебиваем');
+  js(`__octopus.run({ op: 'look', map: 12 })`);
+  assert.deepEqual(plain(`__octopus.state('map').live.self`), ['1,B']);
+  // Экраны из плагинов и магазин, где всё бесплатно
+  js(`__octopus.run({ op: 'scene', id: 'Scene_Shop' })`);
+  assert.deepEqual(plain(`[goods, __octopus.state('main').main.screens]`), [[[0, 1, 1, 0]], ['Scene_Gallery']]);
+  // Герой: навыки и вещи по одной
+  js(`[{ op: 'skill', id: 1, skill: 5, value: true }, { op: 'skill', id: 1, skill: 6, value: true }, { op: 'skill', id: 1, skill: 6, value: false }, { op: 'equip', id: 1, slot: 1, item: 'i1' }, { op: 'skill', id: 99, skill: 1, value: true }].forEach(__octopus.run)`);
+  assert.deepEqual(plain(`[hero.sk, hero.eq]`), [[5], [1, 'Огонь']]);
+  // Новые режимы: выключены, значит игра считает сама
+  const modes = () => plain(`[new Game_Action().itemCri(), new Game_Action().itemEva(), new Game_Troop().goldTotal()]`);
+  assert.deepEqual(modes(), [0.1, 0.5, 10]);
+  js(`log = []; new Scene_Map().processMapTouch(); ['crit', 'clicktp'].forEach(function (i) { __octopus.run({ op: 'mode', id: i, value: true }); }); __octopus.run({ op: 'mode', id: 'gold', value: 5 }); new Scene_Map().processMapTouch()`);
+  assert.deepEqual([modes(), plain('log')], [[1, 0, 50], ['walk', 'at56']]);
+  assert.deepEqual(plain(`[__octopus.state('party').others, __octopus.state('vars').vars[0].name]`), [[[2, 'Тор']], 'Тайна']);
+}
+new vm.Script(readFileSync(new URL('../hooks/twine.js', import.meta.url), 'utf8').replace('__LINK__', 'null').replace('__DICT__', '{}'));
+// Несколько языков автора: файл подменяется при загрузке, остальные адреса не тронуты
+{
+  const got = [], w = { window: null, JSON, Object, Array, Math, setInterval() {}, setTimeout() {}, console };
+  w.window = w;
+  w.XMLHttpRequest = function () {}; w.XMLHttpRequest.prototype.open = function (m, u, a) { got.push([m, u, a]); };
+  vm.createContext(w);
+  // Движка тут нет, но подмена обязана встать до всего остального
+  try { vm.runInContext(readFileSync(new URL('../hooks/rpgmaker.js', import.meta.url), 'utf8').replace('__LINK__', 'null').replace('__LANG__', '"ru"').replace('__SWAP__', '{"translate-ja-jp.json":"Translate-en-US.json"}').replace('__DICT__', '{}'), w); } catch (e) { assert.equal(e.name, 'ReferenceError'); }
+  const x = new w.XMLHttpRequest();
+  x.open('GET', 'data/Translate-ja-JP.json'); x.open('GET', 'data/Map001.json?v=1', true); x.open('GET', 'data/Translate-JA-jp.json?a=1');
+  assert.deepEqual(got.map(g => g[1]), ['data/Translate-en-US.json', 'data/Map001.json?v=1', 'data/Translate-en-US.json?a=1']);
+  assert.equal(got[1][2], true);
+}
+{
+  // Другое число и заглавные буквы: перевод тот же, программу не спрашиваем
+  const g = game({ 'Day 5': 'День 5', Sleep: 'Сон', 'Room 2 of 2': 'Комната 2 из 2' }, 'http://x');
+  g.js(`var b = new Bitmap(); ['Day 5', 'Day 6', 'SLEEP', 'Room 3 of 4'].forEach(function (s) { b.drawText(s); })`);
+  assert.deepEqual([...g.w.drawn], ['День 5', 'День 6', 'СОН', 'Room 3 of 4']);
+  g.tick(); g.tick();
+  assert.deepEqual(g.sent.flatMap(x => x.missed || []), ['Room %1 of %2']);
+}
+console.log('hooks ok');

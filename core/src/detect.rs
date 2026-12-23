@@ -1,0 +1,161 @@
+//! Определение движка по устройству папки, а не по имени exe.
+
+use crate::{files, Res};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Engine {
+    #[serde(rename = "renpy")]
+    Renpy,
+    #[serde(rename = "rpgmaker")]
+    Rpgm,
+    #[serde(rename = "godot")]
+    Godot,
+    #[serde(rename = "twine")]
+    Twine,
+}
+
+impl Engine {
+    pub fn key(self) -> &'static str {
+        match self {
+            Engine::Renpy => "renpy",
+            Engine::Rpgm => "rpgmaker",
+            Engine::Godot => "godot",
+            Engine::Twine => "twine",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Game {
+    pub root: PathBuf,
+    /// exe, а для Twine сам html.
+    pub start: PathBuf,
+    pub engine: Engine,
+    pub label: String,
+    pub name: String,
+}
+
+pub fn detect(path: &Path) -> Res<Game> {
+    if path.is_file() && matches!(files::ext(path).as_str(), "html" | "htm") {
+        return twine(path).ok_or_else(|| "Это не игра на Twine: в файле нет её истории.".to_string());
+    }
+    let dir = if path.is_file() { path.parent().unwrap_or(path) } else { path };
+    if !dir.is_dir() {
+        return Err(format!("Папка не найдена: {}", dir.display()));
+    }
+    // Игру часто кладут в папку внутри папки: заглядываем на уровень глубже.
+    let mut dirs = vec![dir.to_path_buf()];
+    if path.is_dir() {
+        let mut inner: Vec<_> = fs::read_dir(dir)
+            .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
+            .unwrap_or_default();
+        inner.sort();
+        dirs.extend(inner);
+    }
+    let picked = path.is_file().then_some(path);
+    let mut reason = None;
+    for d in &dirs {
+        match folder(d, picked) {
+            Ok(Some(g)) => return Ok(g),
+            Err(e) if reason.is_none() => reason = Some(e),
+            _ => {}
+        }
+    }
+    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker MV и MZ, Godot, Twine.".into()))
+}
+
+fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
+    let game = |engine, label: String, start: PathBuf, name: String| {
+        Ok(Some(Game { root: d.to_path_buf(), start, engine, label, name }))
+    };
+    if d.join("renpy").is_dir() && d.join("game").is_dir() {
+        let start = exe(d, picked).ok_or("В папке игры Ren'Py нет exe.")?;
+        let label = match renpy_version(d) {
+            Some(v) => format!("Ren'Py {v}"),
+            None => "Ren'Py".into(),
+        };
+        let name = start.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        return game(Engine::Renpy, label, start, name);
+    }
+    if let Some(base) = crate::rpgm::find_base(d) {
+        let start = exe(d, picked).ok_or("В папке игры RPG Maker нет exe.")?;
+        let title = files::read_text(&base.join("data/System.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v["gameTitle"].as_str().map(str::trim).map(String::from))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| folder_name(d));
+        return game(Engine::Rpgm, crate::rpgm::label(&base), start, title);
+    }
+    if let Some(start) = exe(d, picked) {
+        if let Some(r) = crate::godot::about(&start) {
+            let (label, name) = r?;
+            let name = name.unwrap_or_else(|| start.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            return game(Engine::Godot, label, start, name);
+        }
+    }
+    if d.join("resources/app.asar").is_file() || d.join("package.nw").is_file() {
+        return Err("Файлы игры упакованы в один архив. Такие игры пока не поддерживаются.".into());
+    }
+    if d.join("Game.rgss3a").is_file() || d.join("Game.rgss2a").is_file() || d.join("Game.rgssad").is_file() {
+        return Err("Это старый RPG Maker (XP, VX или VX Ace). Поддерживаются MV и MZ.".into());
+    }
+    let mut html: Vec<_> = fs::read_dir(d)
+        .map(|r| r.flatten().map(|e| e.path()).filter(|p| matches!(files::ext(p).as_str(), "html" | "htm")).collect())
+        .unwrap_or_default();
+    html.sort();
+    Ok(html.iter().find_map(|p| twine(p)))
+}
+
+fn folder_name(d: &Path) -> String {
+    d.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Выбранный exe, иначе самый похожий на игру.
+fn exe(d: &Path, picked: Option<&Path>) -> Option<PathBuf> {
+    if let Some(p) = picked.filter(|p| files::ext(p) == "exe" && p.parent() == Some(d)) {
+        return Some(p.to_path_buf());
+    }
+    let mut all: Vec<PathBuf> = fs::read_dir(d).ok()?.flatten().map(|e| e.path()).filter(|p| files::ext(p) == "exe").collect();
+    all.sort();
+    let rank = |p: &PathBuf| {
+        let n = p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+        let helper = ["unins", "crash", "notification", "python", "setup", "config", "console", "vc_redist", "dxweb"];
+        if helper.iter().any(|h| n.contains(h)) {
+            3
+        } else if n.ends_with("-32") {
+            2
+        } else if n == "game" || n == "nw" {
+            0
+        } else {
+            1
+        }
+    };
+    all.into_iter().min_by_key(rank)
+}
+
+fn renpy_version(d: &Path) -> Option<String> {
+    let pick = |rel: &str, rx: &str| {
+        let t = files::read_text(&d.join(rel)).ok()?;
+        let c = regex::Regex::new(rx).ok()?.captures(&t)?;
+        Some(format!("{}.{}", &c[1], &c[2]))
+    };
+    pick("renpy/vc_version.py", r#"version\s*=\s*u?['"](\d+)\.(\d+)"#)
+        .or_else(|| pick("game/script_version.txt", r"\((\d+),\s*(\d+)"))
+        .or_else(|| pick("renpy/__init__.py", r"version_tuple\s*=\s*\(\s*(\d+),\s*(\d+)"))
+}
+
+fn twine(p: &Path) -> Option<Game> {
+    let t = files::read_text(p).ok()?;
+    let label = crate::twine::format(&t)?;
+    Some(Game {
+        root: p.parent()?.to_path_buf(),
+        start: p.to_path_buf(),
+        engine: Engine::Twine,
+        label,
+        name: crate::twine::title(&t).unwrap_or_else(|| p.file_stem().unwrap_or_default().to_string_lossy().into_owned()),
+    })
+}

@@ -1,0 +1,444 @@
+//! Godot без самого движка: архивы и ресурсы собираем здесь же.
+
+use ob_core::assets::Assets;
+use ob_core::detect::{detect, Engine};
+use ob_core::pck::Pck;
+use ob_core::{extract, files, godot, gres, langs, mask};
+use std::fs;
+use std::path::Path;
+
+fn p32(v: &mut Vec<u8>, n: u32) {
+    v.extend(n.to_le_bytes());
+}
+
+fn p64(v: &mut Vec<u8>, n: u64) {
+    v.extend(n.to_le_bytes());
+}
+
+/// Строка с нулём на конце, как её пишет Godot.
+fn ps(v: &mut Vec<u8>, s: &str) {
+    p32(v, s.len() as u32 + 1);
+    v.extend(s.bytes());
+    v.push(0);
+}
+
+/// Архив нужной версии. `start`: сколько байт будет перед ним.
+fn pack(format: u32, list: &[(&str, Vec<u8>)], start: u64) -> Vec<u8> {
+    let major = if format == 1 { 3 } else { 4 };
+    let mut v = b"GDPC".to_vec();
+    for n in [format, major, 2, 1] {
+        p32(&mut v, n);
+    }
+    let dir: usize = 4 + list.iter().map(|(n, _)| 4 + n.len().next_multiple_of(4) + 32 + if format > 1 { 4 } else { 0 }).sum::<usize>();
+    let head = 20 + 64 + if format > 1 { 12 } else { 0 };
+    let body = (head + dir) as u64;
+    if format > 1 {
+        p32(&mut v, 2);
+        p64(&mut v, if format == 2 { body } else { head as u64 });
+    }
+    let all: usize = list.iter().map(|(_, d)| d.len()).sum();
+    if format > 2 {
+        // В новых версиях список лежит в конце, после самих файлов
+        p64(&mut v, (head + all) as u64);
+        v.extend([0; 56]);
+        list.iter().for_each(|(_, d)| v.extend(d));
+    } else {
+        v.extend([0; 64]);
+    }
+    p32(&mut v, list.len() as u32);
+    let mut at = 0;
+    for (n, d) in list {
+        let full = n.len().next_multiple_of(4);
+        p32(&mut v, full as u32);
+        v.extend(n.bytes().chain(std::iter::repeat(0)).take(full));
+        p64(&mut v, if format == 1 { start + body + at } else { at });
+        p64(&mut v, d.len() as u64);
+        v.extend([0; 16]);
+        if format > 1 {
+            p32(&mut v, 0);
+        }
+        at += d.len() as u64;
+    }
+    if format <= 2 {
+        list.iter().for_each(|(_, d)| v.extend(d));
+    }
+    v
+}
+
+enum V<'a> {
+    S(&'a str),
+    I(i32),
+    B(Vec<u8>),
+    N(Vec<i32>),
+    L(Vec<V<'a>>),
+    D(Vec<(&'a str, V<'a>)>),
+    Strs(Vec<&'a str>),
+}
+
+fn var(v: &mut Vec<u8>, x: &V) {
+    match x {
+        V::S(s) => {
+            p32(v, 5);
+            ps(v, s);
+        }
+        V::I(n) => {
+            p32(v, 3);
+            p32(v, *n as u32);
+        }
+        V::B(b) => {
+            p32(v, 31);
+            p32(v, b.len() as u32);
+            v.extend(b);
+            v.extend(vec![0; (4 - b.len() % 4) % 4]);
+        }
+        V::N(l) => {
+            p32(v, 32);
+            p32(v, l.len() as u32);
+            l.iter().for_each(|n| p32(v, *n as u32));
+        }
+        V::L(l) => {
+            p32(v, 30);
+            p32(v, l.len() as u32);
+            l.iter().for_each(|x| var(v, x));
+        }
+        V::D(l) => {
+            p32(v, 26);
+            p32(v, l.len() as u32);
+            l.iter().for_each(|(k, x)| {
+                var(v, &V::S(k));
+                var(v, x);
+            });
+        }
+        V::Strs(l) => {
+            p32(v, 34);
+            p32(v, l.len() as u32);
+            l.iter().for_each(|s| ps(v, s));
+        }
+    }
+}
+
+fn resource(kind: &str, props: &[(&str, V)], squeeze: bool) -> Vec<u8> {
+    let mut v = vec![];
+    if !squeeze {
+        v.extend(b"RSRC");
+    }
+    for n in [0, 0, 4, 2, 5] {
+        p32(&mut v, n);
+    }
+    ps(&mut v, kind);
+    p64(&mut v, 0);
+    p32(&mut v, 0);
+    p64(&mut v, 0);
+    v.extend([0; 44]);
+    p32(&mut v, props.len() as u32);
+    props.iter().for_each(|(k, _)| ps(&mut v, k));
+    p32(&mut v, 0);
+    p32(&mut v, 1);
+    ps(&mut v, "local://0");
+    let at = v.len() as u64 + 8;
+    p64(&mut v, at);
+    ps(&mut v, kind);
+    p32(&mut v, props.len() as u32);
+    for (i, (_, x)) in props.iter().enumerate() {
+        p32(&mut v, i as u32);
+        var(&mut v, x);
+    }
+    v.extend(b"RSRC");
+    if !squeeze {
+        return v;
+    }
+    let block = 64;
+    let mut parts: Vec<Vec<u8>> = v.chunks(block).map(|c| zstd::encode_all(c, 3).unwrap()).collect();
+    if v.len().is_multiple_of(block) {
+        parts.push(vec![]);
+    }
+    let mut out = b"RSCC".to_vec();
+    for n in [2, block as u32, v.len() as u32] {
+        p32(&mut out, n);
+    }
+    parts.iter().for_each(|p| p32(&mut out, p.len() as u32));
+    parts.iter().for_each(|p| out.extend(p));
+    out
+}
+
+fn town(squeeze: bool) -> Vec<u8> {
+    let names = V::Strs(vec!["Town", "Node2D", "text", "Hello", "Label", "node_name", "phrase"]);
+    let vals = V::L(vec![V::S("Welcome to town"), V::S("inner_key"), V::S("The old gate is shut."), V::S("Start")]);
+    // Узел без свойств, надпись с двумя свойствами и кнопка с одним
+    let nodes = V::N(vec![-1, -1, 1, 0, -1, 0, 0, 0, 0, 4, 3, -1, 3, 2, 0, 5, 1, 6, 2, 1, 0, 0, 0, 4, 3, -1, 1, 2, 3, 0]);
+    resource("PackedScene", &[("_bundled", V::D(vec![("names", names), ("variants", vals), ("node_count", V::I(3)), ("nodes", nodes)]))], squeeze)
+}
+
+/// Файл перевода с одной ячейкой на строку, как его раскладывает движок.
+fn words(locale: &str, list: &[&str]) -> Vec<u8> {
+    let (mut hash, mut table, mut text) = (vec![-1], vec![], vec![]);
+    for (i, s) in list.iter().enumerate() {
+        hash.push(table.len() as i32);
+        // Первая строка сжата: 1 это «the», 254 отдельный байт
+        let d = if i == 0 { vec![1, 0, 254, b'k', 254, b'e', 254, b'y', 254, 0] } else { [s.as_bytes(), &[0]].concat() };
+        table.extend([1, 7, 99, text.len() as i32, d.len() as i32, if i == 0 { 8 } else { d.len() as i32 }]);
+        text.extend(d);
+    }
+    let mut p = vec![("hash_table", V::N(hash)), ("bucket_table", V::N(table)), ("strings", V::B(text))];
+    if locale != "en" {
+        p.push(("locale", V::S(locale)));
+    }
+    resource("OptimizedTranslation", &p, false)
+}
+
+fn encoded(v: &mut Vec<u8>, s: &str) {
+    p32(v, 4);
+    p32(v, s.len() as u32);
+    v.extend(s.bytes());
+    v.extend(vec![0; (4 - s.len() % 4) % 4]);
+}
+
+fn gdc(new: bool) -> Vec<u8> {
+    let mut c = vec![];
+    // Имена, значения, строки кода, знаки
+    for n in [1, 4, 1, 4] {
+        p32(&mut c, n);
+    }
+    p32(&mut c, 4);
+    for ch in "text".chars() {
+        let word = (ch as u32).to_le_bytes();
+        c.extend(word[..if new { 4 } else { 1 }].iter().map(|b| b ^ 0xb6));
+    }
+    encoded(&mut c, "You found a rusty key");
+    encoded(&mut c, "door_open");
+    encoded(&mut c, "unlock");
+    encoded(&mut c, "Backpack");
+    c.extend(vec![0; if new { 16 } else { 8 }]);
+    // text = "unlock", дальше просто "Backpack"
+    let (name, value) = if new { (2u32, 3u32) } else { (1, 2) };
+    for t in [name | 0x80, 20, value | 0x80 | 2 << 8, value | 0x80 | 3 << 8] {
+        if t & 0x80 != 0 { p32(&mut c, t) } else { c.push(t as u8) }
+        if new { p32(&mut c, 1) }
+    }
+    let mut v = b"GDSC".to_vec();
+    p32(&mut v, if new { 101 } else { 13 });
+    if new {
+        p32(&mut v, c.len() as u32);
+        v.extend(zstd::encode_all(&c[..], 3).unwrap());
+    } else {
+        v.extend(c);
+    }
+    v
+}
+
+fn settings(list: &[(&str, Option<&str>)]) -> Vec<u8> {
+    let mut v = b"ECFG".to_vec();
+    p32(&mut v, list.len() as u32);
+    for (k, x) in list {
+        ps(&mut v, k);
+        let mut d = vec![];
+        match x {
+            Some(s) => encoded(&mut d, s),
+            None => [1, 1].iter().for_each(|n| p32(&mut d, *n)),
+        }
+        p32(&mut v, d.len() as u32);
+        v.extend(d);
+    }
+    v
+}
+
+fn list() -> Vec<(&'static str, Vec<u8>)> {
+    let remap = |p: &str| format!("[remap]\n\npath=\"res://{p}\"\n").into_bytes();
+    let png = b"\x89PNG\r\n\x1a\nxxxxIEND1234".to_vec();
+    let mut ctex = b"GST2".to_vec();
+    ctex.extend([0; 52]);
+    ctex.extend(&png);
+    ctex.extend([7; 9]);
+    vec![
+        ("res://project.binary", settings(&[("application/config/name", Some("Quiet Harbor")), ("internationalization/locale/fallback", Some("en"))])),
+        ("res://town.tscn.remap", remap(".godot/exported/1/export-ab-town.scn")),
+        ("res://.godot/exported/1/export-ab-town.scn", town(true)),
+        ("res://ui/menu.tscn", b"[gd_scene format=2]\n\n[node name=\"New Game\" type=\"Button\"]\ntext = \"Begin the\\njourney\"\ngroup = \"main menu keys\"\n[node name=\"L\" type=\"Label\" parent=\".\"]\n\"data\" = {\n\"title\": \"Harbor\",\n\"id\": \"harbor_1\"\n}\n".to_vec()),
+        ("res://hero.gd", b"# This Comment is not text\nvar a = \"Your boat is ready\"\nfunc f():\n\tprint(\"Debug Line Here\")\n\tget_node(\"Main Menu/Start\")\n\tsay(\"\"\"Good Morning,\nCaptain\"\"\")\n\tx = $\"My Node\"\n".to_vec()),
+        ("res://quest.gdc", gdc(true)),
+        ("res://old.gdc", gdc(false)),
+        ("res://talk.json", br#"{"lines":[{"speaker":"Ann","text":"Where to?","id":"go_1"}],"ink":["^See you","\n"]}"#.to_vec()),
+        ("res://night.txt", b"Ann: The storm is coming\n- Run away => end\n~ start\nif has_key\n".to_vec()),
+        ("res://hero.png.import", remap(".godot/imported/hero.png-1.ctex")),
+        ("res://.godot/imported/hero.png-1.ctex", ctex),
+        ("res://ding.wav.import", remap(".godot/imported/ding.wav-1.sample")),
+        ("res://.godot/imported/ding.wav-1.sample", resource("AudioStreamWAV", &[("data", V::B(vec![0, 127, 128])), ("mix_rate", V::I(8000))], false)),
+        ("res://.godot/imported/text.en.translation", words("en", &["the key", "Leave the harbor"])),
+        ("res://.godot/imported/text.de.translation", words("de", &["the key", "Hafen verlassen"])),
+    ]
+}
+
+fn game(root: &Path, format: u32) {
+    fs::write(root.join("Harbor.exe"), b"MZ").unwrap();
+    fs::write(root.join("Harbor.console.exe"), b"MZ").unwrap();
+    fs::write(root.join("Harbor.pck"), pack(format, &list(), 0)).unwrap();
+}
+
+#[test]
+fn finds_text() {
+    for format in [1, 2, 3] {
+        let d = tempfile::tempdir().unwrap();
+        game(d.path(), format);
+        let g = detect(d.path()).unwrap();
+        assert_eq!((g.engine, g.name.as_str(), g.start.file_name().unwrap().to_str()), (Engine::Godot, "Quiet Harbor", Some("Harbor.exe")));
+        assert_eq!(g.label, if format == 1 { "Godot 3.2" } else { "Godot 4.2" });
+        let l = langs(&g);
+        assert_eq!(l.iter().map(|o| (o.code.as_str(), o.now)).collect::<Vec<_>>(), [("de", false), ("en", true)]);
+        let found = extract(&g, Some("en")).unwrap();
+        let has = |s: &str| found.iter().any(|f| f.src == s && !f.skip);
+        for s in ["the key", "Leave the harbor", "Welcome to town", "The old gate is shut.", "Start", "Begin the\njourney", "Harbor", "Your boat is ready", "Good Morning,\nCaptain", "You found a rusty key", "Ann", "Where to?", "See you", "The storm is coming", "Run away", "unlock"] {
+            assert!(has(s), "не найдено: {s:?}, версия архива {format}: {found:?}");
+        }
+        for s in ["inner_key", "Hafen verlassen", "New Game", "main menu keys", "harbor_1", "This Comment is not text", "Debug Line Here", "Main Menu/Start", "My Node", "door_open", "go_1"] {
+            assert!(!has(s), "лишнее: {s:?}");
+        }
+        // Слово из кода ждёт, пока его покажет игра
+        assert!(found.iter().any(|f| f.src == "Backpack" && f.skip));
+        assert_eq!(found.iter().find(|f| f.src == "Start").unwrap().place, "town.tscn");
+    }
+}
+
+#[test]
+fn pack_inside_exe() {
+    for (format, ours) in [(1, true), (1, false), (2, true), (3, true)] {
+        let d = tempfile::tempdir().unwrap();
+        let mut exe = vec![7u8; 1000];
+        exe[..2].copy_from_slice(b"MZ");
+        exe[0x3c..0x40].copy_from_slice(&900u32.to_le_bytes());
+        // Godot 3 считает места файлов от начала exe, некоторые сборки от начала архива
+        let p = pack(format, &list(), if ours { 1000 } else { 0 });
+        exe.extend(&p);
+        p64(&mut exe, p.len() as u64);
+        exe.extend(b"GDPC");
+        fs::write(d.path().join("One.exe"), &exe).unwrap();
+        let g = detect(d.path()).unwrap();
+        assert_eq!(g.name, "Quiet Harbor");
+        assert!(extract(&g, None).unwrap().iter().any(|f| f.src == "Your boat is ready"));
+    }
+}
+
+#[test]
+fn honest_refusals() {
+    let d = tempfile::tempdir().unwrap();
+    game(d.path(), 2);
+    fs::write(d.path().join("Harbor.pck"), pack(2, &[("project.binary", settings(&[("application/config/disable_project_settings_override", None)]))], 0)).unwrap();
+    assert!(detect(d.path()).unwrap_err().contains("Автор запретил"));
+    // Список файлов зашифрован: играть и переводить по ходу игры всё равно можно
+    let mut p = pack(2, &list(), 0);
+    p[20] |= 1;
+    fs::write(d.path().join("Harbor.pck"), p).unwrap();
+    let g = detect(d.path()).unwrap();
+    assert!(g.label.contains("зашифрован") && extract(&g, None).unwrap().is_empty());
+    // Испорченные файлы не роняют программу
+    for n in 0..400 {
+        let mut p = town(false);
+        let at = n % p.len();
+        p[at] = p[at].wrapping_add(0x7f);
+        let _ = gres::parse(&p);
+        let _ = gres::parse(&town(true)[..n.min(300)]);
+        let _ = gres::script(&gdc(n % 2 == 0)[..n % 40]);
+    }
+    fs::write(d.path().join("Harbor.pck"), &pack(3, &list(), 0)[..200]).unwrap();
+    assert!(Pck::open(&d.path().join("Harbor.pck")).is_err());
+}
+
+#[test]
+fn installs_and_leaves_no_trace() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    game(root, 2);
+    let g = detect(root).unwrap();
+    let cfg = root.join("override.cfg");
+    let read = || files::read_text(&cfg).unwrap();
+    godot::install(&g, Some("http://127.0.0.1:5/rpc/abc"), "ru", None, None).unwrap();
+    let hook = files::read_text(&root.join("ob_translation/ob_octopus.gd")).unwrap();
+    assert!(hook.contains("const LINK = \"http://127.0.0.1:5/rpc/abc\"") && hook.contains("const SCENES = [\"res://town.tscn\",\"res://ui/menu.tscn\"]"), "{hook}");
+    assert!(!hook.contains("__") || !hook.contains("#3") && !hook.contains("#4"));
+    assert!(hook.contains("JSON.stringify") && !hook.contains("to_json"));
+    assert!(read().contains("[autoload]\n\nOctopusBridge=\"") && read().contains("file_logging/log_path=") && !read().contains('\\'));
+    assert!(godot::installed(root));
+    // Программу закрыли: связь и журнал больше не нужны, перевод остаётся
+    godot::install(&g, None, "ru", None, Some("always")).unwrap();
+    assert!(!read().contains("file_logging") && read().contains("OctopusBridge="));
+    godot::uninstall(root).unwrap();
+    assert!(!cfg.exists() && !godot::installed(root));
+
+    // Файл автора возвращается байт в байт
+    let own = "[display]\r\n\r\nwindow/size/width=640";
+    fs::write(&cfg, own).unwrap();
+    for _ in 0..2 {
+        godot::install(&g, Some("http://127.0.0.1:5/rpc/abc"), "ru", None, None).unwrap();
+        assert!(read().contains("window/size/width=640") && read().matches("OctopusBridge=").count() == 1);
+    }
+    godot::uninstall(root).unwrap();
+    assert_eq!(fs::read(&cfg).unwrap(), own.as_bytes());
+    assert!(!files::backup_path(&cfg).exists());
+
+    // Игра сама пересохранила настройки вместе с нашими строками
+    fs::write(&cfg, "config_version=5\n\n[autoload]\n\nOctopusBridge=\"x\"\n\n[debug]\n\nfile_logging/log_path=\"D:/g/ob_translation/godot.log\"\n\n[display]\n\nwidth=1280\n").unwrap();
+    godot::uninstall(root).unwrap();
+    assert!(read().contains("width=1280") && !read().contains("OctopusBridge") && !read().contains("ob_translation") && !read().contains("[autoload]"));
+}
+
+#[test]
+fn explains_trouble() {
+    let d = tempfile::tempdir().unwrap();
+    let log = |t: &str| {
+        files::atomic_write(&d.path().join("ob_translation/godot.log"), t.as_bytes()).unwrap();
+        godot::trouble(d.path())
+    };
+    assert!(godot::trouble(d.path()).contains("override.cfg"));
+    let t = log("Godot Engine v4.2\nSecret line of the game\nSCRIPT ERROR: Parse Error: Unexpected token\n   at: GDScript::reload (D:/g/ob_translation/ob_octopus.gd:12)\nAnother secret line\n");
+    assert!(t.contains("Unexpected token") && t.contains("ob_octopus.gd:12") && !t.contains("ecret"), "{t}");
+    assert!(log("Godot Engine v4.2\nob_octopus: started\n").contains("антивирус"));
+    assert!(log("Godot Engine v4.2\n").contains("не подключила"));
+}
+
+#[test]
+fn opens_files() {
+    let d = tempfile::tempdir().unwrap();
+    game(d.path(), 2);
+    let a = Assets::open(&detect(d.path()).unwrap());
+    let names: Vec<_> = a.list().into_iter().map(|i| (i.path, i.kind)).collect();
+    assert_eq!(names, [("ding.wav".to_string(), "audio"), ("hero.png".into(), "image"), ("night.txt".into(), "text"), ("talk.json".into(), "text")]);
+    let pack = Some("Harbor.pck");
+    assert_eq!(a.read("hero.png", pack).unwrap(), b"\x89PNG\r\n\x1a\nxxxxIEND1234");
+    let wav = a.read("ding.wav", pack).unwrap();
+    assert_eq!((&wav[..4], wav.len(), &wav[44..]), (&b"RIFF"[..], 47, &[128u8, 255, 0][..]));
+    assert!(a.replace("hero.png", pack, vec![1]).is_err());
+}
+
+#[test]
+fn builds_ogg() {
+    let d = tempfile::tempdir().unwrap();
+    let head = b"\x01vorbis".to_vec();
+    let big = vec![5u8; 70_000];
+    let mut seq = resource("OggPacketSequence", &[("packet_data", V::L(vec![V::L(vec![V::B(head)]), V::L(vec![V::B(big), V::B(vec![9; 255])])])), ("granule_positions", V::N(vec![0, 800]))], false);
+    let list = [("a.ogg.import", b"path=\"res://a.oggvorbisstr\"".to_vec()), ("a.oggvorbisstr", std::mem::take(&mut seq))];
+    fs::write(d.path().join("G.exe"), b"MZ").unwrap();
+    fs::write(d.path().join("G.pck"), pack(2, &list, 0)).unwrap();
+    let o = Assets::open(&detect(d.path()).unwrap()).read("a.ogg", Some("G.pck")).unwrap();
+    // Разбираем обратно: каждая страница цела, пакеты той же длины
+    let (mut i, mut lens, mut cur, mut pages) = (0, vec![], 0usize, 0);
+    while i < o.len() {
+        assert_eq!(&o[i..i + 4], b"OggS");
+        let n = o[i + 26] as usize;
+        for l in &o[i + 27..i + 27 + n] {
+            cur += *l as usize;
+            if *l < 255 {
+                lens.push(std::mem::take(&mut cur));
+            }
+        }
+        i += 27 + n + o[i + 27..i + 27 + n].iter().map(|x| *x as usize).sum::<usize>();
+        pages += 1;
+    }
+    assert_eq!((i, lens, pages), (o.len(), vec![7, 70_000, 255], 3));
+}
+
+#[test]
+fn keeps_codes() {
+    let m = mask::mask("godot", "[b]{name}[/b] found %d coins, 100%% true");
+    // Коды в начале строки переводчику не отдаём вовсе
+    assert_eq!(m.text, "found <x0/> coins, 100<x1/> true");
+    assert!(mask::same_codes("godot", "Gold: {0}", "Золото: {0}") && !mask::same_codes("godot", "Gold: %d", "Золото"));
+}

@@ -1,0 +1,421 @@
+//! RPG Maker MV и MZ: извлечение из `data/*.json` и установка плагина.
+//! Файлы `data` не меняем: плагин подменяет текст в момент показа.
+
+use crate::detect::Game;
+use crate::lang::Lang;
+use crate::{files, mask, Found, Res};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+macro_rules! rx {
+    ($e:expr) => {{
+        static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        R.get_or_init(|| regex::Regex::new($e).unwrap())
+    }};
+}
+
+const PLUGIN: &str = "OctopusBridge";
+const HOOK: &str = include_str!("../hooks/rpgmaker.js");
+
+/// Где лежат `js` и `data`. MV кладёт их в `www`, MZ в корень,
+/// а сборки на NW.js и Electron ещё и в свою папку.
+pub fn find_base(root: &Path) -> Option<PathBuf> {
+    ["", "www", "package.nw", "package.nw/www", "resources/app", "resources/app/www"]
+        .iter()
+        .map(|d| if d.is_empty() { root.to_path_buf() } else { root.join(d) })
+        .find(|d| d.join("js/rmmz_core.js").is_file() || d.join("js/rpg_core.js").is_file())
+}
+
+pub fn base(root: &Path) -> PathBuf {
+    find_base(root).unwrap_or_else(|| root.to_path_buf())
+}
+
+/// «RPG Maker MV 1.6.2»: версия записана в ядре движка.
+pub fn label(base: &Path) -> String {
+    let mz = base.join("js/rmmz_core.js");
+    let (name, file) = if mz.is_file() { ("RPG Maker MZ", mz) } else { ("RPG Maker MV", base.join("js/rpg_core.js")) };
+    let ver = files::read_text(&file).ok().and_then(|t| {
+        rx!(r#"RPGMAKER_VERSION\s*=\s*["']([\d.]+)["']"#).captures(&t).map(|c| c[1].to_string())
+    });
+    ver.map_or(name.into(), |v| format!("{name} {v}"))
+}
+
+#[derive(Default)]
+struct Out(Vec<Found>, Lang);
+
+impl Out {
+    fn add(&mut self, v: &Value, place: &str) {
+        if let Some(s) = v.as_str() {
+            self.text(s, place);
+        }
+    }
+
+    fn text(&mut self, s: &str, place: &str) {
+        let shown = self.1.shown(s);
+        self.push(shown.as_deref().unwrap_or(s), place);
+    }
+
+    /// Реплика из нескольких строк. Свои словари игр подменяют каждую отдельно.
+    fn lines(&mut self, lines: &[&str], place: &str) {
+        let shown: Vec<String> = lines.iter().map(|l| self.1.shown(l).unwrap_or_else(|| l.to_string())).collect();
+        self.push(&shown.join("\n"), place);
+    }
+
+    fn push(&mut self, s: &str, place: &str) {
+        let s = norm(s);
+        // Имя внутри реплики: \n<Имя>, так его пишут популярные плагины
+        if let Some(c) = name_box().captures(&s) {
+            self.0.push(Found::new(c[1].trim(), "Имя"));
+        }
+        if s.chars().any(char::is_alphabetic) {
+            let skip = mask::looks_like_code(&s);
+            self.0.push(Found { src: s, place: place.into(), skip });
+        }
+    }
+}
+
+fn name_box() -> &'static regex::Regex {
+    rx!(r"(?i)\\n[a-z]?<([^<>\\]+)>")
+}
+
+fn cjk(s: &str) -> bool {
+    s.chars().any(mask::is_cjk)
+}
+
+/// Похоже ли значение из плагина или скрипта на надпись. В игре мы меняем
+/// только показ, поэтому лишняя строка не навредит, но замусорит таблицу.
+fn plugin_text(s: &str, key: &str) -> bool {
+    let s = s.trim();
+    if s.len() < 2 || s.chars().count() > 1500 || !s.chars().any(char::is_alphabetic) || mask::looks_like_code(s) {
+        return false;
+    }
+    if rx!(r"(?i)^(true|false|null|none|undefined|on|off|auto|left|right|center)$|\$game|\$data|=>|===|&&|\|\||\bfunction\b|\breturn\b|\bthis\.|\);|^rgba?\(|^eval\b").is_match(s) {
+        return false;
+    }
+    let word = rx!(r"(?i)text|name|label|title|command|message|desc|term|format|word|caption|help|vocab");
+    cjk(s) || s.contains(char::is_whitespace) || (word.is_match(key) && s.starts_with(char::is_uppercase))
+}
+
+/// Строки внутри значения: плагины хранят списки и структуры как JSON в строке.
+fn leaves(out: &mut Out, v: &Value, key: &str, place: &str) {
+    match v {
+        Value::String(s) => {
+            let t = s.trim();
+            if t.starts_with(['[', '{', '"']) {
+                if let Ok(inner) = serde_json::from_str::<Value>(t) {
+                    return leaves(out, &inner, key, place);
+                }
+            }
+            if plugin_text(s, key) {
+                out.text(s, place);
+            } else if mask::looks_like_word(s) {
+                // Одно слово бывает и ключом: переведём, только если игра его покажет
+                out.0.push(Found { src: norm(s), place: place.into(), skip: true });
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| leaves(out, x, key, place)),
+        Value::Object(o) => o.iter().for_each(|(k, x)| leaves(out, x, k, place)),
+        _ => {}
+    }
+}
+
+/// Надписи в скриптах событий: `$gameMessage.add("...")` и подобное.
+fn script(out: &mut Out, code: &str, place: &str) {
+    for c in rx!(r#""((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\$]|\\.)*)`"#).captures_iter(code) {
+        let raw = c.get(1).or(c.get(2)).or(c.get(3)).map_or("", |m| m.as_str());
+        let s = unquote(raw);
+        if plugin_text(&s, "") {
+            out.text(&s, place);
+        }
+    }
+}
+
+fn unquote(raw: &str) -> String {
+    raw.replace("\\n", "\n").replace("\\\"", "\"").replace("\\'", "'").replace("\\\\", "\\")
+}
+
+/// Тот же вид строки, в котором её ищет плагин.
+fn norm(s: &str) -> String {
+    s.replace('\r', "").trim().to_string()
+}
+
+pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
+    let data = base(&game.root).join("data");
+    if !data.is_dir() {
+        return Err("В игре нет папки data.".into());
+    }
+    let root = base(&game.root);
+    let mut out = Out(vec![], Lang::load(&root, from));
+    let code = code(&root);
+    let mut names = Out::default();
+    let mut maps = 0;
+    for p in files::walk(&data) {
+        let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        if files::ext(&p) != "json" || p.parent() != Some(&data) || out.1.files.contains(&p) {
+            continue;
+        }
+        let is_map = name.len() == 6 && name.starts_with("Map") && name[3..].bytes().all(|b| b.is_ascii_digit());
+        let known = is_map
+            || matches!(name.as_str(), "Actors" | "Classes" | "Skills" | "Items" | "Weapons" | "Armors" | "Enemies" | "States" | "System" | "CommonEvents" | "Troops");
+        // Анимации и тайлы это только имена файлов
+        if matches!(name.as_str(), "Animations" | "Tilesets") {
+            continue;
+        }
+        // Черновики и отчёты автора игра не открывает: их имён нет в её коде
+        let stem = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_' || c == '-');
+        if !known && name != "MapInfos" && !code.contains(stem) {
+            continue;
+        }
+        let v: Value = match serde_json::from_str(&files::read_text(&p)?) {
+            Ok(v) => v,
+            // Один битый файл не повод бросать всю игру
+            Err(_) => continue,
+        };
+        if is_map {
+            maps += 1;
+            out.add(&v["displayName"], "Название карты");
+            for ev in arr(&v["events"]) {
+                pages(&mut out, ev, &format!("Карта {}", &name[3..]));
+            }
+        } else if known {
+            database(&mut out, &name, &v);
+            service(&mut names, &name, &v);
+        } else if name == "MapInfos" {
+            service(&mut names, &name, &v);
+        } else if !out.1.draft(&v) {
+            // Свои данные плагинов: задания, бестиарии, письма
+            leaves(&mut out, &v, "", "Данные плагинов");
+        }
+    }
+    plugins(&mut out, &game.root);
+    let rest: Vec<String> = out.1.rest().map(String::from).collect();
+    rest.iter().for_each(|s| out.push(s, "Словарь игры"));
+    out.0.append(&mut names.0);
+    if maps == 0 && out.0.is_empty() {
+        return Err("Не удалось прочитать данные игры: возможно, они зашифрованы.".into());
+    }
+    Ok(out.0)
+}
+
+/// Весь код игры одной строкой, без ядра движка.
+fn code(base: &Path) -> String {
+    let js = base.join("js");
+    files::walk(&js)
+        .iter()
+        .filter(|p| files::ext(p) == "js" && !p.ends_with("OctopusBridge.js"))
+        .filter(|p| !p.strip_prefix(&js).is_ok_and(|r| r.starts_with("libs")))
+        .filter_map(|p| files::read_text(p).ok())
+        .collect()
+}
+
+/// Названия, которых нет в самой игре, но они видны в читах и на карте.
+fn service(out: &mut Out, name: &str, v: &Value) {
+    let place = "Для читов";
+    match name {
+        "System" => ["variables", "switches"].iter().for_each(|k| arr(&v[*k]).for_each(|s| out.add(s, place))),
+        "MapInfos" | "CommonEvents" => arr(v).for_each(|e| out.add(&e["name"], place)),
+        _ => {}
+    }
+}
+
+/// Настройки включённых плагинов: пункты меню, подписи, сообщения.
+fn plugins(out: &mut Out, root: &Path) {
+    let Some(list) = list_path(root).ok().and_then(|p| files::read_text(&p).ok()).and_then(|t| parse_list(&t)) else { return };
+    for p in list.iter().filter(|p| p["status"] == true) {
+        leaves(out, &p["parameters"], "", "Плагины");
+        // Надписи, вписанные прямо в код плагина: берём только то, что он рисует
+        let Some(t) = p["name"].as_str().and_then(|n| files::read_text(&base(root).join("js/plugins").join(format!("{n}.js"))).ok()) else { continue };
+        for c in rx!(r#"(?:\b(?:drawText|drawTextEx|addCommand|setText|PIXI\.Text)|\$gameMessage\.add)\(\s*(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')\s*[,)]"#).captures_iter(&t) {
+            let s = unquote(c.get(1).or(c.get(2)).map_or("", |m| m.as_str()));
+            if plugin_text(&s, "text") {
+                out.text(&s, "Плагины");
+            }
+        }
+    }
+}
+
+fn arr(v: &Value) -> impl Iterator<Item = &Value> {
+    v.as_array().into_iter().flatten()
+}
+
+fn pages(out: &mut Out, ev: &Value, place: &str) {
+    for p in arr(&ev["pages"]) {
+        commands(out, &p["list"], place);
+    }
+}
+
+fn database(out: &mut Out, name: &str, v: &Value) {
+    let fields: &[&str] = match name {
+        "Actors" => &["name", "nickname", "profile"],
+        "Classes" | "Enemies" => &["name"],
+        "Skills" => &["name", "description", "message1", "message2"],
+        "Items" | "Weapons" | "Armors" => &["name", "description"],
+        "States" => &["name", "message1", "message2", "message3", "message4"],
+        _ => &[],
+    };
+    let place = match name {
+        "Actors" => "Персонажи",
+        "Classes" => "Классы",
+        "Enemies" => "Враги",
+        "Skills" => "Навыки",
+        "Items" => "Предметы",
+        "Weapons" => "Оружие",
+        "Armors" => "Броня",
+        "States" => "Состояния",
+        _ => "Меню",
+    };
+    match name {
+        "CommonEvents" => arr(v).for_each(|e| commands(out, &e["list"], "Общие события")),
+        "Troops" => arr(v).for_each(|e| pages(out, e, "Бой")),
+        "System" => {
+            out.add(&v["gameTitle"], "Название игры");
+            out.add(&v["currencyUnit"], place);
+            for k in ["elements", "skillTypes", "weaponTypes", "armorTypes", "equipTypes"] {
+                arr(&v[k]).for_each(|s| out.add(s, place));
+            }
+            for k in ["basic", "commands", "params"] {
+                arr(&v["terms"][k]).for_each(|s| out.add(s, place));
+            }
+            for s in v["terms"]["messages"].as_object().into_iter().flat_map(|m| m.values()) {
+                out.add(s, "Сообщения");
+            }
+        }
+        _ => {
+            for row in arr(v) {
+                for f in fields {
+                    out.add(&row[*f], place);
+                }
+            }
+        }
+    }
+}
+
+/// Реплика это несколько команд 401 подряд: собираем её целиком,
+/// иначе переводчик получает обрывки фраз.
+fn commands(out: &mut Out, list: &Value, place: &str) {
+    let cmds: Vec<&Value> = arr(list).collect();
+    let code = |i: usize| cmds.get(i).and_then(|c| c["code"].as_i64()).unwrap_or(0);
+    let mut i = 0;
+    while i < cmds.len() {
+        let p = &cmds[i]["parameters"];
+        match code(i) {
+            c @ (401 | 405) => {
+                let mut lines = vec![];
+                while code(i) == c {
+                    lines.push(cmds[i]["parameters"][0].as_str().unwrap_or_default());
+                    i += 1;
+                }
+                out.lines(&lines, place);
+                continue;
+            }
+            101 => out.add(&p[4], "Имя"),
+            102 => arr(&p[0]).for_each(|s| out.add(s, &format!("{place}, выбор"))),
+            320 | 324 | 325 => out.add(&p[1], "Персонажи"),
+            // Присвоить переменной строку можно только скриптом
+            122 if p[3] == 4 => script(out, p[4].as_str().unwrap_or_default(), place),
+            355 => {
+                let mut code_text = p[0].as_str().unwrap_or_default().to_string();
+                while code(i + 1) == 655 {
+                    i += 1;
+                    code_text.push('\n');
+                    code_text.push_str(cmds[i]["parameters"][0].as_str().unwrap_or_default());
+                }
+                script(out, &code_text, place);
+            }
+            // MV: команда плагина одной строкой, надписи среди слов
+            356 => {
+                for w in p[0].as_str().unwrap_or_default().split_whitespace().skip(1).filter(|w| cjk(w)) {
+                    out.text(w, "Плагины");
+                }
+            }
+            // MZ: у команды плагина именованные значения
+            357 => leaves(out, &p[3], "", "Плагины"),
+            _ => {}
+        }
+        i += 1;
+    }
+}
+
+fn list_path(root: &Path) -> Res<PathBuf> {
+    let p = base(root).join("js/plugins.js");
+    if p.is_file() {
+        Ok(p)
+    } else {
+        Err("В игре нет js/plugins.js, подключить перевод некуда.".into())
+    }
+}
+
+/// Список плагинов. Нужен только для чтения надписей: сам файл не переписываем.
+fn parse_list(t: &str) -> Option<Vec<Value>> {
+    let a = t.find("$plugins").and_then(|i| t[i..].find('[').map(|j| i + j))?;
+    if let Some(Ok(v)) = serde_json::Deserializer::from_str(&t[a..]).into_iter::<Vec<Value>>().next() {
+        return Some(v);
+    }
+    // Правленные руками списки бывают с лишней запятой в конце
+    let b = t.rfind(']').filter(|b| *b > a)? + 1;
+    serde_json::from_str(&rx!(r",(\s*\])$").replace(&t[a..b], "$1")).ok()
+}
+
+const OPEN: &str = "\n/*OctopusBridge*/";
+const CLOSE: &str = "/*OctopusBridge end*/";
+
+/// Дописываем в конец `plugins.js` свой кусок и ничего больше не трогаем:
+/// при откате файл возвращается байт в байт. Заодно выключаем плагины
+/// старой версии программы, иначе они переводили бы игру вместе с нами.
+fn edit_list(root: &Path, on: bool) -> Res<()> {
+    let p = list_path(root)?;
+    let mut t = std::fs::read(&p).map_err(|e| files::err("Не удалось прочитать", &p, e))?;
+    let was = t.clone();
+    let find = |t: &[u8], s: &str| t.windows(s.len()).position(|w| w == s.as_bytes());
+    if find(&t, "{\"name\":\"OctopusBridge\"").is_some() {
+        // Первая сборка вписывала плагин в сам список, берём оригинал из копии
+        t = files::read_backup(&p)?;
+    }
+    if let (Some(a), Some(b)) = (find(&t, OPEN), find(&t, CLOSE)) {
+        if a < b {
+            t.drain(a..b + CLOSE.len());
+        }
+    }
+    if on {
+        if find(&t, "$plugins").is_none() {
+            return Err("В js/plugins.js нет списка плагинов, файл не тронут.".into());
+        }
+        files::backup_once(&p)?;
+        let add = format!(
+            "{OPEN};$plugins.forEach(function(p){{if(p.name==='octopus_ob'||p.name==='ob_runtime')p.status=false;}});\
+             $plugins.push({{name:'{PLUGIN}',status:true,description:'',parameters:{{}}}});{CLOSE}"
+        );
+        t.extend(add.as_bytes());
+    }
+    if t == was { Ok(()) } else { files::atomic_write(&p, &t) }
+}
+
+/// Поставить плагин. `link`: адрес моста, если игру запускает программа.
+pub fn install(root: &Path, dict: &serde_json::Map<String, Value>, link: Option<&str>, target: &str, from: Option<&str>) -> Res<()> {
+    let swap = from.map(|f| crate::lang::swap(&base(root), f)).unwrap_or_default();
+    let js = HOOK
+        .replacen("__SWAP__", &serde_json::to_string(&swap).unwrap(), 1)
+        .replacen("__LINK__", &serde_json::to_string(&link).unwrap(), 1)
+        .replacen("__LANG__", &format!("\"{target}\""), 1)
+        .replacen("__DICT__", &script_json(dict), 1);
+    // Сначала сам плагин, потом запись о нём: иначе игра упадёт на недостающем файле
+    list_path(root)?;
+    files::atomic_write(&base(root).join("js/plugins").join(format!("{PLUGIN}.js")), js.as_bytes())?;
+    edit_list(root, true)
+}
+
+pub fn uninstall(root: &Path) -> Res<()> {
+    edit_list(root, false)?;
+    files::remove(&base(root).join("js/plugins").join(format!("{PLUGIN}.js")))?;
+    files::drop_backup(&list_path(root)?);
+    Ok(())
+}
+
+/// JSON, безопасный внутри скрипта: старые движки спотыкаются об U+2028.
+pub fn script_json(v: &serde_json::Map<String, Value>) -> String {
+    serde_json::to_string(v)
+        .unwrap()
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+        .replace("</", "<\\/")
+}
