@@ -3,23 +3,34 @@
   'use strict';
   if (window.__octopus) return;
   const LINK = __LINK__;
-  const D = new Map(), done = new Set(), seen = new Set(), nodes = new WeakMap(), frozen = new Map();
+  const D = new Map(), W = new Map(), done = new Set(), seen = new Set(), nodes = new WeakMap(), frozen = new Map();
   // Паузы игры можно сократить, свои таймеры берём настоящие
   const later = window.setTimeout.bind(window), mode = { fast: false, links: false, save: false, history: false };
   window.setTimeout = (f, ms, ...a) => later(f, mode.fast ? Math.min(ms || 0, 30) : ms, ...a);
   let missed = [], rev = 0, want = '', send = null;
-  const letter = /\p{L}/u, SKIP = 'script,style,noscript,textarea,tw-storydata,tw-passagedata,#store-area,#storeArea,[data-octopus]';
+  const letter = /\p{L}/u, SKIP = '#init-screen,script,style,noscript,textarea,tw-storydata,tw-passagedata,#store-area,#storeArea,[data-octopus]';
   const key = s => s.replace(/\s+/g, ' ').trim();
-  const learn = (a, b) => { D.set(a, b); done.add(key(b)); };
+  // Заодно запоминаем общий вид: «Day 5» подойдёт и к «Day 6», «Sleep» к «SLEEP».
+  // Точный перевод важнее, поэтому такие догадки лежат отдельно.
+  function guess(src, tr) {
+    if (/[%<{]/.test(src)) return;
+    const big = src.toUpperCase(), a = src.match(/\d+/g), b = tr.match(/\d+/g) || [];
+    if (big !== src) W.set(big, tr.toUpperCase());
+    if (!a || a.length !== b.length || new Set(a).size !== a.length || !a.every(x => b.includes(x))) return;
+    let n = 0;
+    W.set(src.replace(/\d+/g, () => '%' + ++n), tr.replace(/\d+/g, x => '%' + (a.indexOf(x) + 1)));
+  }
+  const learn = (a, b) => { D.set(a, b); done.add(key(b)); guess(a, b); };
   for (const [a, b] of Object.entries(__DICT__)) learn(a, b);
 
   function find(s) {
     const k = key(s);
-    let t = D.get(k);
+    let t = D.get(k) ?? W.get(k);
     if (t === undefined) {
       if (!/\d/.test(k)) return null;
       const n = [];
-      t = D.get(k.replace(/\d+/g, x => '%' + n.push(x)));
+      const p = k.replace(/\d+/g, x => '%' + n.push(x));
+      t = D.get(p) ?? W.get(p);
       if (t === undefined) return null;
       t = t.replace(/%(\d+)/g, (a, i) => n[i - 1] ?? a);
     }

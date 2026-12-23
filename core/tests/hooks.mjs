@@ -232,4 +232,12 @@ new vm.Script(readFileSync(new URL('../hooks/twine.js', import.meta.url), 'utf8'
   assert.deepEqual(got.map(g => g[1]), ['data/Translate-en-US.json', 'data/Map001.json?v=1', 'data/Translate-en-US.json?a=1']);
   assert.equal(got[1][2], true);
 }
+{
+  // Другое число и заглавные буквы: перевод тот же, программу не спрашиваем
+  const g = game({ 'Day 5': 'День 5', Sleep: 'Сон', 'Room 2 of 2': 'Комната 2 из 2' }, 'http://x');
+  g.js(`var b = new Bitmap(); ['Day 5', 'Day 6', 'SLEEP', 'Room 3 of 4'].forEach(function (s) { b.drawText(s); })`);
+  assert.deepEqual([...g.w.drawn], ['День 5', 'День 6', 'СОН', 'Room 3 of 4']);
+  g.tick(); g.tick();
+  assert.deepEqual(g.sent.flatMap(x => x.missed || []), ['Room %1 of %2']);
+}
 console.log('hooks ok');

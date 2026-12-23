@@ -36,6 +36,11 @@ pub fn looks_like_text(s: &str) -> bool {
     if len < 2 || len > 20000 {
         return false;
     }
+    // Адрес ссылки и имя картинки стоят в теге: сама надпись от этого не код
+    let clean = without_tags(s);
+    if clean.len() != s.len() {
+        return clean.chars().filter(|c| c.is_alphabetic()).count() > 1 && looks_like_text(clean.trim());
+    }
     if !s.chars().any(|c| c.is_alphabetic()) {
         return false;
     }
@@ -72,6 +77,24 @@ pub fn looks_like_text(s: &str) -> bool {
         return false;
     }
     true
+}
+
+/// Текст без тегов Ren'Py `{a=...}`. Скобки с переносом внутри это не тег.
+fn without_tags(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        match rest[1..].find(['}', '{', '\n']) {
+            Some(e) if rest[1 + e..].starts_with('}') => rest = &rest[e + 2..],
+            _ => {
+                out.push('{');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out + rest
 }
 
 /// `RE_PY_FILE_EXT`: точка + расширение + хвостовые пробелы, регистр

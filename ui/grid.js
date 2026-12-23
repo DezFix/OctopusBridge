@@ -3,7 +3,7 @@
    в игре бывает и сто тысяч строк. Второй частью: меню правой кнопки. */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const num = n => Number(n || 0).toLocaleString('ru-RU');
+const num = n => Number(n || 0).toLocaleString(LOCALE);
 const RH = 28, RHEAD = 26, SORT = {};
 
 /** cols: {t, w, k|get, html, num, check, set, pick}; rows: массив или {total, at(n)}. */
@@ -60,7 +60,7 @@ function gridLines(host) {
   }
   const body = host.children[1];
   body.style.height = g.total * RH + 'px';
-  h = h || (g.opt.wait ? '' : `<p class="empty">${g.opt.empty || 'Ничего не нашлось.'}</p>`);
+  h = h || (g.opt.wait ? '' : `<p class="empty">${g.opt.empty || tx`Ничего не нашлось.`}</p>`);
   if (g.last !== h) { g.last = h; body.innerHTML = h; }
 }
 function gridSelect(host, n, col) {
@@ -169,7 +169,7 @@ document.addEventListener('mouseover', e => {
 /** Панель, которую можно тянуть за край. Ширина запоминается. */
 const wide = (key, w) => `data-wide="${key}" data-w="${w}" style="width:${+localStorage.getItem('w-' + key) || w}px"`;
 /** side: с какой стороны от ручки стоит панель, 1 слева, -1 справа. */
-const grip = side => `<div class="grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Ширина панели" title="Потяните, чтобы изменить ширину. Двойной щелчок вернёт как было" data-side="${side}"></div>`;
+const grip = side => `<div class="grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${tx`Ширина панели`}" title="${tx`Потяните, чтобы изменить ширину. Двойной щелчок вернёт как было`}" data-side="${side}"></div>`;
 const gripPane = g => g.dataset.side > 0 ? g.previousElementSibling : g.nextElementSibling;
 function gripTo(g, w) {
   const p = gripPane(g), rest = [...p.parentElement.children].reduce((s, x) => s + (x.dataset.wide && x !== p ? x.offsetWidth : 0), 0);
@@ -200,7 +200,7 @@ function menu(x, y, items, search) {
   const el = $('#menu');
   if (el.hidden) menuFrom = document.activeElement;
   menu.items = items;
-  el.innerHTML = (search && items.length > 15 ? '<input type="search" placeholder="Найти" aria-label="Найти">' : '') + items.map((m, i) => m === '-' ? '<hr>' : typeof m === 'string' ? `<p>${esc(m)}</p>`
+  el.innerHTML = (search && items.length > 15 ? `<input type="search" placeholder="${tx`Найти`}" aria-label="${tx`Найти`}">` : '') + items.map((m, i) => m === '-' ? '<hr>' : typeof m === 'string' ? `<p>${esc(m)}</p>`
     : `<button role="menuitem" data-m="${i}" class="${m[2]?.on ? 'sel' : ''}" ${m[2]?.off ? 'disabled' : ''}><span>${esc(m[0])}</span>${m[2]?.key ? `<i>${m[2].key}</i>` : Array.isArray(m[1]) ? '<i>›</i>' : ''}</button>`).join('');
   el.hidden = false;
   el.style.left = Math.max(4, Math.min(x, innerWidth - el.offsetWidth - 4)) + 'px';
@@ -237,14 +237,14 @@ document.addEventListener('DOMContentLoaded', () => {
 function rowMenu(host, x, y) {
   const g = host._g, row = gridRow(g, g.cur), c = g.cols[g.col];
   if (!row) return;
-  const own = g.opt.menu?.(row) || [], edit = c.set && !c.check && (!c.can || c.can(row)) ? [['Изменить', () => gridAct(host), { key: 'Enter' }]] : [];
-  menu(x, y, [...edit, ...own, ...(edit.length || own.length ? ['-'] : []), ['Копировать', () => copy(cellOf(c, row)), { key: 'Ctrl+C' }]]);
+  const own = g.opt.menu?.(row) || [], edit = c.set && !c.check && (!c.can || c.can(row)) ? [[tx`Изменить`, () => gridAct(host), { key: 'Enter' }]] : [];
+  menu(x, y, [...edit, ...own, ...(edit.length || own.length ? ['-'] : []), [tx`Копировать`, () => copy(cellOf(c, row)), { key: 'Ctrl+C' }]]);
 }
 /** Меню поля ввода: то же, что люди ждут от любой программы. */
 function fieldMenu(el, x, y) {
   const some = el.selectionStart !== el.selectionEnd, put = t => { el.focus(); document.execCommand('insertText', false, t); };
-  menu(x, y, [['Вырезать', () => { el.focus(); document.execCommand('cut'); }, { off: !some, key: 'Ctrl+X' }], ['Копировать', () => { el.focus(); document.execCommand('copy'); }, { off: !some, key: 'Ctrl+C' }],
-    ['Вставить', async () => put(await call('paste')), { key: 'Ctrl+V' }], '-', ['Выделить всё', () => { el.focus(); el.select(); }, { key: 'Ctrl+A' }]]);
+  menu(x, y, [[tx`Вырезать`, () => { el.focus(); document.execCommand('cut'); }, { off: !some, key: 'Ctrl+X' }], [tx`Копировать`, () => { el.focus(); document.execCommand('copy'); }, { off: !some, key: 'Ctrl+C' }],
+    [tx`Вставить`, async () => put(await call('paste')), { key: 'Ctrl+V' }], '-', [tx`Выделить всё`, () => { el.focus(); el.select(); }, { key: 'Ctrl+A' }]]);
 }
 document.addEventListener('contextmenu', e => {
   e.preventDefault();
@@ -259,7 +259,7 @@ document.addEventListener('contextmenu', e => {
     return rowMenu(host, x, y);
   }
   const text = String(getSelection());
-  if (text) return menu(x, y, [['Копировать', () => copy(text), { key: 'Ctrl+C' }]]);
+  if (text) return menu(x, y, [[tx`Копировать`, () => copy(text), { key: 'Ctrl+C' }]]);
   const own = t.closest('[data-menu]');
   const items = own && MENUS[own.dataset.menu]?.(e, own);
   if (items !== undefined && items !== null) return items.length && menu(x, y, items);

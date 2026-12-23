@@ -195,13 +195,26 @@ fn encoded(v: &mut Vec<u8>, s: &str) {
 
 fn gdc(new: bool) -> Vec<u8> {
     let mut c = vec![];
-    for n in [1, 2, 0, 0] {
+    // Имена, значения, строки кода, знаки
+    for n in [1, 4, 1, 4] {
         p32(&mut c, n);
     }
     p32(&mut c, 4);
-    c.extend(vec![0xb6; if new { 16 } else { 4 }]);
+    for ch in "text".chars() {
+        let word = (ch as u32).to_le_bytes();
+        c.extend(word[..if new { 4 } else { 1 }].iter().map(|b| b ^ 0xb6));
+    }
     encoded(&mut c, "You found a rusty key");
     encoded(&mut c, "door_open");
+    encoded(&mut c, "unlock");
+    encoded(&mut c, "Backpack");
+    c.extend(vec![0; if new { 16 } else { 8 }]);
+    // text = "unlock", дальше просто "Backpack"
+    let (name, value) = if new { (2u32, 3u32) } else { (1, 2) };
+    for t in [name | 0x80, 20, value | 0x80 | 2 << 8, value | 0x80 | 3 << 8] {
+        if t & 0x80 != 0 { p32(&mut c, t) } else { c.push(t as u8) }
+        if new { p32(&mut c, 1) }
+    }
     let mut v = b"GDSC".to_vec();
     p32(&mut v, if new { 101 } else { 13 });
     if new {
@@ -273,12 +286,14 @@ fn finds_text() {
         assert_eq!(l.iter().map(|o| (o.code.as_str(), o.now)).collect::<Vec<_>>(), [("de", false), ("en", true)]);
         let found = extract(&g, Some("en")).unwrap();
         let has = |s: &str| found.iter().any(|f| f.src == s && !f.skip);
-        for s in ["the key", "Leave the harbor", "Welcome to town", "The old gate is shut.", "Start", "Begin the\njourney", "Harbor", "Your boat is ready", "Good Morning,\nCaptain", "You found a rusty key", "Ann", "Where to?", "See you", "The storm is coming", "Run away"] {
+        for s in ["the key", "Leave the harbor", "Welcome to town", "The old gate is shut.", "Start", "Begin the\njourney", "Harbor", "Your boat is ready", "Good Morning,\nCaptain", "You found a rusty key", "Ann", "Where to?", "See you", "The storm is coming", "Run away", "unlock"] {
             assert!(has(s), "не найдено: {s:?}, версия архива {format}: {found:?}");
         }
         for s in ["inner_key", "Hafen verlassen", "New Game", "main menu keys", "harbor_1", "This Comment is not text", "Debug Line Here", "Main Menu/Start", "My Node", "door_open", "go_1"] {
             assert!(!has(s), "лишнее: {s:?}");
         }
+        // Слово из кода ждёт, пока его покажет игра
+        assert!(found.iter().any(|f| f.src == "Backpack" && f.skip));
         assert_eq!(found.iter().find(|f| f.src == "Start").unwrap().place, "town.tscn");
     }
 }

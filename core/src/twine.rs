@@ -69,6 +69,16 @@ pub fn extract(game: &Game) -> Res<Vec<Found>> {
         phrases(&text, harlowe, &mut out, &name);
     }
     // Общий скрипт истории: у многих игр половина текста именно там
+    // Кнопки и окна самого SugarCube: их названия лежат в его коде одним списком
+    if let Some(i) = html.find("l10nStrings={").or(html.find("l10nStrings = {")) {
+        let at = i + html[i..].find('{').unwrap_or(0);
+        let list = &html[at..at + close(&html[at..], "{", "}")];
+        literals(list, |s| {
+            if !s.contains('{') && s.chars().any(char::is_alphabetic) && s.starts_with(|c: char| c.is_uppercase()) {
+                out.push(Found::new(norm(s), "Меню движка"));
+            }
+        });
+    }
     for c in rx!(r#"(?is)<script\b[^>]*(?:twine-user-script|twine-javascript)[^>]*>(.*?)</script>"#).captures_iter(&html) {
         literals(&c[1], |s| phrase(s, false, &mut out, "Скрипт игры"));
     }
@@ -98,9 +108,16 @@ fn phrase(s: &str, harlowe: bool, out: &mut Vec<Found>, place: &str) {
         let first = src.chars().find(|c| c.is_alphabetic());
         let words = src.split_whitespace().filter(|w| w.chars().any(char::is_alphabetic)).count();
         let seen = first.is_some_and(|c| c.is_uppercase() || !c.is_ascii()) || words > 3;
+        // Числа с экрана приходят как %1, %2 по порядку: в шаблоне нумеруем так же
+        let hole = rx!(r"%\d+").is_match(&src);
+        let mut n = 0;
+        let src = rx!(r"%\d+").replace_all(&src, |_: &regex::Captures| { n += 1; format!("%{n}") }).into_owned();
         let code = src.contains(['{', '}', '\\']) || src.contains("://") || src.contains("=>") || src.contains("==") || src.ends_with(';');
-        if seen && !code && (words > 1 || page) {
+        if (seen || hole && words > 1) && !code && (words > 1 || page || hole) {
             out.push(Found { skip: mask::looks_like_code(&src), src, place: place.into() });
+        } else if words == 1 && !code && mask::looks_like_word(&src) {
+            // Одно слово может быть и ключом: не переводим, пока игра его не покажет
+            out.push(Found { skip: true, src, place: place.into() });
         }
     }
 }
@@ -123,6 +140,8 @@ fn literals(code: &str, mut f: impl FnMut(&str)) {
                 }
                 i += 2;
             }
+            // Кавычка внутри выражения `/["']/` строку не открывает
+            '/' if c[..i].iter().rev().find(|x| !matches!(x, ' ' | '\t')).is_none_or(|x| "(,=:[!&|?{};+\n".contains(*x)) => i = pattern(&c, i),
             // Апостроф внутри слова строку не открывает
             q @ ('"' | '\'' | '`') if q != '\'' || i == 0 || !c[i - 1].is_alphanumeric() => i = literal(&c, i + 1, q, &mut f),
             _ => i += 1,
@@ -130,9 +149,27 @@ fn literals(code: &str, mut f: impl FnMut(&str)) {
     }
 }
 
+/// Конец регулярного выражения. Не закрылось на этой строке: это был просто знак.
+fn pattern(c: &[char], start: usize) -> usize {
+    let (mut i, mut set) = (start + 1, false);
+    while i < c.len() && c[i] != '\n' {
+        match c[i] {
+            '\\' => i += 1,
+            '[' => set = true,
+            ']' => set = false,
+            '/' if !set => return i + 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    start + 1
+}
+
 /// Одна строка с места `i`, возвращает место после неё.
 fn literal(c: &[char], mut i: usize, q: char, f: &mut impl FnMut(&str)) -> usize {
     let mut buf = String::new();
+    // Весь шаблон целиком: `Day ${n}` на экране станет «Day 5»
+    let (mut whole, mut holes) = (String::new(), 0);
     while i < c.len() && c[i] != q {
         if q != '`' && c[i] == '\n' {
             // Незакрытая кавычка: это не строка, а знак в тексте или выражении
@@ -152,6 +189,8 @@ fn literal(c: &[char], mut i: usize, q: char, f: &mut impl FnMut(&str)) -> usize
             }
             i += 2;
         } else if q == '`' && c[i] == '$' && c.get(i + 1) == Some(&'{') {
+            holes += 1;
+            whole += &format!("{buf}%{holes}");
             f(&std::mem::take(&mut buf));
             // Внутри подстановки бывают свои строки: `${on ? "Yes, please" : ""}`
             let (mut depth, start) = (1, i + 2);
@@ -174,6 +213,9 @@ fn literal(c: &[char], mut i: usize, q: char, f: &mut impl FnMut(&str)) -> usize
         }
     }
     f(&buf);
+    if holes > 0 {
+        f(&(whole + &buf));
+    }
     i + 1
 }
 
@@ -264,6 +306,13 @@ pub fn pieces(text: &str, harlowe: bool) -> Vec<String> {
             take = m.end();
         } else if let Some(m) = rx!(r#"(?s)^</?[A-Za-z@][^<>]*(?:"[^"]*"[^<>]*|'[^']*'[^<>]*)*>"#).find(s) {
             take = m.end();
+            // Подсказки при наведении и подписи полей
+            for c in rx!(r#"(?i)\s(?:title|alt|placeholder|aria-label)\s*=\s*(?:"([^"<$]+)"|'([^'<$]+)')"#).captures_iter(m.as_str()) {
+                let t = norm(c.get(1).or(c.get(2)).map_or("", |x| x.as_str()));
+                if t.chars().filter(|c| c.is_alphabetic()).count() > 1 && !t.contains("%1") {
+                    out.push(t);
+                }
+            }
         } else if harlowe && rx!(r"^\([A-Za-z][\w-]*:").is_match(s) {
             take = close(s, "(", ")");
             let m = &s[..take];

@@ -15,9 +15,9 @@
 
 <p align="center"><a href="README.ru.md">Русская версия</a></p>
 
-> **Version 8 is an early alpha**, rewritten from scratch in Rust. The interface is in Russian only for now. The old Python version (7.36) is still available on the [releases page](https://github.com/DezFix/OctopusBridge/releases).
+> **Version 8 is an early alpha**, rewritten from scratch in Rust. The interface is in English and Russian. The old Python version (7.36) is still available on the [releases page](https://github.com/DezFix/OctopusBridge/releases).
 
-![Overview](docs/screenshots/overview.png)
+![Overview](docs/screenshots/overview-en.png)
 
 ## What it does
 
@@ -28,8 +28,7 @@
 - **Cheats while the game runs.** Money, items, variables, switches, scenes, speed and more, depending on the engine.
 - **Game files and maps.** View, export and replace images, sound and fonts. RPG Maker maps are drawn with their events, which you can edit.
 
-![Cheats](docs/screenshots/cheats.png)
-![Map](docs/screenshots/map.png)
+![Map](docs/screenshots/map-en.png)
 
 ## Supported engines
 
@@ -37,7 +36,7 @@
 |---|---|
 | RPG Maker MV / MZ | yes |
 | Ren'Py | 8.3; versions 6 and 7 not yet |
-| Godot 3 and 4 | not yet |
+| Godot 3 and 4 | one game so far |
 | Twine | SugarCube; Harlowe, Chapbook and Snowman not yet |
 
 **Planned, not supported yet:** Unity, Wolf RPG, TyranoScript, AjinSyoujyo and plain HTML games. For now they are only in the old version 7.36.
@@ -48,7 +47,9 @@ Not supported: RPG Maker XP, VX and Ace, games packed in `app.asar`, text drawn 
 
 1. Download the exe from the [releases page](https://github.com/DezFix/OctopusBridge/releases). No installation needed. It is unsigned, so Windows may warn you: **More info**, then **Run anyway**.
 2. Drop the game folder or its exe into the window.
-3. Press **Перевести игру** (translate), then **Играть** (play).
+3. Press **Translate the game**, then **Play**.
+
+The program speaks the language of Windows. You can switch between English and Russian in **Settings**, **Interface language**.
 
 Keep a copy of your saves and only modify games you are allowed to.
 

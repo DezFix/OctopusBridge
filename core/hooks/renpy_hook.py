@@ -28,6 +28,8 @@ texts = (text_type, str)
 numbers = (int, float) if str is text_type else (int, long, float)  # noqa: F821
 
 table = {}
+# Догадки по общему виду: другое число, заглавные буквы. Точный перевод важнее
+loose = {}
 done = set()
 seen = set()
 lock = threading.Lock()
@@ -38,9 +40,48 @@ names = {}
 FILES = (".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".ogg", ".mp3", ".opus", ".wav", ".webm", ".mp4", ".ogv", ".mkv", ".avi", ".ttf", ".otf", ".rpy", ".json")
 
 
+# Числа в тегах {size=30} и подстановках [day2] к тексту не относятся
+RX_NUM = re.compile(r"\{[^{}]*\}|\[[^\[\]]*\]|[0-9]+(?:[.,:][0-9]+)*")
+
+
+def numbered(s):
+    """«Day 5» превращается в «Day {0}» и список чисел."""
+    found = []
+
+    def one(m):
+        x = m.group(0)
+        if x[0] in "{[":
+            return x
+        found.append(x)
+        return u"{%d}" % (len(found) - 1)
+
+    return RX_NUM.sub(one, s), found
+
+
 def learn(src, tr):
     table[src] = tr
     done.add(tr)
+    if not re.search(r"[\[{%]", src) and src.upper() != src:
+        loose[src.upper()] = tr.upper()
+    k, a = numbered(src)
+    t, b = numbered(tr)
+    if a and len(set(a)) == len(a) and sorted(a) == sorted(b):
+        for i, x in enumerate(b):
+            t = t.replace(u"{%d}" % i, u"{=%d}" % a.index(x))
+        loose[k] = t.replace(u"{=", u"{")
+
+
+def by_number(s):
+    k, a = numbered(s)
+    if not a:
+        return None
+    r = table.get(k, loose.get(k))
+    if r is None:
+        return None
+    for i, x in enumerate(a):
+        r = r.replace(u"{%d}" % i, x)
+    done.add(r)
+    return r
 
 
 def load():
@@ -65,8 +106,12 @@ def find(s):
     r = table.get(s)
     if r is None:
         k = s.strip()
-        r = table.get(k)
-        if r is None or not k:
+        if not k:
+            return None
+        r = table.get(k, loose.get(k))
+        if r is None:
+            r = by_number(k)
+        if r is None:
             return None
         i = s.index(k)
         r = s[:i] + r + s[i + len(k):]
@@ -81,11 +126,21 @@ def miss(s):
         return
     seen.add(s)
     # Имя файла или жалоба движка на него: переводить нечего
-    if s.strip().lower().endswith(FILES) or s.startswith("Couldn't find file"):
+    if s.strip().lower().endswith(FILES) or s.startswith(("Couldn't find file", "{#file_time}")):
         return
-    if any(c.isalpha() for c in s):
+    if not isinstance(s, text_type):
+        try:
+            s = s.decode("utf-8")
+        except Exception:
+            return
+    # Дни, деньги и очки меняются: одна надпись, а не сотня почти одинаковых
+    k = numbered(s)[0]
+    if k != s and k in seen:
+        return
+    seen.add(k)
+    if any(c.isalpha() for c in re.sub(r"\{[^}]*\}|\[[^\]]*\]", "", k)):
         with lock:
-            box["missed"].append(s)
+            box["missed"].append(k)
 
 
 def hook_text():

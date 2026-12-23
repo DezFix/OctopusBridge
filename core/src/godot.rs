@@ -157,7 +157,7 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
             "scn" | "res" => read().and_then(|d| gres::parse(&d)).map(|v| binary(&v, place, &mut out)).unwrap_or(()),
             "tscn" | "tres" => text().map(|t| scene(&t, place, &mut out)).unwrap_or(()),
             "gd" => text().map(|t| code(&t, place, &mut out)).unwrap_or(()),
-            "gdc" => read().map(|d| gres::script(&d).into_iter().flatten().for_each(|s| speech(&s, place, &mut out))).unwrap_or(()),
+            "gdc" => read().map(|d| gres::script(&d).into_iter().flatten().for_each(|(s, to)| if shows(&to) { push(&mut out, &s, place, true) } else { speech(&s, place, &mut out) })).unwrap_or(()),
             "json" => {
                 if let Some(v) = text().ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
                     json(&v, "", place, &mut out);
@@ -199,7 +199,15 @@ fn speech(s: &str, place: &str, out: &mut Vec<Found>) {
     let code = s.contains("://") || s.contains("==") || s.contains("=>") || s.contains("();") || s.trim_end().ends_with(['{', ';']);
     if good && !code {
         push(out, s, place, true);
+    } else if mask::looks_like_word(s) {
+        // Одно слово бывает и ключом: переведём, только если игра его покажет
+        out.push(Found { src: s.into(), place: place.into(), skip: true });
     }
+}
+
+/// Куда скрипт кладёт строку: свойство или функция, которые выводят её на экран.
+fn shows(name: &str) -> bool {
+    drawn(name) || matches!(name, "set_text" | "add_text" | "append_text" | "append_bbcode" | "set_bbcode" | "add_item" | "set_item_text" | "add_button" | "set_tab_title" | "set_tooltip_text" | "set_placeholder" | "tr")
 }
 
 fn binary(parts: &[Part], place: &str, out: &mut Vec<Found>) {
@@ -288,6 +296,10 @@ fn code(t: &str, place: &str, out: &mut Vec<Found>) {
         let line = before.rsplit('\n').next().unwrap_or("");
         if rx!(r"\b(?:print\w*|push_error|push_warning|printerr|assert|get_node\w*|has_node|load|preload|connect|emit_signal|has_method|call\w*|is_action\w*)\s*\([^()]*$").is_match(line) {
             return;
+        }
+        let to = rx!(r"(\w+)\s*(?:=|\+=|\()\s*$").captures(line).map_or("", |c| c.get(1).unwrap().as_str());
+        if shows(to) {
+            return push(out, s, place, true);
         }
         speech(s, place, out);
     });

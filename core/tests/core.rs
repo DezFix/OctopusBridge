@@ -297,7 +297,8 @@ fn twine_full_cycle() {
     put(d.path(), "readme.html", "<html><body>Hi</body></html>");
     let g = detect(d.path()).unwrap();
     assert_eq!((g.engine, g.label.as_str(), g.name.as_str()), (Engine::Twine, "Twine, SugarCube", "My & Story"));
-    let v = extract(&g, None).unwrap();
+    let mut v = extract(&g, None).unwrap();
+    v.retain(|f| !f.skip);
     assert_eq!(srcs(&v), ["You see a", "red", "door.", "You are rich.", "Open the door", "Leave", "You have", "coins.", "Take it", "Take it"]);
     let mut dict = serde_json::Map::new();
     dict.insert("Leave".into(), "Уйти".into());
@@ -581,4 +582,95 @@ fn renpy_own_font() {
     // Файл пропал: ведём себя как обычно, а не роняем игру
     renpy::install(d.path(), None, "ru", None, Some("gone.ttf")).unwrap();
     assert!(hook().contains("FONT = \"\""));
+}
+
+#[test]
+fn played_lines_join_their_files() {
+    let mut p = Project::new("rpgmaker", "ru");
+    let f = |s: &str| Found::new(s, "Меню");
+    p.merge(vec![f("Day 5"), f("Sleep"), Found { skip: true, ..f("Quests") }, f("Took %1 damage"), f("\\C[2]Gate")]);
+    // Другое число, заглавные буквы, слово, которое считалось ключом: новых строк нет
+    let s = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    assert_eq!(p.played(&s(&["Day %1", "SLEEP", "Quests", "Took %1 damage"])), [0, 1, 2, 3]);
+    assert_eq!(p.entries.len(), 5);
+    assert_eq!((p.entries[2].status, p.entries[2].place.as_str()), (Status::New, "Меню"));
+    // Какое число куда, по «2 of 2» не понять: такую надпись берём отдельно
+    p.merge(vec![f("Room 2 of 2")]);
+    assert_eq!(p.played(&s(&["Room %1 of %2"])), [6]);
+    // Код с другим числом это другой код
+    assert_eq!(p.played(&s(&["\\C[3]Gate"])), [7]);
+    // Перевод готов, а игра всё равно спрашивает: значит, строка и правда другая
+    p.set_machine(0, "День 5".into());
+    assert_eq!(p.played(&s(&["Day %1"])), [8]);
+    assert_eq!(p.entries[8].place, project::PLAYED);
+    // Поиск заново убирает то, что теперь есть в файлах, и строки из одних кодов
+    p.merge(vec![Found::new("\\V[1]", project::PLAYED), Found::new("Only here", project::PLAYED)]);
+    p.sync(vec![f("Day 5"), f("Sleep")]);
+    assert_eq!(p.entries.iter().map(|e| e.src.as_str()).collect::<Vec<_>>(), ["Day 5", "Sleep", "Room %1 of %2", "\\C[3]Gate", "Only here"]);
+    assert_eq!(p.entries[0].tr, "День 5");
+}
+
+#[test]
+fn folds_numbers() {
+    let f = mask::fold;
+    assert_eq!(f("renpy", "{size=30}Day {0}{/size} [day2]"), f("renpy", "{size=30}Day  12{/size} [day2]"));
+    assert_ne!(f("renpy", "{size=30}Day"), f("renpy", "{size=20}Day"));
+    assert_eq!(f("godot", "Gold: %d"), f("godot", "Gold: {0}"));
+    assert_eq!(f("twine", "Step %1 of %2"), f("twine", "Step 1 of 9"));
+    assert!(mask::looks_like_word("Sleep") && mask::looks_like_word("SAVE!") && !mask::looks_like_word("maxHp") && !mask::looks_like_word("sleep"));
+}
+
+#[test]
+fn renpy_engine_menus() {
+    let d = tempfile::tempdir().unwrap();
+    let w = |p: &str, t: &str| {
+        let p = d.path().join(p);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, t).unwrap();
+    };
+    w("Tale.exe", "");
+    w("renpy/common/00gui.rpy", "init python:\n    layout.QUIT = _(\"Leave the tale?\")\n    # _(\"A comment\")\n");
+    w("renpy/common/00action_file.rpy", "    _(\"{#weekday}Monday\"),\n    x = _(\"{#file_time}%A, %B %d\")\n");
+    w("renpy/common/00console.rpy", "    _(\"Developer help\")\n");
+    w("game/script.rpy", "label start:\n    \"Hello there.\"\n");
+    let g = detect(d.path()).unwrap();
+    let list = extract(&g, None).unwrap();
+    let has = |s: &str| list.iter().any(|f| f.src == s && !f.skip);
+    assert!(has("Hello there.") && has("Leave the tale?") && has("{#weekday}Monday"), "{list:?}");
+    assert!(!list.iter().any(|f| f.src.contains("Developer") || f.src.contains("%A") || f.src.contains("comment")), "{list:?}");
+}
+
+#[test]
+fn plugin_code_and_single_words() {
+    let d = tempfile::tempdir().unwrap();
+    let w = |p: &str, t: &str| {
+        let p = d.path().join(p);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, t).unwrap();
+    };
+    w("Game.exe", "");
+    w("js/rmmz_core.js", "");
+    w("data/System.json", "{\"gameTitle\":\"Tale\"}");
+    w("js/plugins.js", r#"var $plugins = [{"name":"Quest","status":true,"parameters":{"mode":"Journal"}},{"name":"Off","status":false,"parameters":{}}];"#);
+    w("js/plugins/Quest.js", r#"this.drawText("Quest log", 0, 0); this.addCommand('Rewards', 'ok'); load("Some file name");"#);
+    w("js/plugins/Off.js", r#"this.drawText("Never shown", 0, 0);"#);
+    let list = extract(&detect(d.path()).unwrap(), None).unwrap();
+    let at = |s: &str| list.iter().find(|f| f.src == s).map(|f| f.skip);
+    assert_eq!((at("Quest log"), at("Rewards"), at("Journal")), (Some(false), Some(false), Some(true)));
+    assert_eq!((at("Never shown"), at("Some file name")), (None, None));
+}
+
+#[test]
+fn twine_templates_and_hints() {
+    let d = tempfile::tempdir().unwrap();
+    let html = r#"<html><script>window.l10nStrings={identity:"game",savesTitle:"Saves",abort:"{identity} failed"};</script><tw-storydata name="T" format="SugarCube"><script id="twine-user-script">
+      a = `Day ${n}`; b = `<b>${x} of ${y} pages read</b>`; c = "Backpack"; d = "maxHp"; s.replace(/["'`]/g, ""); e = "After the pattern";</script>
+      <tw-passagedata pid="1" name="Start" tags="">&lt;span title=&quot;A rusty key&quot;&gt;Look&lt;/span&gt; around</tw-passagedata></tw-storydata></html>"#;
+    std::fs::write(d.path().join("t.html"), html).unwrap();
+    let list = extract(&detect(&d.path().join("t.html")).unwrap(), None).unwrap();
+    let at = |s: &str| list.iter().find(|f| f.src == s).map(|f| f.skip);
+    for s in ["Day %1", "%1 of %2 pages read", "Saves", "A rusty key", "After the pattern"] {
+        assert_eq!(at(s), Some(false), "{s}: {list:?}");
+    }
+    assert_eq!((at("Backpack"), at("maxHp"), at("{identity} failed")), (Some(true), None, None));
 }

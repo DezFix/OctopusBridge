@@ -4,7 +4,7 @@
   'use strict';
   if (window.__octopus) return;
   var LINK = __LINK__, LANG = __LANG__, SWAP = __SWAP__;
-  var D = Object.create(null), done = Object.create(null), seen = Object.create(null);
+  var D = Object.create(null), W = Object.create(null), done = Object.create(null), seen = Object.create(null);
   var missed = [], rev = 0, out = {}, want = '', frozen = {}, speed = 1, noclip = false, fields = [], booted = false;
   var size = 0;
   // Автор вложил в игру несколько языков: какой бы файл игра ни попросила,
@@ -28,12 +28,24 @@
 
   var edge = /^((?:\\(?:[A-Za-z]+(?:\[[^\]]*\])?|[^A-Za-z\s])\s*)*)([\s\S]*?)((?:\s*\\(?:[A-Za-z]+(?:\[[^\]]*\])?|[^A-Za-z\s]))*)$/;
   function key(s) { return s.replace(/\r/g, '').replace(/^\s+|\s+$/g, ''); }
-  function learn(src, tr) { D[src] = tr; done[key(tr)] = 1; size++; }
+  // Заодно запоминаем общий вид: «Day 5» подойдёт и к «Day 6», «Sleep» к «SLEEP».
+  // Точный перевод важнее, поэтому такие догадки лежат отдельно.
+  function guess(src, tr) {
+    if (/[\\%<{]/.test(src)) return;
+    var big = src.toUpperCase(), a = src.match(/\d+/g), b = tr.match(/\d+/g) || [];
+    if (big !== src) W[big] = tr.toUpperCase();
+    if (!a || a.length !== b.length) return;
+    for (var i = 0; i < a.length; i++) if (a.indexOf(a[i]) !== i || b.indexOf(a[i]) < 0) return;
+    var n = 0;
+    W[src.replace(/\d+/g, function () { return '%' + (++n); })] = tr.replace(/\d+/g, function (x) { return '%' + (a.indexOf(x) + 1); });
+  }
+  function learn(src, tr) { D[src] = tr; done[key(tr)] = 1; size++; guess(src, tr); }
   (function (d) { for (var k in d) if (Object.prototype.hasOwnProperty.call(d, k)) learn(k, d[k]); })(__DICT__);
 
   // Перевод строки или null. Пробелы по краям сохраняем: ими ровняют меню.
   function find(s) {
     var k = key(s), t = D[k], m;
+    if (t === undefined) t = W[k];
     // Коды по краям не мешают узнать фразу: \C[2]Привет\C[0]
     if (t === undefined && k.indexOf('\\') >= 0 && (m = edge.exec(k)) && (m[1] || m[3])) {
       t = D[m[2]];
@@ -44,6 +56,7 @@
       // «Урон 15» и «Урон 16» это одна строка «Урон %1»
       var n = [], p = k.replace(/\d+/g, function (x) { n.push(x); return '%' + n.length; });
       t = D[p];
+      if (t === undefined) t = W[p];
       if (t === undefined) return null;
       t = t.replace(/%(\d+)/g, function (a, i) { return n[i - 1] === undefined ? a : n[i - 1]; });
     }

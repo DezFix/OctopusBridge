@@ -802,15 +802,10 @@ impl Open {
                 continue;
             }
             let target = app.settings().target;
-            list.retain(|s| mask::worth_translating(&target, s) && !mask::looks_like_code(s) && tried.insert(s.clone()));
-            let ids: Vec<usize> = {
-                let mut p = self.project.lock().unwrap();
-                p.merge(list.iter().map(|s| Found::new(s.as_str(), ob_core::project::PLAYED)).collect());
-                for i in list.iter().filter_map(|s| p.find(s)).collect::<Vec<_>>() {
-                    p.wake(i);
-                }
-                list.iter().filter_map(|s| p.find(s)).filter(|&i| p.entries[i].status == Status::New).collect()
-            };
+            // Смотрим на текст без кодов: в `[name]` и `{b}` переводить нечего
+            let engine = self.game.engine.key();
+            list.retain(|s| mask::worth_translating(&target, &mask::strip(engine, s)) && !mask::looks_like_code(s) && tried.insert(s.clone()));
+            let ids = self.project.lock().unwrap().played(&list);
             if !ids.is_empty() {
                 if !self.busy.load(Relaxed) {
                     self.cancel.store(false, Relaxed);

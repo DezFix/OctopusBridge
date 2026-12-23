@@ -108,6 +108,9 @@ fn leaves(out: &mut Out, v: &Value, key: &str, place: &str) {
             }
             if plugin_text(s, key) {
                 out.text(s, place);
+            } else if mask::looks_like_word(s) {
+                // Одно слово бывает и ключом: переведём, только если игра его покажет
+                out.0.push(Found { src: norm(s), place: place.into(), skip: true });
             }
         }
         Value::Array(a) => a.iter().for_each(|x| leaves(out, x, key, place)),
@@ -120,11 +123,15 @@ fn leaves(out: &mut Out, v: &Value, key: &str, place: &str) {
 fn script(out: &mut Out, code: &str, place: &str) {
     for c in rx!(r#""((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\$]|\\.)*)`"#).captures_iter(code) {
         let raw = c.get(1).or(c.get(2)).or(c.get(3)).map_or("", |m| m.as_str());
-        let s = raw.replace("\\n", "\n").replace("\\\"", "\"").replace("\\'", "'").replace("\\\\", "\\");
+        let s = unquote(raw);
         if plugin_text(&s, "") {
             out.text(&s, place);
         }
     }
+}
+
+fn unquote(raw: &str) -> String {
+    raw.replace("\\n", "\n").replace("\\\"", "\"").replace("\\'", "'").replace("\\\\", "\\")
 }
 
 /// Тот же вид строки, в котором её ищет плагин.
@@ -216,6 +223,14 @@ fn plugins(out: &mut Out, root: &Path) {
     let Some(list) = list_path(root).ok().and_then(|p| files::read_text(&p).ok()).and_then(|t| parse_list(&t)) else { return };
     for p in list.iter().filter(|p| p["status"] == true) {
         leaves(out, &p["parameters"], "", "Плагины");
+        // Надписи, вписанные прямо в код плагина: берём только то, что он рисует
+        let Some(t) = p["name"].as_str().and_then(|n| files::read_text(&base(root).join("js/plugins").join(format!("{n}.js"))).ok()) else { continue };
+        for c in rx!(r#"(?:\b(?:drawText|drawTextEx|addCommand|setText|PIXI\.Text)|\$gameMessage\.add)\(\s*(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')\s*[,)]"#).captures_iter(&t) {
+            let s = unquote(c.get(1).or(c.get(2)).map_or("", |m| m.as_str()));
+            if plugin_text(&s, "text") {
+                out.text(&s, "Плагины");
+            }
+        }
     }
 }
 

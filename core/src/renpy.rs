@@ -141,6 +141,9 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
         }
     }
     own.rest(&mut out);
+    if !out.is_empty() {
+        engine(&game.root, &own, &mut out);
+    }
     if out.is_empty() {
         return Err(if locked > 0 {
             "Архивы игры защищены, текст из них не прочитать. Запустите игру: строки будут переводиться по ходу.".into()
@@ -151,6 +154,30 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
         });
     }
     Ok(out)
+}
+
+/// Надписи самого движка: вопросы о выходе и перезаписи, дни недели у сохранений.
+/// Окна разработчика и озвучку для незрячих не берём: игрок их не видит.
+fn engine(root: &Path, own: &Ready, out: &mut Vec<Found>) {
+    const FILES: &[&str] = &["00action_file", "00action_other", "00gallery", "00gamepad", "00gui", "00keymap", "00layout", "00library"];
+    let mark = regex::Regex::new(r#"\b_\(\s*u?(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*\)"#).unwrap();
+    let dir = root.join("renpy/common");
+    for name in FILES {
+        let mut list = vec![];
+        if let Ok(t) = files::read_text(&dir.join(format!("{name}.rpy"))) {
+            for c in t.lines().filter(|l| !l.trim_start().starts_with('#')).flat_map(|l| mark.captures_iter(l)) {
+                list.push(ob_renpy_rpyc::text::decode_rpy_literal(c.get(1).or(c.get(2)).map_or("", |m| m.as_str())));
+            }
+        } else if let Some(all) = std::fs::read(dir.join(format!("{name}.rpyc"))).ok().and_then(|d| ob_renpy_rpyc::extract_rpyc_ids(&d).ok()) {
+            list.extend(all.into_iter().filter(|e| marked(e.kind.strip_prefix("python:").unwrap_or_default(), &e.text)).map(|e| e.text));
+        }
+        for s in list {
+            // Шаблон даты вида «%A, %B %d» переводчик только испортит
+            if !s.contains("{#file_time}") && !s.contains("%A") && !s.contains("%b") {
+                push(out, own.strings.get(&s).unwrap_or(&s), "Меню движка", true);
+            }
+        }
+    }
 }
 
 /// Готовый перевод автора, с которого переводим дальше.
@@ -250,8 +277,9 @@ fn marked(line: &str, s: &str) -> bool {
 
 fn push(out: &mut Vec<Found>, s: &str, place: &str, sure: bool) {
     if !mask::mask("renpy", s).is_empty() {
-        // Одно слово из кода почти всегда ключ, а не надпись
-        let key = !sure && !s.contains(char::is_whitespace) && s.is_ascii();
+        // Одно слово из кода обычно ключ. С большой буквы это чаще надпись,
+        // а игра всё равно получает исходное слово: перевод виден только на экране
+        let key = !sure && !s.contains(char::is_whitespace) && s.is_ascii() && !mask::looks_like_word(s);
         out.push(Found { src: s.into(), place: place.into(), skip: key || mask::looks_like_code(s) });
     }
 }

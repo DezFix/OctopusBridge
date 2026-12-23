@@ -1,131 +1,139 @@
-# AGENTS.md — рабочий контракт OctopusBridge
+# AGENTS.md: the working contract of OctopusBridge
 
-Файл — **единственный источник правил** для любого агента (opencode, субагенты,
-будущие сессии). Прочитай целиком до первого изменения кода.
+[Русская версия](AGENTS.ru.md)
 
----
-
-## 0. Что это за проект
-
-**OctopusBridge** — программа для Windows на Rust и Tauri 2. Перевод и читы для
-одиночных игр на Ren'Py, RPG Maker MV/MZ, Godot 3/4 и Twine. В планах: Unity, Wolf RPG,
-TyranoScript, AjinSyoujyo и обычные HTML-игры.
-
-- Лицензия GPL-3.0, публичный репозиторий GitHub: `DezFix/OctopusBridge`.
-- Ветка разработки — `main`. Ветка `archive/octopus-8` — замороженный снапшот
-  старой переработки. **Не трогать.**
-- Старая версия на Python удалена в 8.0, она есть по тегу `7.36`. Не возвращать.
-- Карта проекта и журнал — `PROJECTS.md`, изменения — `CHANGELOG.md`.
+This file is the **single source of rules** for any agent (opencode, subagents,
+future sessions). Read it in full before changing any code. If the Russian copy
+differs, this file wins.
 
 ---
 
-## 1. Жёсткие запреты (нарушение ломает проект)
+## 0. What this project is
 
-1. **Не лезть в процесс игры.** Ни Frida-инъекцией, ни чтением/записью
-   памяти, ни хуками в адресном пространстве, ни скан памяти по образцу
-   Cheat Engine. Это НЕ техническое ограничение, а решение шефа: живое
-   вмешательство выглядит работающим в демо и ломает живую игру в реальном
-   использовании.
-   Разрешено ТОЛЬКО:
-   - файлы игры на диске и её настройки в реестре (PlayerPrefs);
-   - сохранения игры (JSON в LocalLow и в папке игры);
-   - локальные HTTP/CDP-каналы, которые **сама игра** открывает
-     (это используется в RPG Maker / Ren'Py / Godot / Twine).
-2. **Не читать и не печатать текст из игр** в отчёт/лог/тест. Диагностика
-   строится на числах (`entries`, `candidates`, `objects`, `fonts`) и на
-   структурных признаках (имена ассетов, `m_FontNames`, длины). Если нужен
-   пример строки — придумать синтетическую.
-3. **Не выходить за рамки диска**: то, что игра пишет в файлы/реестр,
-   правим безопасно (бэкап + проверка + откат). То, что она держит только
-   в памяти процесса — **не наше**. UI обязан честно говорить, что
-   значение недоступно, а не молчать.
-4. **Не коммитить** без явной просьбы шефа.
-5. **Не ломать чужие движки.** Правка Twine не должна ломать RPG Maker/Ren'Py —
-   после каждой правки гоняется весь набор тестов (п. 4).
+**OctopusBridge** is a Windows program written in Rust and Tauri 2. It provides
+translation and cheats for single-player games on Ren'Py, RPG Maker MV/MZ, Godot 3/4
+and Twine. Planned: Unity, Wolf RPG, TyranoScript, AjinSyoujyo and plain HTML games.
+
+- GPL-3.0 license, public GitHub repository: `DezFix/OctopusBridge`.
+- The development branch is `main`. The branch `archive/octopus-8` is a frozen snapshot
+  of an old rework. **Do not touch it.**
+- The old Python version was removed in 8.0 and is available at the tag `7.36`. Do not bring it back.
+- The project map and journal are in `PROJECTS.md`, the changes in `CHANGELOG.md`.
 
 ---
 
-## 2. Архитектурные границы
+## 1. Hard bans (breaking them breaks the project)
+
+1. **Stay out of the game process.** No Frida injection, no reading or writing of
+   memory, no hooks in the address space, no Cheat Engine style memory scans.
+   This is NOT a technical limit but the owner's decision: live intervention
+   looks fine in a demo and breaks a real game in real use.
+   ONLY these are allowed:
+   - game files on disk and the game's settings in the registry (PlayerPrefs);
+   - game saves (JSON in LocalLow and in the game folder);
+   - local HTTP/CDP channels that **the game itself** opens
+     (used for RPG Maker / Ren'Py / Godot / Twine).
+2. **Do not read or print text from games** in a report, log or test. Diagnostics
+   rely on numbers (`entries`, `candidates`, `objects`, `fonts`) and structural
+   signs (asset names, `m_FontNames`, lengths). If a sample line is needed,
+   make up a synthetic one.
+3. **Stay within the disk**: what the game writes to files or the registry we edit
+   safely (backup + check + rollback). What it keeps only in process memory is
+   **not ours**. The UI must honestly say that a value is unavailable
+   instead of staying silent.
+4. **Do not commit** without an explicit request from the owner.
+5. **Do not break other engines.** A Twine fix must not break RPG Maker or Ren'Py:
+   run the whole test set after every change (section 4).
+
+---
+
+## 2. Architecture boundaries
 
 ```
-rpyc   — чтение скриптов Ren'Py. Ни от чего не зависит.
-core   — движки, перевод, мост с игрой. БЕЗ окна и Tauri, проверяется без игр.
-app    — окно, запуск игр, команды для интерфейса.
-ui     — интерфейс: обычные HTML, CSS и JS без сборщика.
-core/hooks — скрипты, которые работают внутри игр.
+rpyc   : reads Ren'Py scripts. Depends on nothing.
+core   : engines, translation, the bridge to the game. NO window and no Tauri, tested without games.
+app    : the window, launching games, commands for the interface.
+ui     : the interface: plain HTML, CSS and JS without a bundler.
+core/hooks : scripts that work inside games.
 ```
 
-- Зависимости только вниз: `app` → `core` → `rpyc`.
-- Файлы с текстом игры не переписываются: перевод лежит в `ob_translation/`
-  рядом с игрой, игра берёт его через хук и мост на `127.0.0.1`.
-- Хук Ren'Py работает и на Python 2, и на Python 3. Хук RPG Maker — ES5.
-- Честность важнее удобства: если чего-то нет, интерфейс пишет об этом прямо.
-  Никаких заглушек, которые отчитываются об успехе.
+- Dependencies only go down: `app` → `core` → `rpyc`.
+- Files with game text are not rewritten: the translation lives in `ob_translation/`
+  next to the game, and the game takes it through a hook and a bridge on `127.0.0.1`.
+- The Ren'Py hook works on both Python 2 and Python 3. The RPG Maker hook is ES5.
+- Honesty beats convenience: if something is missing, the interface says so directly.
+  No stubs that report success.
 
 ---
 
-## 3. Роли агентов
+## 3. Agent roles
 
-### 3.1 opencode — ведущий разработчик (главный по проекту)
-- Держит план, принимает решения по архитектуре, разбирает баги от шефа.
-- **Все исследования и правки — через субагентов** (Task tool). Агент изучает
-  код/данные → opencode собирает план фикса → шеф одобряет → агент правит →
-  opencode гоняет тесты и собирает exe.
-- Отвечает шефу **по-русски**.
-- Обязан держать в порядке `AGENTS.md`, `PROJECTS.md`, `CHANGELOG.md`.
+### 3.1 opencode: lead developer (in charge of the project)
+- Keeps the plan, makes architecture decisions, works through the owner's bug reports.
+- **All research and edits go through subagents** (Task tool). An agent studies the
+  code or data → opencode puts together a fix plan → the owner approves → an agent edits →
+  opencode runs the tests and builds the exe.
+- Answers the owner **in Russian**.
+- Must keep `AGENTS.md`, `PROJECTS.md` and `CHANGELOG.md` in order.
 
-### 3.2 Субагент-исследователь (`explore`)
-- Только чтение. Ничего не правит.
-- Обязан вернуть отчёт с конкретными `путь:строка`, а не общими словами.
+### 3.2 Research subagent (`explore`)
+- Read only. Edits nothing.
+- Must return a report with exact `path:line` references, not general words.
 
-### 3.3 Субагент-исполнитель (`general`)
-- Правки по утверждённому плану.
-- Обязан добавить/обновить тест на каждый фикс и прогнать `cargo test --workspace`.
+### 3.3 Implementation subagent (`general`)
+- Edits according to the approved plan.
+- Must add or update a test for every fix and run `cargo test --workspace`.
 
-### 3.4 Субагент-ревьюер
-- Проверяет чужой диф на: нарушения границ слоёв, отсутствие теста,
-  «честность» сообщений пользователю, ложные обещания в UI.
+### 3.4 Review subagent
+- Checks someone else's diff for: broken layer boundaries, a missing test,
+  honesty of messages to the user, false promises in the UI.
 
 ---
 
-## 4. Обязательный цикл работы
+## 4. The required work cycle
 
-1. **Воспроизвести** на настоящем объекте или на выдуманной игре.
-2. **Понять механизм**: чинить причину, а не симптом.
-3. **Тест сначала падает.** Тест не должен требовать настоящую игру.
-4. **Минимальный фикс.** Не переписывать соседнее.
-5. **Прогнать всё** (ниже).
-6. **Записать в `CHANGELOG.md` и `PROJECTS.md`.**
+1. **Reproduce** on a real object or on a made-up game.
+2. **Understand the mechanism**: fix the cause, not the symptom.
+3. **The test fails first.** A test must not need a real game.
+4. **Minimal fix.** Do not rewrite what is next to it.
+5. **Run everything** (below).
+6. **Write it down in `CHANGELOG.md` and `PROJECTS.md`.**
 
 ```powershell
 cargo test --workspace
 node core/tests/hooks.mjs
+node core/tests/ui.mjs
 python core/tests/test_renpy_hook.py
 python core/tests/test_godot_hook.py
 
-# Сборка, из папки app -> target\release\octopusbridge.exe
+# Build, from the app folder -> target\release\octopusbridge.exe
 cargo tauri build --no-bundle
 ```
 
 ---
 
-## 5. Частые ошибки
+## 5. Common mistakes
 
-- **Имена и ключи, по которым игра что-то ищет, не переводить.** Ren'Py собирает
-  из имени героя имя картинки, RPG Maker из строк собирает пути. Перевод
-  подставляется при рисовании, игра получает исходное значение.
-- **Тип исходного значения — закон** в читах и сохранениях: `bool` не должен
-  стать `0/1`.
-- **Поменялось извлечение текста** — поднять `SCAN` в `core/src/project.rs`,
-  иначе уже открытые игры не увидят новых строк.
-- **Настройки автора игры** чит возвращает, когда его выключили.
+- **Do not translate names and keys the game looks things up by.** Ren'Py builds an
+  image name from the hero's name, RPG Maker builds paths from strings. The translation
+  is substituted while drawing, the game gets the original value.
+- **The type of the original value is law** in cheats and saves: a `bool` must not
+  become `0/1`.
+- **If text extraction changed**, raise `SCAN` in `core/src/project.rs`,
+  otherwise games that were already opened will not see the new lines.
+- **The game author's settings** are restored by a cheat when it is turned off.
 
 ---
 
-## 6. Правила кода
+## 6. Code rules
 
-- Комментарии и docstring — **по-русски**, объясняют *почему*, не *что*.
-- Тексты интерфейса — короткие. Описание не повторяет заголовок.
-- Никаких `TODO`/заглушек в том, что пользователь видит.
-- Диагностика: числа и структурные факты, **без текста игры**.
-- Любая запись в файлы игры: бэкап → атомарная запись → проверка перечитыванием.
+- Comments and docstrings are **in Russian** and explain *why*, not *what*.
+- Interface texts are short. A description does not repeat its heading.
+- **The interface has two languages.** A label in the code is Russian, inside `` tx`…` ``;
+  its English pair goes to `ui/lang.js`. Messages from Rust are added there too.
+  `core/tests/ui.mjs` fails if a pair is missing.
+- **The documentation has two languages.** English is the main one, the Russian copy lies
+  next to it as `*.ru.md`. Both are updated together.
+- No `TODO` or stubs in anything the user sees.
+- Diagnostics: numbers and structural facts, **no game text**.
+- Any write to game files: backup → atomic write → check by reading back.

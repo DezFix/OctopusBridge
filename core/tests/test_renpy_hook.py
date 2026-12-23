@@ -196,4 +196,16 @@ assert per.gallery is True and per._seen_ever["start"] is True and per._seen_ima
 s = m.snapshot("main")["main"]
 assert s["console"] and s["choices"] and s["afm"] and s["screens"] == ["gallery"], s
 assert "persistent.gallery" in [v["name"] for v in m.snapshot("flags")["flags"]]
+
+# Другое число и заглавные буквы: перевод тот же, программу не спрашиваем
+m.learn(u"{size=30}Day 5{/size}", u"{size=30}День 5{/size}")
+m.learn(u"Sleep", u"Сон")
+m.box["missed"] = []
+assert m.find("{size=30}Day 12{/size}") == "{size=30}День 12{/size}"
+assert m.find("{size=20}Day 12{/size}") is None and m.find("SLEEP") == "СОН"
+for s in ("Score: 10", "Score: 11", "[name]", "{#file_time}Monday, 5", "{b}{/b}"):
+    m.miss(s)
+assert m.box["missed"] == ["Score: {0}"], m.box["missed"]
+m.learn(u"Score: {0}", u"Счёт: {0}")
+assert m.find("Score: 1,250") == "Счёт: 1,250"
 print("renpy hook ok")

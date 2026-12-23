@@ -254,10 +254,39 @@ pub fn worth_translating(target: &str, s: &str) -> bool {
     true
 }
 
+/// Обычное слово: «Sleep», «SLEEP». Не «maxHp» и не «quest_1».
+pub fn looks_like_word(s: &str) -> bool {
+    let s = s.trim().trim_end_matches(['!', '?', '.', ':', '…']);
+    s.chars().count() > 2 && s.chars().all(char::is_alphabetic) && s.starts_with(char::is_uppercase) && (s.chars().skip(1).all(char::is_lowercase) || s.chars().all(char::is_uppercase))
+}
+
+/// Общий вид строки: пробелы одинаковые, числа и их места одинаковы.
+/// «Day 5» из файлов и «Day %1» с экрана это одна надпись.
+pub fn fold(engine: &str, s: &str) -> String {
+    static R: OnceLock<Regex> = OnceLock::new();
+    static G: OnceLock<Regex> = OnceLock::new();
+    static T: OnceLock<Regex> = OnceLock::new();
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let rx = match engine {
+        // Числа внутри тегов и подстановок к тексту не относятся
+        "renpy" => re(&R, r"\{\d+\}|\{[^{}]*\}|\[[^\[\]]*\]|\d+(?:[.,:]\d+)*"),
+        "godot" => re(&G, r"%[+0-]*\d*(?:\.\d+)?[sdfcxXov]|\{[^{}]*\}|\[[^\[\]]*\]|\d+(?:[.,:]\d+)*"),
+        // В кодах RPG Maker число меняет смысл: \C[2]
+        "rpgmaker" if s.contains('\\') => return s,
+        _ => re(&T, r"%\d+|\d+"),
+    };
+    rx.replace_all(&s, |c: &Captures| {
+        let x = &c[0];
+        let keep = x.starts_with('[') || (engine == "renpy" && x.starts_with('{') && !x[1..].starts_with(|c: char| c.is_ascii_digit()));
+        if keep { x.to_string() } else { "#".into() }
+    })
+    .into_owned()
+}
+
 /// Путь к файлу, адрес или ключ вида `quest_flag_1`.
 pub fn looks_like_code(s: &str) -> bool {
-    // Жалоба Ren'Py на картинку: внутри имя файла
-    if s.starts_with("Couldn't find file") {
+    // Жалоба Ren'Py на картинку: внутри имя файла. Дату сохранения он собирает сам
+    if s.starts_with("Couldn't find file") || s.starts_with("{#file_time}") {
         return true;
     }
     static F: OnceLock<Regex> = OnceLock::new();

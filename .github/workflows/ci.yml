@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 jobs:
@@ -25,7 +26,7 @@ jobs:
 
       - name: Game hooks
         shell: bash
-        run: node core/tests/hooks.mjs && python core/tests/test_renpy_hook.py && python core/tests/test_godot_hook.py
+        run: node core/tests/hooks.mjs && node core/tests/ui.mjs && python core/tests/test_renpy_hook.py && python core/tests/test_godot_hook.py
 
       - name: Rust tests
         run: cargo test --locked --workspace
@@ -39,3 +40,37 @@ jobs:
           name: OctopusBridge-exe
           path: target/release/octopusbridge.exe
           if-no-files-found: error
+
+  # Метка v8.0.0 собирает и публикует релиз. Описание берётся из CHANGELOG.md
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: OctopusBridge-exe
+
+      - name: Publish
+        run: |
+          version="${TAG#v}"
+          grep -qx "version = \"$version\"" Cargo.toml || { echo "::error::Tag $TAG does not match the version in Cargo.toml"; exit 1; }
+          awk -v head="## [$version]" 'index($0, "## ") == 1 { on = index($0, head) == 1; next } on' CHANGELOG.md | tr -d '\r' > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          printf '\n[Список изменений на русском](https://github.com/%s/blob/%s/CHANGELOG.ru.md)\n' "$GH_REPO" "$TAG" >> notes.md
+          mv octopusbridge.exe "OctopusBridge_$TAG.exe"
+          sha256sum "OctopusBridge_$TAG.exe"
+          pre=false; case "$version" in *-*) pre=true ;; esac
+          # Сначала черновик с файлом, потом показываем: релиза без exe никто не увидит
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "$TAG"
+          gh release upload "$TAG" "OctopusBridge_$TAG.exe" --clobber
+          gh release edit "$TAG" --title "OctopusBridge $version" --notes-file notes.md --prerelease=$pre --draft=false

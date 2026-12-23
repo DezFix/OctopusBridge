@@ -19,6 +19,8 @@ const SCENES = __SCENES__
 var table = {}
 # Наши переводы: увидев такой текст, второй раз его не переводим
 var shown = {}
+# Догадки по общему виду: другое число, заглавные буквы. Точный перевод важнее
+var loose_words = {}
 var cache = {}
 # Фразы с подстановками, разложенные по первым буквам
 var heads = {}
@@ -163,6 +165,7 @@ func learn(src, to):
 	cache.clear()
 	turn += 1
 	if rx_codes.search(src) == null:
+		guess(src, to)
 		return
 	if known:
 		for list in heads.values() + [loose]:
@@ -171,6 +174,24 @@ func learn(src, to):
 					p["tr"] = to
 		return
 	pattern(src, to)
+
+
+func guess(src, to):
+	if src.find("[") < 0 and src.to_upper() != src:
+		loose_words[src.to_upper()] = to.to_upper()
+	var a = numbers(src)
+	var b = numbers(to)
+	if a[1].size() == 0 or a[1].size() != b[1].size():
+		return
+	var out = b[0]
+	var used = []
+	for i in range(b[1].size()):
+		var k = a[1].find(b[1][i])
+		if k < 0 or used.has(k):
+			return
+		used.append(k)
+		out = out.replace("{" + str(i) + "}", "{=" + str(k) + "}")
+	loose_words[a[0]] = out.replace("{=", "{")
 
 
 # «Gold: %d» в файлах, «Gold: 120» на экране: узнаём по постоянной части
@@ -244,6 +265,8 @@ func find(s):
 	if k != "":
 		if table.has(k):
 			r = table[k]
+		if r == null and loose_words.has(k):
+			r = loose_words[k]
 		if r == null:
 			r = by_numbers(k)
 		if r == null:
@@ -263,9 +286,15 @@ func find(s):
 
 func by_numbers(k):
 	var n = numbers(k)
-	if n[1].size() == 0 or not table.has(n[0]):
+	if n[1].size() == 0:
 		return null
-	var r = table[n[0]]
+	var r = null
+	if table.has(n[0]):
+		r = table[n[0]]
+	elif loose_words.has(n[0]):
+		r = loose_words[n[0]]
+	else:
+		return null
 	for i in range(n[1].size()):
 		r = r.replace("{" + str(i) + "}", n[1][i])
 	return r

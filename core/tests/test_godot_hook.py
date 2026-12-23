@@ -602,6 +602,17 @@ def test_cheats(v):
     assert new.hp == 77
 
 
+def test_guess(v):
+    # Другое число и заглавные буквы: перевод тот же, программу не спрашиваем
+    hud = Control("Hud")
+    a, b, c = hud.add(Label("a", text="Day 6")), hud.add(Label("b", text="SLEEP")), hud.add(Label("c", text="Room 3 of 4"))
+    g = world(v, {"Day 5": "День 5", "Sleep": "Сон", "Room 2 of 2": "Комната 2 из 2"}, hud)
+    g["step"]()
+    assert (a.xl, b.xl, c.xl) == ("День 6", "СОН", "Room 3 of 4"), (a.xl, b.xl, c.xl)
+    g["step"](500)
+    assert reply(g)["missed"] == ["Room {0} of {1}"], g["http"].calls
+
+
 def test_link(v):
     hud = Label("a", text="Lost and found")
     g = world(v, {}, hud)

@@ -1,50 +1,56 @@
-# PROJECTS.md — карта проекта и журнал разработки
+# PROJECTS.md: project map and development journal
 
-Документ отвечает на два вопроса:
-1. **Где что лежит** — чтобы новый агент не копал заново.
-2. **Что и когда чинили** — чтобы не повторять пройденное и не откатывать
-   осознанные решения.
+[Русская версия](PROJECTS.ru.md)
 
-Правила и запреты — в `AGENTS.md`. Release-notes — в `CHANGELOG.md`.
-История — в `git log`. Журнал и код старой версии на Python — по тегу `7.36`.
+This document answers two questions:
+1. **Where things are**, so a new agent does not dig again.
+2. **What was fixed and when**, so nobody repeats the path or rolls back
+   deliberate decisions.
+
+Rules and bans are in `AGENTS.md`. Release notes are in `CHANGELOG.md`.
+History is in `git log`. The journal and code of the old Python version are at the tag `7.36`.
 
 ---
 
-# Карта проекта
+# Project map
 
-Проект первой версии: `docs/superpowers/specs/2026-12-22-phoenix-design.md`.
+Design of the first version (in Russian): `docs/superpowers/specs/2026-12-22-phoenix-design.md`.
 
-| Где | Что |
+| Where | What |
 |---|---|
-| `core/src/detect.rs` | движок по устройству папки |
-| `core/src/{rpgm,renpy,godot,twine,rpa}.rs` | извлечение текста, установка и откат |
-| `core/src/{pck,gres,smaz}.rs` | архив Godot, его двоичные ресурсы и сжатые строки, только чтение |
-| `core/src/font.rs` | буквы языка и свой файл шрифта |
-| `rpyc/` | чтение скриптов Ren'Py `.rpyc` |
-| `core/src/mask.rs` | защита кодов игры, словарь терминов |
-| `core/src/translate.rs` | Google, Bing, ИИ |
-| `core/src/project.rs` | файл `ob_translation/<язык>.json` |
-| `core/src/bridge.rs` | мост 127.0.0.1: новые строки, переводы, команды |
-| `core/hooks/` | скрипты, которые работают внутри игр |
-| `core/src/assets.rs` | файлы игры: список, расшифровка, замена, возврат |
-| `core/src/world.rs` | карты и события RPG Maker, запись события |
-| `app/src/` | окно, запуск игр, страница Twine |
-| `ui/` | интерфейс без сборщика: `grid.js` таблица и меню, `cheats.js`, `map.js` и `tiles.js` карта, `events.js` и `commands.js` события, `files.js`, `app.js` окно |
+| `core/src/detect.rs` | the engine, by the folder layout |
+| `core/src/{rpgm,renpy,godot,twine,rpa}.rs` | text extraction, install and rollback |
+| `core/src/{pck,gres,smaz}.rs` | the Godot archive, its binary resources and compressed strings, read only |
+| `core/src/lang.rs` | languages the author put into the game |
+| `core/src/font.rs` | letters of a language and your own font file |
+| `rpyc/` | reading Ren'Py `.rpyc` scripts |
+| `core/src/mask.rs` | protection of game codes, the general form of a line, the glossary |
+| `core/src/translate.rs` | Google, Yandex, Bing, AI |
+| `core/src/project.rs` | the file `ob_translation/<language>.json` |
+| `core/src/bridge.rs` | the 127.0.0.1 bridge: new lines, translations, commands |
+| `core/hooks/` | scripts that work inside games |
+| `core/src/assets.rs` | game files: list, decryption, replacement, restore |
+| `core/src/world.rs` | RPG Maker maps and events, writing an event |
+| `app/src/` | the window, launching games, the Twine page |
+| `ui/` | the interface without a bundler: `lang.js` two languages, `grid.js` table and menu, `cheats.js`, `map.js` and `tiles.js` the map, `events.js` and `commands.js` events, `files.js`, `app.js` the window |
 
-Проверка:
-`cargo test --workspace`, `node core/tests/hooks.mjs`, `python core/tests/test_renpy_hook.py`, `python core/tests/test_godot_hook.py`.
-Живая сеть: `cargo test --release --test net -- --ignored --nocapture`.
-Сборка, из `app`: `cargo tauri build --no-bundle`, готовый файл `target/release/octopusbridge.exe`.
+Checks:
+`cargo test --workspace`, `node core/tests/hooks.mjs`, `node core/tests/ui.mjs`, `python core/tests/test_renpy_hook.py`, `python core/tests/test_godot_hook.py`.
+Live network: `cargo test --release --test net -- --ignored --nocapture`.
+Build, from `app`: `cargo tauri build --no-bundle`, the result is `target/release/octopusbridge.exe`.
+Release: set the version in `Cargo.toml`, write its section in `CHANGELOG.md`, push the tag `v<version>`. GitHub Actions tests, builds and publishes it.
 
-# Журнал
+# Journal
 
-- **2026-12-22.** Первая версия. Замер: 2000 строк через Google за 1,3 с. Проверено на учебных играх с поддельными движками; на настоящих играх ещё нет.
-- **2026-12-22, RPG Maker.** Поведение MV сверено с открытым corescript 1.6, по MZ открытого исходника нет, поэтому различия (`newLineX(textState)`, `isGameActive`) закрыты проверками на наличие. `String.format` в движке собирает и пути к файлам: имена подставляем только во фразы.
-- **2026-12-22, словари игр.** На игре со своим плагином языков совпадало меньше четверти реплик, стало 20645 из 20645; строк вместо 152 тысяч 23. Проверка без вывода текста: `cargo run --release --example count -- <папка игры>`. `core/src/lang.rs` повторяет подмену, `Project::sync` чистит старые файлы перевода (`version` 2).
-- **2026-12-22, интерфейс и карта.** По отзыву: много пустого места, карта умела только телепорт, не было файлов игры. Файлы карт меняются только по кнопке «Записать в игру», рядом остаётся `.ob_backup`. Проверено на выдуманных играх с поддельным движком (окно целиком, около 40 проверок); на настоящих играх ещё нет.
-- **2026-12-22, языки автора и Ren'Py.** `lang::list`, `pick`, `swap`: языки игры, выбор по умолчанию и подмена файла языка в `XMLHttpRequest`. Ren'Py: реплики сводятся с `tl/<язык>` по номеру (`Translate.identifier`, `extract_rpyc_ids` в `rpyc`), хук подменяет `change_language`. При смене языка перевод ждёт в `<язык>.from-<язык автора>.json`. `Project.version` 3. Выдуманные `.rpyc` для тестов: `python core/tests/make_rpyc.py`. На настоящих играх Ren'Py не проверено.
-- **2026-12-22, Ren'Py 8.** Разбор `.rpyc` проверен на игре 8.3 (147 из 147 скриптов, 36837 строк): `cargo run --release --example scripts -- <папка игры>` показывает причины отказов без текста. Хук прогнан на настоящем движке 8.3 с выдуманной игрой: реплики, `extend`, меню, экраны, язык автора, читы. Ren'Py 6 и 7 на настоящем движке не проверены.
-- **2026-12-22, имена Ren'Py и Twine.** `hook_names`: `prefix_suffix("who")` отдаёт игре оригинал, `names` помнит перевод для `Text.set_text`; проверено на движке 8.3. Twine: `literals` и `phrase` в `core/src/twine.rs`. На копии настоящей игры SugarCube 2.37.3 было 57 строк, стало 1775; из 245 строк на экране заранее есть 155, остальное переводится на ходу. Snowman, Chapbook и Harlowe на настоящих играх не проверены. `Project.version` 4.
-- **2026-12-22, старое удалено.** Решение автора: приложение на Python убрано целиком, «Феникс» поднят из `phoenix/` в корень и стал основой проекта. Из старого осталось только чтение `.rpyc` (было `rust/ob_renpy_rpyc`).
-- **2026-12-22, Godot 3 и 4.** Подключаемся через `override.cfg` рядом с exe: движок читает его сам и загружает `ob_translation/ob_octopus.gd`. Архив `.pck` не меняется. Один исходник `core/hooks/godot.gd` на обе версии: строки с пометкой `#3` и `#4` лишние для другой версии и вырезаются. Поведение сверено с открытым исходником версий с 3.2 по 4.8; логика скрипта проверяется в `test_godot_hook.py` на поддельных узлах. **В настоящем движке скрипт ещё не запускался.** Если за 25 секунд связи нет, программа читает журнал движка и пишет причину, беря из него только строки о своём скрипте.
-- **2026-12-22, шрифт Ren'Py.** Если в шрифте игры нет букв языка перевода, хук берёт другой; можно выбрать свой файл. Проверено на движке 8.3.
+- **2026-12-22.** First version. Measured: 2000 lines through Google in 1.3 s. Checked on sample games with fake engines, not on real games yet.
+- **2026-12-22, RPG Maker.** MV behaviour was compared with the open corescript 1.6. MZ has no open source, so the differences (`newLineX(textState)`, `isGameActive`) are covered by presence checks. `String.format` in the engine also builds file paths: names are substituted only into phrases.
+- **2026-12-22, game dictionaries.** On a game with its own language plugin less than a quarter of the dialogue matched, now it is 20645 of 20645; 23 thousand lines instead of 152 thousand. Check without printing text: `cargo run --release --example count -- <game folder>`. `core/src/lang.rs` repeats the substitution, `Project::sync` cleans old translation files (`version` 2).
+- **2026-12-22, interface and map.** From feedback: too much empty space, the map could only teleport, there were no game files. Map files change only by the button "Write to the game", with `.ob_backup` left next to them. Checked on made-up games with a fake engine (the whole window, about 40 checks), not on real games yet.
+- **2026-12-22, author's languages and Ren'Py.** `lang::list`, `pick`, `swap`: the game's languages, the default choice and the language file swap in `XMLHttpRequest`. Ren'Py: dialogue is matched with `tl/<language>` by number (`Translate.identifier`, `extract_rpyc_ids` in `rpyc`), the hook replaces `change_language`. When the language changes, the translation waits in `<language>.from-<author's language>.json`. `Project.version` 3. Made-up `.rpyc` for tests: `python core/tests/make_rpyc.py`. Not checked on real Ren'Py games.
+- **2026-12-22, Ren'Py 8.** `.rpyc` parsing was checked on an 8.3 game (147 of 147 scripts, 36837 lines): `cargo run --release --example scripts -- <game folder>` shows the reasons for refusals without text. The hook ran on the real 8.3 engine with a made-up game: dialogue, `extend`, menus, screens, author's language, cheats. Ren'Py 6 and 7 are not checked on a real engine.
+- **2026-12-22, Ren'Py names and Twine.** `hook_names`: `prefix_suffix("who")` gives the game the original, `names` remembers the translation for `Text.set_text`; checked on the 8.3 engine. Twine: `literals` and `phrase` in `core/src/twine.rs`. On a copy of a real SugarCube 2.37.3 game there were 57 lines, now 1775; of 245 lines on screen 155 are known in advance, the rest is translated on the fly. Snowman, Chapbook and Harlowe are not checked on real games. `Project.version` 4.
+- **2026-12-22, the old app is gone.** The author's decision: the Python app is removed entirely, "Phoenix" moved from `phoenix/` to the root and became the base of the project. Only the `.rpyc` reader is left from the old one (it was `rust/ob_renpy_rpyc`).
+- **2026-12-22, Godot 3 and 4.** We connect through `override.cfg` next to the exe: the engine reads it itself and loads `ob_translation/ob_octopus.gd`. The `.pck` archive does not change. One source, `core/hooks/godot.gd`, serves both versions: lines marked `#3` and `#4` are extra for the other version and are cut out. Behaviour was compared with the open source of versions 3.2 to 4.8; the script logic is checked in `test_godot_hook.py` on fake nodes. If there is no connection in 25 seconds, the program reads the engine log and writes the reason, taking only the lines about its own script. The author later ran it on a real game on another PC: translation works.
+- **2026-12-22, Ren'Py font.** If the game font lacks letters of the target language, the hook takes another one; you can choose your own file. Checked on the 8.3 engine.
+- **2026-12-23, why so much was "found while playing".** The program looked up an exact match, but the game showed the same label with another number ("Day 5" in the file, "Day 6" on screen), in capitals, or with a link tag that looked like a path. Lines made only of codes and save dates were added as well. Now `mask::fold` brings a line to a general form, `Project::played` wakes the known line instead of adding a second one, and the hooks guess numbers and capitals themselves. More text is taken in advance: Ren'Py engine menus, labels in RPG Maker plugin code, assignments to `text` and calls like `add_item` in Godot scripts (also compiled `.gdc`), Twine templates, hints and the SugarCube dictionary. Single words from code are kept as service lines and translated only when the game shows them. Counted on the lines already recorded: Ren'Py 8.3 had 47, now 1; SugarCube had 40, now 28, most of them assembled by the game on the fly. RPG Maker and Godot are checked only on made-up games. `Project.version` 5.
+- **2026-12-23, two languages.** `ui/lang.js`: Russian labels are the keys, English is the dictionary. The choice is kept in `localStorage`; "Auto" follows the Windows language. Line places and Rust errors stay Russian in files and are translated when shown.

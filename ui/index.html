@@ -12,8 +12,9 @@
 <footer id="foot"></footer>
 <div id="menu" role="menu" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<dialog id="ask" aria-labelledby="ask-t"><h2 id="ask-t"></h2><p id="ask-p"></p><div class="row"><button class="go" id="ask-y"></button><button id="ask-n">Отмена</button></div></dialog>
-<dialog id="form" aria-labelledby="form-t"><h2 id="form-t"></h2><div id="form-f"></div><div class="row"><button class="go" id="form-y">Готово</button><button id="form-n">Отмена</button></div></dialog>
+<dialog id="ask" aria-labelledby="ask-t"><h2 id="ask-t"></h2><p id="ask-p"></p><div class="row"><button class="go" id="ask-y"></button><button id="ask-n" data-t>Отмена</button></div></dialog>
+<dialog id="form" aria-labelledby="form-t"><h2 id="form-t"></h2><div id="form-f"></div><div class="row"><button class="go" id="form-y" data-t>Готово</button><button id="form-n" data-t>Отмена</button></div></dialog>
+<script src="lang.js"></script>
 <script src="grid.js"></script>
 <script src="tiles.js"></script>
 <script src="commands.js"></script>

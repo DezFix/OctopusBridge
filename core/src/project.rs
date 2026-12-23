@@ -42,7 +42,7 @@ impl Entry {
 }
 
 /// Номер способа поиска текста. Растёт, когда поиск стал находить больше.
-const SCAN: u32 = 4;
+const SCAN: u32 = 5;
 /// Откуда строка, если в файлах её не было.
 pub const PLAYED: &str = "Найдено в игре";
 
@@ -60,6 +60,9 @@ pub struct Project {
     pub entries: Vec<Entry>,
     #[serde(skip)]
     index: HashMap<String, usize>,
+    /// Те же строки в общем виде: см. `mask::fold`.
+    #[serde(skip)]
+    alike: HashMap<String, usize>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -105,7 +108,7 @@ impl Project {
     }
 
     pub fn new(engine: &str, target: &str) -> Self {
-        Project { version: SCAN, engine: engine.into(), target: target.into(), from: None, font: None, entries: vec![], index: HashMap::new() }
+        Project { version: SCAN, engine: engine.into(), target: target.into(), from: None, font: None, entries: vec![], index: HashMap::new(), alike: HashMap::new() }
     }
 
     /// Файла нет: пустой проект. Файл повреждён: ошибка, а не тихая потеря правок.
@@ -127,6 +130,50 @@ impl Project {
 
     fn reindex(&mut self) {
         self.index = self.entries.iter().enumerate().map(|(i, e)| (e.src.clone(), i)).collect();
+        self.alike.clear();
+        (0..self.entries.len()).for_each(|i| self.note(i));
+    }
+
+    fn note(&mut self, i: usize) {
+        let k = mask::fold(&self.engine, &self.entries[i].src);
+        // Меню часто показывает те же слова заглавными буквами
+        let big = k.to_uppercase();
+        if big != k {
+            self.alike.entry(big).or_insert(i);
+        }
+        self.alike.entry(k).or_insert(i);
+    }
+
+    /// Та же надпись, записанная чуть иначе: другое число, заглавные буквы.
+    pub fn known(&self, src: &str) -> Option<usize> {
+        self.find(src).or_else(|| {
+            let k = mask::fold(&self.engine, src);
+            self.alike.get(&k).copied().filter(|&i| self.guessed(&self.entries[i].src, &k))
+        })
+    }
+
+    /// Поймёт ли скрипт в игре, что перевод `file` подходит и к надписи вида `shown`.
+    /// Правила те же, что в `guess` у скриптов: иначе надпись осталась бы без перевода.
+    fn guessed(&self, file: &str, shown: &str) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let single = regex::Regex::new(r"\d+").unwrap().find_iter(file).all(|m| seen.insert(m.as_str().to_string()));
+        let tags = matches!(self.engine.as_str(), "renpy" | "godot") && mask::fold(&self.engine, file) == shown;
+        single && (tags || !file.contains(['%', '<', '{', '[', '\\']))
+    }
+
+    /// Строки, которые показала игра. Возвращает те, что пора перевести.
+    /// Новой строка считается, только если похожей в файлах нет.
+    pub fn played(&mut self, list: &[String]) -> Vec<usize> {
+        let mut out = vec![];
+        for s in list {
+            let same = self.find(s).or_else(|| self.known(s).filter(|&i| matches!(self.entries[i].status, Status::New | Status::Skip)));
+            let Some(i) = same.or_else(|| self.merge(vec![Found::new(s.as_str(), PLAYED)]).first().copied()) else { continue };
+            self.wake(i);
+            if self.entries[i].status == Status::New && !out.contains(&i) {
+                out.push(i);
+            }
+        }
+        out
     }
 
     pub fn find(&self, src: &str) -> Option<usize> {
@@ -159,12 +206,18 @@ impl Project {
             self.index.insert(e.src.clone(), self.entries.len());
             self.entries.push(e);
         }
+        self.reindex();
         for src in order {
-            let keep = |e: &Entry| e.status == Status::Edited || e.place == PLAYED;
+            let keep = |e: &Entry| {
+                // Найденное в игре уходит, если теперь та же надпись есть в файлах
+                let extra = || mask::mask(&self.engine, &e.src).is_empty() || mask::looks_like_code(&e.src) || self.known(&e.src).is_some_and(|i| self.entries[i].live() || !e.live());
+                e.status == Status::Edited || e.place == PLAYED && !extra()
+            };
             if let Some(e) = old.get(&src).filter(|e| keep(e)).cloned() {
                 old.remove(&src);
                 self.index.insert(src, self.entries.len());
                 self.entries.push(e);
+                self.note(self.entries.len() - 1);
             }
         }
         self.version = SCAN;
@@ -182,6 +235,7 @@ impl Project {
             self.index.insert(f.src.clone(), self.entries.len());
             added.push(self.entries.len());
             self.entries.push(Entry { src: f.src, tr: String::new(), status, place: f.place });
+            self.note(self.entries.len() - 1);
         }
         added
     }

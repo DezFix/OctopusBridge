@@ -356,8 +356,9 @@ fn all(v: &Var, out: &mut Vec<String>) {
     }
 }
 
-/// Строки из собранного скрипта `.gdc`.
-pub fn script(d: &[u8]) -> Option<Vec<String>> {
+/// Строки из собранного скрипта `.gdc` и имя перед каждой: в `label.text = "Play"`
+/// и `add_item("Play")` это `text` и `add_item`. Имени может и не быть.
+pub fn script(d: &[u8]) -> Option<Vec<(String, String)>> {
     let mut b = Bin::new(d.strip_prefix(b"GDSC")?);
     let version = b.u32()?;
     let full;
@@ -372,19 +373,59 @@ pub fn script(d: &[u8]) -> Option<Vec<String>> {
     };
     let names = b.u32()?;
     let count = b.u32()?;
-    b.take(8)?;
+    let lines = b.u32()?;
+    let tokens = b.u32()?;
+    let mut words = vec![];
     for _ in 0..names {
         let n = b.u32()? as usize;
-        b.take(n.checked_mul(wide)?)?;
+        // Имена лежат со сдвигом: каждый байт с битами 0xb6
+        let raw: Vec<u8> = b.take(n.checked_mul(wide)?)?.iter().map(|x| x ^ 0xb6).collect();
+        words.push(if wide == 4 {
+            raw.chunks_exact(4).filter_map(|c| char::from_u32(u32::from_le_bytes(c.try_into().unwrap()))).filter(|c| *c != '\0').collect()
+        } else {
+            String::from_utf8_lossy(&raw).trim_end_matches('\0').to_string()
+        });
     }
     let mut out = vec![];
+    let mut whole = true;
     for _ in 0..count {
-        let Some(v) = encoded(&mut b) else { break };
-        if let Var::Str(s) = v {
-            out.push(s);
-        }
+        let Some(v) = encoded(&mut b) else {
+            whole = false;
+            break;
+        };
+        out.push(if let Var::Str(s) = v { Some((s, String::new())) } else { None });
     }
-    Some(out)
+    // Дальше идёт сам код. Не разобрали его: строки всё равно есть, просто без имён
+    if whole {
+        let _ = owners(&mut b, version, lines, tokens, &words, &mut out);
+    }
+    Some(out.into_iter().flatten().collect())
+}
+
+/// Ищем в коде тройки «имя, знак, строка».
+fn owners(b: &mut Bin, version: u32, lines: u32, tokens: u32, words: &[String], out: &mut [Option<(String, String)>]) -> Option<()> {
+    let new = version >= 100;
+    // Номера строк: в новых версиях за ними ещё и столбцы
+    b.take((lines as usize).checked_mul(if new { 16 } else { 8 })?)?;
+    let (name, value) = if new { (2, 3) } else { (1, 2) };
+    let mut last: [Option<usize>; 2] = [None, None];
+    for _ in 0..tokens {
+        let long = b.d.get(b.i)? & 0x80 != 0;
+        let t = if long { b.u32()? } else { b.take(1)?[0] as u32 };
+        if new {
+            b.take(4)?;
+        }
+        let (kind, i) = (t & 0x7f, (t >> 8) as usize);
+        if long && kind == value {
+            if let (Some(w), Some(Some(s))) = (last[0].and_then(|w| words.get(w)), out.get_mut(i)) {
+                if s.1.is_empty() {
+                    s.1 = w.clone();
+                }
+            }
+        }
+        last = [last[1], (long && kind == name).then_some(i)];
+    }
+    Some(())
 }
 
 /// Значение в том виде, в каком Godot хранит его в скриптах и настройках.
