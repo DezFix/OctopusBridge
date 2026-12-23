@@ -4,6 +4,11 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [8.0.0-alpha.3.1] - 2026-12-23
+
+### Fixed
+- **A long game name pushed the window buttons onto a second line.** The name in the header is cut to 40 characters; hover over it to see it in full. In the list of games it stays on one line too.
+
 ## [8.0.0-alpha.3] - 2026-12-23
 
 ### Added

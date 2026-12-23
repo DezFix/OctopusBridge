@@ -107,6 +107,13 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
   assert.deepEqual([zoomFor('100', 1280, 800), zoomFor('125', 1280, 800), zoomFor('200', 1280, 800), zoomFor('200', 900, 560), zoomFor('80', 900, 560), zoomFor('200', 2560, 1440)], [100, 125, 142, 100, 80, 200]);
   assert.deepEqual([zoomFor('auto', 1280, 800), zoomFor('auto', 1920, 1040), zoomFor('auto', 2560, 1400), zoomFor('auto', 900, 560), zoomFor('мусор', 1280, 800)], [100, 130, 175, 100, 100]);
 }
+// Длинное название не должно выталкивать кнопки из шапки и рвать строку в списке игр
+{
+  assert.match(read('ui/style.css'), /\.r>\*>:is\(span,b\)\{[^}]*text-overflow:ellipsis;white-space:nowrap/);
+  const shortName = vm.runInNewContext(`(${/function shortName[^]*?\n}/.exec(read('ui/app.js'))[0]})`);
+  assert.deepEqual([shortName('Игра'), shortName('я'.repeat(40)), shortName('я'.repeat(41)), shortName('я'.repeat(38) + ' конец')], ['Игра', 'я'.repeat(40), 'я'.repeat(39) + '…', 'я'.repeat(38) + '…']);
+  assert.equal(shortName('🐙'.repeat(41)), '🐙'.repeat(39) + '…');
+}
 // Что нового в обновлении: разметка видна, а чужой HTML из сети остаётся текстом
 {
   const upNotes = vm.runInNewContext(`const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'), UP_HEADS = { Added: 'Новое' }; (${/function upNotes[^]*?\n}/.exec(read('ui/update.js'))[0]})`);

@@ -24,13 +24,13 @@ main{flex:1;min-height:0;outline:0;display:flex}main>*{flex:1}
 /* шапка окна */
 header{background:var(--deep);flex:none;display:flex;flex-wrap:wrap;align-items:stretch}header>*{height:38px}
 header button{border-radius:0;background:none;min-height:0}
-#logo{padding:0 10px;display:flex;align-items:center;gap:8px;flex:0 1 auto;max-width:60%;font-weight:600}#logo .oct{width:26px}#logo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#logo *{pointer-events:none}
+#logo{padding:0 10px;display:flex;align-items:center;gap:8px;flex:1 1 0;font-weight:600}#logo .oct{width:26px}#logo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#logo *{pointer-events:none}
 #zoom{padding:0 8px;display:flex;align-items:center}#zoom b{font-weight:500;min-width:36px}
 #toall{padding:0 12px;border-right:1px solid var(--lift);flex:none}#toall:hover{background:var(--lift)}
 .ic{width:16px;height:16px;margin-right:6px;vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .tabs{display:flex;order:9;flex:0 0 100%;height:34px;background:var(--slab)}.tabs button{padding:0 12px;color:var(--mist)}.tabs button:hover{color:var(--foam);background:var(--lift)}.tabs [aria-selected=true]{color:var(--foam);background:var(--abyss);box-shadow:inset 0 2px var(--glow)}
-.drag{flex:1;min-width:24px}
-.act{display:flex;align-items:center;gap:6px;padding-right:6px}.act button{border-radius:5px;min-height:28px}.act button:not(.go):hover{background:var(--lift)}
+.drag{flex:0 0 24px}
+.act{flex:none;display:flex;align-items:center;gap:6px;padding-right:6px}.act button{border-radius:5px;min-height:28px}.act button:not(.go):hover{background:var(--lift)}
 .win{width:44px;padding:0;display:grid;place-items:center}.win:hover{background:var(--lift)}.win.x:hover{background:#c4285a}.win svg{width:11px;height:11px;stroke:currentColor;fill:none}
 .dot::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--edge);margin-right:6px}.dot.on::before{background:var(--glow)}.dot.wait::before{background:var(--warn)}
 /* строка состояния */
@@ -55,7 +55,7 @@ label.f{font-size:12.5px;color:var(--mist);display:grid;gap:2px}label.f :is(inpu
 .grid{flex:1;overflow:auto;position:relative;background:var(--slab);min-height:60px;outline-offset:-2px;border-top:1px solid var(--lift)}
 .r{display:grid;grid-template-columns:var(--cols);position:absolute;left:0;min-width:100%;width:var(--w,100%);height:28px}
 .r>*{border-right:1px solid var(--lift);border-bottom:1px solid var(--lift);padding:0 8px;display:flex;align-items:center;gap:6px;overflow:hidden}
-.r>*>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r>*>:is(span,b){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .r .num{justify-content:flex-end;font-variant-numeric:tabular-nums}.r .mid{justify-content:center;padding:0}
 .r.h{position:sticky;top:0;z-index:2;height:26px;background:var(--lift);font-weight:600;font-size:12.5px;color:var(--mist)}.r.h button{all:unset;cursor:pointer;flex:1;height:100%;display:flex;align-items:center;gap:4px;overflow:hidden;white-space:nowrap}.r.h .num button{justify-content:flex-end}.r.h button:hover,.r.h .on{color:var(--foam)}
 .pane[data-wide]{flex:none}.pane.grow{min-width:0}.grip{flex:none;width:9px;margin:0 -4px;z-index:3;cursor:col-resize;touch-action:none}.grip:hover,.grip:active,.grip:focus-visible{background:var(--glow);outline:0;width:3px;margin:0 -1px}

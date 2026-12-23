@@ -208,6 +208,8 @@ mod tests {
         assert_eq!(pick(all, "8.0.0-alpha.10"), None);
         assert_eq!(pick(json!([rel("v8.0.0"), rel("v8.0.0-alpha.3")]), "8.0.0-alpha.2").unwrap(), "8.0.0");
         assert_eq!(pick(json!([rel("v8.0.0-beta.1")]), "8.0.0"), None);
+        assert_eq!(pick(json!([rel("v8.0.0-alpha.3.1"), rel("v8.0.0-alpha.3")]), "8.0.0-alpha.3").unwrap(), "8.0.0-alpha.3.1");
+        assert_eq!(pick(json!([rel("v8.0.0-alpha.4"), rel("v8.0.0-alpha.3.1")]), "8.0.0-alpha.3.1").unwrap(), "8.0.0-alpha.4");
         assert_eq!(pick(json!({"message": "x"}), "8.0.0"), None);
     }
 

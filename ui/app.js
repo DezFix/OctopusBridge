@@ -95,9 +95,14 @@ function zoomMenu() {
   const r = $('#zoom').getBoundingClientRect(), big = zoomFor(200, ...winSize());
   menu(r.left, r.bottom, [[tx`По размеру окна`, () => zoomSet('auto'), { on: Z.want === 'auto' }], '-', ...ZOOMS.map(z => [z + '%', () => zoomSet(z), { on: Z.want === String(z), off: z > big, key: z === 100 ? 'Ctrl 0' : '' }]), ...(big < 200 ? ['-', tx`Крупнее ${big}% не поместится в это окно`] : [])]);
 }
+/** Название для шапки: авторы вписывают в него и подсказки по клавишам. Целиком оно в подсказке. */
+function shortName(s, max = 40) {
+  const all = [...s];
+  return all.length > max ? all.slice(0, max - 1).join('').trimEnd() + '…' : s;
+}
 function capbar(title, act = '', tabs = '', p = 100, back = !!id) {
   capbar.args = [title, act, tabs, p, back];
-  const html = `${back ? `<button id="toall" data-a="home">${ic('games')}${tx`Все игры`}</button>` : ''}<div id="logo" data-tauri-drag-region>${oct(p)}<span>${esc(title)}</span></div>${tabs}<div class="drag" data-tauri-drag-region></div><div class="act">${upButton()}${act}<button id="zoom" data-a="zoom" aria-haspopup="menu" title="${tx`Масштаб окна`}" aria-label="${tx`Масштаб окна`}">${ic('zoom')}<b class="n">${Z.now}%</b></button></div>
+  const html = `${back ? `<button id="toall" data-a="home">${ic('games')}${tx`Все игры`}</button>` : ''}<div id="logo" data-tauri-drag-region title="${esc(title)}">${oct(p)}<span>${esc(shortName(title))}</span></div>${tabs}<div class="drag" data-tauri-drag-region></div><div class="act">${upButton()}${act}<button id="zoom" data-a="zoom" aria-haspopup="menu" title="${tx`Масштаб окна`}" aria-label="${tx`Масштаб окна`}">${ic('zoom')}<b class="n">${Z.now}%</b></button></div>
     <button class="win" data-a="min" aria-label="${tx`Свернуть`}">${icon('M1 6h9')}</button><button class="win" data-a="max" aria-label="${tx`Развернуть`}">${icon('M1.5 1.5h8v8h-8z')}</button><button class="win x" data-a="close" aria-label="${tx`Закрыть`}">${icon('M1 1l9 9M10 1l-9 9')}</button>`;
   if (capbar.last !== html) { capbar.last = html; $('#head').innerHTML = html; }
 }
@@ -130,7 +135,7 @@ async function home() {
   $('#main').innerHTML = `<div class="home"><section class="drop">${oct(100)}<h1>${tx`Перетащите сюда игру`}</h1><p class="mist">${tx`Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Twine: движок определится сам.`}</p><button class="go big" data-a="folder">${ic('files')}${tx`Выбрать папку игры`}</button><button class="link" data-a="file">${tx`Выбрать exe или html`}</button></section><section class="pane"><div class="bar"><h2>${tx`Мои игры`}</h2><span class="mist s">${list.length || ''}</span></div><div id="g"></div></section></div>`;
   const forget = async g => { if (await ask(tx`Убрать «${g.name}» из списка?`, tx`Файлы игры и перевод останутся на месте.`, tx`Убрать из списка`) && await run('forget', { id: g.id }) !== undefined) home(); };
   const play = async g => { await openGame(g.id); if (id === g.id) A.play(); };
-  grid($('#g'), 'games', [{ t: tx`Игра`, w: 'minmax(0,2fr)', k: 'name', html: g => `<b>${esc(g.name)}</b>` }, { t: tx`Движок`, w: 'minmax(0,1fr)', get: g => told(g.label), cls: 'mist' }, { t: tx`Перевод`, w: '200px', get: g => pct(g.stats), html: g => g.missing ? `<span class="warn">${tx`Файлы не найдены`}</span>` : g.stats.done ? `${bar100(pct(g.stats))}<span class="n">${pct(g.stats)}%</span>` : `<span class="mist">${tx`Нет`}</span>` }, { t: '', w: '96px', fixed: true, html: g => `<button class="link" data-open="${esc(g.id)}">${tx`Открыть`}</button>` }], list, {
+  grid($('#g'), 'games', [{ t: tx`Игра`, w: 'minmax(0,2fr)', k: 'name', html: g => `<b title="${esc(g.name)}">${esc(g.name)}</b>` }, { t: tx`Движок`, w: 'minmax(0,1fr)', get: g => told(g.label), cls: 'mist' }, { t: tx`Перевод`, w: '200px', get: g => pct(g.stats), html: g => g.missing ? `<span class="warn">${tx`Файлы не найдены`}</span>` : g.stats.done ? `${bar100(pct(g.stats))}<span class="n">${pct(g.stats)}%</span>` : `<span class="mist">${tx`Нет`}</span>` }, { t: '', w: '96px', fixed: true, html: g => `<button class="link" data-open="${esc(g.id)}">${tx`Открыть`}</button>` }], list, {
     empty: tx`Пока пусто. Добавьте первую игру, и она появится здесь.`, open: g => openGame(g.id), menu: g => [[tx`Открыть`, () => openGame(g.id)], [tx`Играть`, () => play(g), { off: g.missing }], [tx`Открыть папку`, () => run('show_folder', { id: g.id }), { off: g.missing }], '-', [tx`Убрать из списка`, () => forget(g)]]
   });
 }
