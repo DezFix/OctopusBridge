@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="GPL-3.0"></a>
   <a href="https://github.com/DezFix/OctopusBridge/releases"><img src="https://img.shields.io/github/v/release/DezFix/OctopusBridge?include_prereleases&color=blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="Windows 10/11">
-  <a href="https://ko-fi.com/k_k"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
+  <a href="https://ko-fi.com/dezfix"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
 </p>
 
 <p align="center"><a href="README.md">English version</a></p>
@@ -90,4 +90,4 @@ cargo tauri build --no-bundle
 
 ## Лицензия
 
-[GPL-3.0](LICENSE). Нашёл ошибку? [Напиши](https://github.com/DezFix/OctopusBridge/issues). Хочешь помочь развитию? [Ko-fi](https://ko-fi.com/k_k).
+[GPL-3.0](LICENSE). Нашёл ошибку? [Напиши](https://github.com/DezFix/OctopusBridge/issues). Хочешь помочь развитию? [Ko-fi](https://ko-fi.com/dezfix).
