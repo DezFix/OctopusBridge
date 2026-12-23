@@ -15,6 +15,9 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 - **Ready-made menu words.** "New Game", "Continue", "Save" and about 80 more menu items are translated correctly without a translator: from English, Japanese and Chinese into Russian, Ukrainian and English. Your own words come first.
 
 ### Fixed
+- **Wolf RPG: text did not appear although the game went on.** Many games cut long texts into pages with a service line such as `END` and look for it while reading. The program translated that line too, and the game never found the end of the page. Such lines now stay as they are.
+- **Wolf RPG: scenes in CSV tables** (`Data/.../*.csv` that the game loads itself) were not found and stayed untranslated. They are now translated like the rest of the text. The program finds the new lines itself when you open the game; they still need translating.
+- **Wolf RPG: stretched Cyrillic.** In Japanese fonts a Russian letter is as wide as a hieroglyph. With a Cyrillic translation such a font is replaced with Yu Gothic UI, which comes with Windows 10 and 11; the author's font returns together with the original files.
 - **Wolf RPG games in a folder with Russian letters** stopped with "Cannot locate basic info data". The program now starts them through a short Latin path; the game stays where it is.
 - Wolf RPG: old copies made by the editor (`AutoBackup`) are no longer read or translated.
 

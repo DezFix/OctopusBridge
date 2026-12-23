@@ -48,7 +48,12 @@ fn is_text(name: &str) -> bool {
     if name.to_lowercase().contains("autobackup") {
         return false;
     }
-    matches!(files::ext(Path::new(name)).as_str(), "dat" | "mps")
+    matches!(files::ext(Path::new(name)).as_str(), "dat" | "mps") || is_table(name)
+}
+
+/// Таблицы, из которых игра загружает сцены в базу данных.
+fn is_table(name: &str) -> bool {
+    files::ext(Path::new(name)) == "csv"
 }
 
 /// Архив распаковывается в папку со своим именем.
@@ -153,6 +158,8 @@ struct Slot {
     text: String,
     kind: Kind,
     place: String,
+    /// Столбец таблицы или базы: у его строк одно окно на всех.
+    col: usize,
     /// Для реплики: вся команда и место, где записано число команд.
     cmd: (usize, usize, usize),
 }
@@ -170,6 +177,11 @@ struct Doc {
     title: String,
     /// Место, где записано число команд у события, которое идёт всё время.
     always: Option<usize>,
+    /// Шрифты игры (Game.dat).
+    fonts: Vec<(usize, usize, String)>,
+    /// Какие таблицы игра загружает: путь, в нём бывают коды вроде `\s[1]`.
+    tables: Vec<String>,
+    csv: bool,
 }
 
 struct Cur<'a> {
@@ -232,7 +244,7 @@ fn route(c: &mut Cur) -> Bad<()> {
 }
 
 /// Команды события. `tail`: в версии 3.5 у каждой команды есть хвост.
-fn commands(c: &mut Cur, tail: bool, place: &str, slots: &mut Vec<Slot>, names: &mut Vec<String>) -> Bad<()> {
+fn commands(c: &mut Cur, tail: bool, place: &str, slots: &mut Vec<Slot>, names: &mut Vec<String>, tables: &mut Vec<String>) -> Bad<()> {
     let count_at = c.i;
     for _ in 0..c.count()? {
         let start = c.i;
@@ -252,13 +264,18 @@ fn commands(c: &mut Cur, tail: bool, place: &str, slots: &mut Vec<Slot>, names: 
                 // Картинка бывает из файла, а бывает надписью
                 (150, 0) if args.first().is_some_and(|a| a >> 4 & 7 == 2) => Kind::Text,
                 (112, _) => Kind::Check,
+                // Бит 0x1000: таблица не читается, а записывается
+                (251, 0) if args.get(3).is_some_and(|a| a & 0x1000 == 0) => {
+                    tables.push(text);
+                    continue;
+                }
                 (250, 1..) | (300, 0) => {
                     names.push(text);
                     continue;
                 }
                 _ => continue,
             };
-            slots.push(Slot { at, end: c.i, text, kind, place: place.into(), cmd: (start, 0, count_at) });
+            slots.push(Slot { at, end: c.i, text, kind, place: place.into(), col: 0, cmd: (start, 0, count_at) });
         }
         match c.u8()? {
             0 => {}
@@ -317,7 +334,7 @@ fn parse(name: &str, src: &[u8]) -> Bad<Doc> {
         packed = Some(at);
     }
     let mut c = Cur { d: &data, i: 0, utf8 };
-    let (mut slots, mut names, mut sizes, mut title, mut always) = (vec![], vec![], vec![], String::new(), None);
+    let (mut slots, mut names, mut sizes, mut title, mut always, mut fonts, mut tables) = (vec![], vec![], vec![], String::new(), None, vec![], vec![]);
     let mark = if utf8 { 0x55 } else { 0 };
     if map {
         c.is(MAP)?;
@@ -345,7 +362,7 @@ fn parse(name: &str, src: &[u8]) -> Bad<Doc> {
                 c.str()?;
                 c.raw(4 + 37)?;
                 route(&mut c)?;
-                commands(&mut c, new, place, &mut slots, &mut names)?;
+                commands(&mut c, new, place, &mut slots, &mut names, &mut tables)?;
                 let more = c.u32()? > 3;
                 c.raw(if more { 4 } else { 3 })?;
                 c.is(&[0x7a])?;
@@ -368,8 +385,12 @@ fn parse(name: &str, src: &[u8]) -> Bad<Doc> {
             if i == 0 {
                 title = text.clone();
             }
+            if matches!(i, 3..=6) {
+                fonts.push((at, c.i, text));
+                continue;
+            }
             if matches!(i, 0 | 8 | 11 | 12) {
-                slots.push(Slot { at, end: c.i, text, kind: Kind::Text, place: "Название игры".into(), cmd: (0, 0, 0) });
+                slots.push(Slot { at, end: c.i, text, kind: Kind::Text, place: "Название игры".into(), col: 0, cmd: (0, 0, 0) });
             }
         }
         sizes.push(c.i);
@@ -390,7 +411,7 @@ fn parse(name: &str, src: &[u8]) -> Bad<Doc> {
             if run == ALWAYS && !new && always.is_none() {
                 always = Some(c.i);
             }
-            commands(&mut c, new, "Общие события", &mut slots, &mut names)?;
+            commands(&mut c, new, "Общие события", &mut slots, &mut names, &mut tables)?;
             c.str()?;
             c.str()?;
             c.is(&[0x8f])?;
@@ -423,6 +444,7 @@ fn parse(name: &str, src: &[u8]) -> Bad<Doc> {
     } else {
         c.is(&[0, 0x57, 0, 0, 0x4f, 0x4c, mark, 0x46, 0x4d, 0])?;
         c.u8()?;
+        let mut cols = 0;
         for _ in 0..c.count()? {
             c.is(&[0xfe, 0xff, 0xff, 0xff])?;
             let how = c.u32()?;
@@ -436,14 +458,77 @@ fn parse(name: &str, src: &[u8]) -> Bad<Doc> {
             }
             for _ in 0..c.count()? {
                 c.raw((fields - text) * 4)?;
-                for _ in 0..text {
+                for k in 0..text {
                     let (at, text) = c.str()?;
-                    slots.push(Slot { at, end: c.i, text, kind: Kind::Text, place: "База данных".into(), cmd: (0, 0, 0) });
+                    slots.push(Slot { at, end: c.i, text, kind: Kind::Text, place: "База данных".into(), col: cols + k + 1, cmd: (0, 0, 0) });
                 }
             }
+            cols += text;
         }
     }
-    Ok(Doc { data, packed, utf8, slots, names, sizes, title, always })
+    Ok(Doc { data, packed, utf8, slots, names, sizes, title, always, fonts, tables, csv: false })
+}
+
+/// Таблица CSV. Переписываются только ячейки с текстом, остальное остаётся до байта.
+fn parse_table(name: &str, src: &[u8], utf8: bool) -> Doc {
+    let utf8 = src.starts_with(b"\xef\xbb\xbf") || if src.is_ascii() { utf8 } else { std::str::from_utf8(src).is_ok() };
+    let read = |b: &[u8]| if utf8 { String::from_utf8_lossy(b).into_owned() } else { encoding_rs::SHIFT_JIS.decode_without_bom_handling(b).0.into_owned() };
+    let mut rows: Vec<Vec<(usize, usize, String)>> = vec![vec![]];
+    let mut i = if src.starts_with(b"\xef\xbb\xbf") { 3 } else { 0 };
+    while i < src.len() {
+        let at = i;
+        let mut quoted = src[i] == b'"';
+        let mut raw = vec![];
+        i += quoted as usize;
+        while i < src.len() {
+            match src[i] {
+                b'"' if quoted && src.get(i + 1) == Some(&b'"') => i += 1,
+                b'"' if quoted => {
+                    quoted = false;
+                    i += 1;
+                    continue;
+                }
+                b',' | b'\r' | b'\n' if !quoted => break,
+                _ => {}
+            }
+            // Второй байт японской буквы не бывает ни запятой, ни кавычкой
+            raw.push(src[i]);
+            i += 1;
+        }
+        rows.last_mut().unwrap().push((at, i, read(&raw)));
+        match src.get(i) {
+            Some(b',') => i += 1,
+            Some(_) => {
+                i += if src[i..].starts_with(b"\r\n") { 2 } else { 1 };
+                rows.push(vec![]);
+            }
+            None => {}
+        }
+    }
+    let number = |s: &str| !s.is_empty() && s.parse::<f64>().is_ok();
+    // Заголовок: над столбцом чисел стоит слово
+    let head = rows.len() > 1 && rows[0].iter().enumerate().any(|(k, c)| !c.2.is_empty() && !number(&c.2) && rows.get(1).and_then(|r| r.get(k)).is_some_and(|c| number(&c.2)));
+    let place = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let slots = rows.into_iter().skip(head as usize).flat_map(|r| r.into_iter().enumerate())
+        .filter(|(_, c)| c.2.chars().any(char::is_alphabetic) && !is_file(&c.2))
+        .map(|(k, (at, end, text))| Slot { at, end, text, kind: Kind::Text, place: place.into(), col: k + 1, cmd: (0, 0, 0) })
+        .collect();
+    Doc { data: src.to_vec(), packed: None, utf8, slots, names: vec![], sizes: vec![], title: String::new(), always: None, fonts: vec![], tables: vec![], csv: true }
+}
+
+/// Подходит ли путь таблицы под то, что написано в команде загрузки.
+fn table_rule(path: &str) -> Option<regex::Regex> {
+    static CODE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let code = CODE.get_or_init(|| regex::Regex::new(r"\\[A-Za-z]+\[(?:[^\[\]]|\[[^\]]*\])*\]").unwrap());
+    let path = path.trim();
+    let (mut out, mut at) = (String::from("(?i)^"), 0);
+    let plain = |s: &str| regex::escape(&s.replace('\\', "/"));
+    for m in code.find_iter(path) {
+        out += &(plain(&path[at..m.start()]) + ".*");
+        at = m.end();
+    }
+    out += &(plain(&path[at..]) + "$");
+    regex::Regex::new(&out).ok().filter(|_| !path.is_empty())
 }
 
 fn unlz4(s: &[u8], size: usize) -> Option<Vec<u8>> {
@@ -559,6 +644,19 @@ fn width(s: &str) -> usize {
     mask::strip("wolf", s).chars().map(|c| if c.is_ascii() || matches!(c as u32, 0xff61..=0xff9f | 0xa0..=0x24f) { 1 } else { 2 }).sum()
 }
 
+/// Ширина перевода. В шрифте, который ставит программа, русская буква чуть шире латинской.
+fn room(s: &str, narrow: bool) -> usize {
+    if !narrow {
+        return width(s);
+    }
+    let tenths: usize = mask::strip("wolf", s).chars().map(|c| match c as u32 {
+        0x400..=0x42f => 14,
+        0x430..=0x52f => 11,
+        _ => width(c.encode_utf8(&mut [0; 4])) * 10,
+    }).sum();
+    tenths.div_ceil(10)
+}
+
 /// Одна фраза, разложенная по строкам, или список, где строки сами по себе.
 fn prose(s: &str) -> bool {
     let w: Vec<usize> = s.lines().map(width).collect();
@@ -566,16 +664,58 @@ fn prose(s: &str) -> bool {
     max >= 20 && w[..w.len() - 1].iter().all(|x| x * 10 >= max * 6)
 }
 
-/// Куски, которые переводятся отдельно.
-fn units(s: &str, kind: Kind) -> Vec<String> {
-    let s = s.replace('\r', "");
-    if kind == Kind::Say || !s.trim().contains('\n') || prose(s.trim_end()) {
-        return vec![s.trim_end_matches('\n').into()];
-    }
-    s.split('\n').map(String::from).collect()
+/// Кусок текста: `src` переводится, без него кусок остаётся как есть.
+struct Piece {
+    src: Option<String>,
+    raw: String,
+    /// Перенос после куска, какой он был.
+    end: String,
+    /// Кусок занимает всю страницу, и его можно разложить по строкам заново.
+    lines: Option<usize>,
 }
 
-fn wrap(s: &str, max: usize) -> Vec<String> {
+/// Строка, которую игра ищет в тексте: `END` в конце страницы. Без неё цикл
+/// в игре не находит конца, и текст не появляется вовсе.
+fn is_mark(line: &str, checks: &HashSet<&String>) -> bool {
+    !line.is_empty() && line.is_ascii() && checks.contains(&line.to_string())
+}
+
+/// Куски, которые переводятся отдельно.
+fn pieces(s: &str, kind: Kind, checks: &HashSet<&String>) -> Vec<Piece> {
+    if kind == Kind::Say {
+        let src = s.replace('\r', "").trim_end_matches('\n').to_string();
+        return vec![Piece { src: Some(src), raw: s.into(), end: String::new(), lines: None }];
+    }
+    let mut out = vec![];
+    let mut block: Vec<(&str, &str)> = vec![];
+    let flush = |block: &mut Vec<(&str, &str)>, out: &mut Vec<Piece>| {
+        let list = std::mem::take(block);
+        let Some(last) = list.last() else { return };
+        let text = list.iter().map(|l| l.0).collect::<Vec<_>>().join("\n");
+        if list.len() == 1 || prose(&text) {
+            out.push(Piece { src: Some(text.clone()), raw: text, end: last.1.into(), lines: Some(list.len()) });
+        } else {
+            out.extend(list.iter().map(|l| Piece { src: Some(l.0.into()), raw: l.0.into(), end: l.1.into(), lines: None }));
+        }
+    };
+    for l in s.split_inclusive('\n') {
+        let text = l.trim_end_matches(['\r', '\n']);
+        let end = &l[text.len()..];
+        let mark = is_mark(text, checks);
+        if mark || text.trim().is_empty() || checks.contains(&text.to_string()) {
+            flush(&mut block, &mut out);
+            let src = (!mark && !text.trim().is_empty()).then(|| text.to_string());
+            out.push(Piece { src, raw: text.into(), end: end.into(), lines: None });
+        } else {
+            block.push((text, end));
+        }
+    }
+    flush(&mut block, &mut out);
+    out
+}
+
+fn wrap(s: &str, max: usize, narrow: bool) -> Vec<String> {
+    let width = |s: &str| room(s, narrow);
     let mut out: Vec<String> = vec![];
     for par in s.split('\n') {
         let mut line = String::new();
@@ -615,6 +755,45 @@ fn window(docs: &[(usize, Doc)]) -> (usize, usize) {
     (top(w, 44).max(24), top(h, 3).max(2))
 }
 
+/// Окна столбцов: ширина и число строк на странице. Без многострочных текстов
+/// окна не видно, и гадать о нём незачем.
+fn windows(docs: &[(usize, Doc)], checks: &HashSet<&String>) -> BTreeMap<(usize, usize), (usize, usize)> {
+    let mut all: BTreeMap<(usize, usize), (Vec<usize>, Vec<usize>)> = BTreeMap::new();
+    for (i, d) in docs {
+        for s in d.slots.iter().filter(|s| s.col > 0) {
+            let (w, h) = all.entry(column(*i, d, s)).or_default();
+            for p in pieces(&s.text, s.kind, checks).iter().filter(|p| p.src.is_some()) {
+                w.extend(p.raw.lines().map(width));
+                h.extend(p.lines);
+            }
+        }
+    }
+    let top = |mut v: Vec<usize>| {
+        v.sort();
+        v.get(v.len().saturating_sub(1 + v.len() / 100)).copied().unwrap_or(0)
+    };
+    all.into_iter().map(|(k, (w, h))| (k, (top(w), top(h)))).filter(|(_, (w, h))| *h > 1 && *w >= 20).collect()
+}
+
+/// Таблицы одной игры устроены одинаково, поэтому столбец у них общий.
+fn column(file: usize, d: &Doc, s: &Slot) -> (usize, usize) {
+    (if d.csv { usize::MAX } else { file }, s.col)
+}
+
+/// Шрифт для кириллицы. В японских шрифтах русская буква шириной с иероглиф,
+/// а этот есть в каждой Windows 10 и 11, буквы в нём обычные, иероглифы на месте.
+const FONT: &str = "Yu Gothic UI";
+
+fn is_wide_font(name: &str) -> bool {
+    // Имена пишут и полной ширины: «ＭＳ ゴシック»
+    let s: String = name.chars().map(|c| match c as u32 { 0xff01..=0xff5e => char::from_u32(c as u32 - 0xfee0).unwrap_or(c), 0x3000 => ' ', _ => c }).collect::<String>().to_lowercase();
+    ["ms gothic", "ms pgothic", "ms ui gothic", "ms mincho", "ms pmincho", "ゴシック", "明朝", "メイリオ", "yu gothic", "yu mincho"].iter().any(|n| s.contains(n)) && !s.contains(&FONT.to_lowercase())
+}
+
+fn is_cyrillic(dict: &Map<String, Value>) -> bool {
+    dict.values().filter_map(Value::as_str).any(|s| s.chars().any(|c| matches!(c as u32, 0x400..=0x52f)))
+}
+
 /// `@1` в первой строке это портрет, он нужен каждому окну реплики.
 fn body(s: &str) -> (&str, &str) {
     match s.split_once('\n') {
@@ -632,8 +811,23 @@ fn read_all(game: &Game) -> Res<(Store, Vec<Text>, Vec<(usize, Doc)>)> {
     let (mut docs, mut why) = (vec![], store.trouble.clone());
     for (i, t) in texts.iter().enumerate() {
         let name = t.dest.to_string_lossy();
+        if is_table(&name) {
+            continue;
+        }
         match store.original(t).and_then(|d| parse(&name, &d).map_err(|e| files::err("Не удалось разобрать", &t.dest, e))) {
             Ok(d) => docs.push((i, d)),
+            Err(e) => why = Some(why.unwrap_or(e)),
+        }
+    }
+    let rules: Vec<_> = docs.iter().flat_map(|d| &d.1.tables).collect::<HashSet<_>>().into_iter().filter_map(|t| table_rule(t)).collect();
+    let utf8 = docs.iter().any(|d| d.1.utf8);
+    for (i, t) in texts.iter().enumerate() {
+        let name = t.dest.strip_prefix(&game.root).unwrap_or(&t.dest).to_string_lossy().replace('\\', "/");
+        if !is_table(&name) || !rules.iter().any(|r| r.is_match(&name)) {
+            continue;
+        }
+        match store.original(t) {
+            Ok(b) => docs.push((i, parse_table(&name, &b, utf8))),
             Err(e) => why = Some(why.unwrap_or(e)),
         }
     }
@@ -650,14 +844,25 @@ pub fn title(root: &Path) -> Option<String> {
     Some(d.title.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// Строки, с которыми игра сравнивает свой текст.
+fn checks(docs: &[(usize, Doc)]) -> HashSet<&String> {
+    docs.iter().flat_map(|d| &d.1.slots).filter(|s| s.kind == Kind::Check && !s.text.trim().is_empty()).map(|s| &s.text).collect()
+}
+
+/// Метки, по которым игра режет текст на страницы. Их не трогаем нигде.
+fn marks<'a>(docs: &'a [(usize, Doc)], checks: &HashSet<&'a String>) -> HashSet<&'a String> {
+    let lines: HashSet<&str> = docs.iter().flat_map(|d| &d.1.slots).filter(|s| s.kind == Kind::Text && s.text.contains('\n')).flat_map(|s| s.text.lines()).collect();
+    checks.iter().filter(|c| is_mark(c, checks) && lines.contains(c.as_str())).copied().collect()
+}
+
 pub fn extract(game: &Game) -> Res<Vec<Found>> {
     let (store, _, docs) = read_all(game)?;
     let res = store.resources(&game.root);
     let names: HashSet<&String> = docs.iter().flat_map(|d| &d.1.names).filter(|n| !n.is_empty()).collect();
-    let checks: HashSet<&String> = docs.iter().flat_map(|d| &d.1.slots).filter(|s| s.kind == Kind::Check).map(|s| &s.text).collect();
+    let checks = checks(&docs);
     let mut out = vec![];
     for s in docs.iter().flat_map(|d| &d.1.slots).filter(|s| s.kind != Kind::Check) {
-        for src in units(&s.text, s.kind) {
+        for src in pieces(&s.text, s.kind, &checks).into_iter().filter_map(|p| p.src) {
             let t = src.trim();
             if !mask::strip("wolf", t).chars().any(char::is_alphabetic) {
                 continue;
@@ -675,11 +880,25 @@ fn is_file(s: &str) -> bool {
     matches!(files::ext(Path::new(s)).as_str(), "png" | "jpg" | "jpeg" | "bmp" | "gif" | "ogg" | "mp3" | "wav" | "mid" | "midi" | "avi" | "mp4" | "wmv" | "mps" | "dat" | "txt" | "ttf" | "otf" | "sav" | "wolf")
 }
 
+/// Что известно об игре целиком, когда переводится один её файл.
+struct Look<'a> {
+    say: (usize, usize),
+    columns: BTreeMap<(usize, usize), (usize, usize)>,
+    checks: HashSet<&'a String>,
+    /// Русские буквы станут узкими: шрифт меняет программа.
+    narrow: bool,
+}
+
 /// Файл с переводом. `None`: менять в нём нечего.
-fn translate(d: &Doc, dict: &Map<String, Value>, names: &HashSet<&String>, (w, h): (usize, usize), mouse: bool) -> Option<Vec<u8>> {
+fn translate(d: &Doc, dict: &Map<String, Value>, names: &HashSet<&String>, look: &Look, file: usize, mouse: bool) -> Option<Vec<u8>> {
+    let (w, h) = look.say;
     let mut edits: Vec<(usize, usize, Vec<u8>)> = vec![];
     let mut more: BTreeMap<usize, u32> = BTreeMap::new();
     let pack = |s: &str| {
+        if d.csv {
+            let s = if s.contains(['"', ',', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() };
+            return encode(&s, d.utf8);
+        }
         let mut b = encode(s, d.utf8);
         b.push(0);
         let mut out = (b.len() as u32).to_le_bytes().to_vec();
@@ -687,31 +906,38 @@ fn translate(d: &Doc, dict: &Map<String, Value>, names: &HashSet<&String>, (w, h
         out
     };
     for s in d.slots.iter().filter(|s| !names.contains(&s.text)) {
-        let mut hit = false;
-        let list: Vec<String> = units(&s.text, s.kind).into_iter().map(|u| match dict.get(&u).and_then(Value::as_str) {
-            Some(t) => { hit = true; t.to_string() }
-            None => u,
-        }).collect();
-        if !hit {
-            continue;
-        }
         let nl = if s.text.contains("\r\n") { "\r\n" } else { "\n" };
-        if s.kind != Kind::Say {
-            let lines = s.text.trim_end().lines().count();
-            let mut text = list.join("\n");
-            if list.len() == 1 && lines > 1 {
-                // Окно подписи неизвестно: держим столько же строк, сколько было
-                let mut max = s.text.lines().map(width).max().unwrap_or(0).max(8);
-                while wrap(&text, max).len() > lines && max < 400 {
-                    max += 2;
-                }
-                text = wrap(&text, max).join("\n");
-            }
-            edits.push((s.at, s.end, pack(&text.replace('\n', nl))));
+        let list = pieces(&s.text, s.kind, &look.checks);
+        let find = |p: &Piece| p.src.as_ref().and_then(|u| dict.get(u)).and_then(Value::as_str);
+        if list.iter().all(|p| find(p).is_none()) {
             continue;
         }
-        let (face, text) = body(&list[0]);
-        let lines = wrap(text, w);
+        if s.kind != Kind::Say {
+            let window = look.columns.get(&column(file, d, s));
+            let widest = s.text.lines().map(width).max().unwrap_or(0).max(8);
+            let mut text = String::new();
+            for p in &list {
+                let lines = match (find(p), p.lines) {
+                    (None, _) => vec![p.raw.replace('\n', nl)],
+                    (Some(t), Some(n)) if n > 1 || window.is_some() => {
+                        // Держим столько строк, сколько бывает на странице, а если не влезло, то шире
+                        let (mut max, n) = window.map_or((widest, n), |x| (widest.max(x.0), n.max(x.1)));
+                        while wrap(t, max, look.narrow).len() > n && max < 400 {
+                            max += 2;
+                        }
+                        wrap(t, max, look.narrow)
+                    }
+                    (Some(t), _) => t.split('\n').map(String::from).collect(),
+                };
+                text += &lines.join(nl);
+                text += &p.end;
+            }
+            edits.push((s.at, s.end, pack(&text)));
+            continue;
+        }
+        let said = find(&list[0]).unwrap_or_default();
+        let (face, text) = body(said);
+        let lines = wrap(text, w, look.narrow);
         for (i, part) in lines.chunks(h).enumerate() {
             let text = pack(&format!("{}{}", face.replace(['\r', '\n'], "") + if face.is_empty() { "" } else { nl }, part.join(nl)));
             if i == 0 {
@@ -725,6 +951,9 @@ fn translate(d: &Doc, dict: &Map<String, Value>, names: &HashSet<&String>, (w, h
                 *more.entry(s.cmd.2).or_default() += 1;
             }
         }
+    }
+    if look.narrow {
+        edits.extend(d.fonts.iter().filter(|f| is_wide_font(&f.2)).map(|f| (f.0, f.1, pack(FONT))));
     }
     if let Some(at) = d.always.filter(|_| mouse) {
         edits.push((at + 4, at + 4, MOUSE.iter().flat_map(|v| turn_on(*v)).collect()));
@@ -779,15 +1008,18 @@ fn put(root: &Path, game: &Game, dict: &Map<String, Value>, mouse: bool) -> Res<
     if mouse && docs.iter().all(|d| d.1.always.is_none()) {
         return Err("В этой игре мышь включить не получится: в ней нет подходящего события, или она сделана на Wolf RPG 3.5.".into());
     }
-    let names: HashSet<&String> = docs.iter().flat_map(|d| &d.1.names).filter(|n| !n.is_empty()).collect();
-    let room = window(&docs);
+    let mut names: HashSet<&String> = docs.iter().flat_map(|d| &d.1.names).filter(|n| !n.is_empty()).collect();
+    let checks = checks(&docs);
+    names.extend(marks(&docs, &checks));
+    let narrow = is_cyrillic(dict) && docs.iter().flat_map(|d| &d.1.fonts).any(|f| is_wide_font(&f.2));
+    let look = Look { say: window(&docs), columns: windows(&docs, &checks), checks, narrow };
     let mut n = note(root);
     let rel = |p: &Path| p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/");
     let mut new = vec![];
     for (i, d) in &docs {
-        let made = translate(d, dict, &names, room, mouse);
+        let made = translate(d, dict, &names, &look, *i, mouse);
         // Перед записью читаем свой же файл: сломанный игра бы не открыла
-        if let Some(b) = &made {
+        if let Some(b) = made.as_ref().filter(|_| !d.csv) {
             parse(&texts[*i].dest.to_string_lossy(), b).map_err(|e| files::err("Перевод не сложился в файл", &texts[*i].dest, e))?;
         }
         new.push((&texts[*i], made));

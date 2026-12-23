@@ -471,18 +471,31 @@ fn wolf_mouse() {
 }
 
 /// Проверка на своей копии игры: `OB_WOLF=<папка> cargo test wolf_real -- --ignored --nocapture`.
-/// Печатает только числа.
+/// Вместо перевода ставит одинаковые русские буквы и печатает только числа.
+/// С `OB_KEEP=1` перевод остаётся в копии.
 #[test]
 #[ignore]
 fn wolf_real() {
     let d = std::path::PathBuf::from(std::env::var("OB_WOLF").unwrap());
     let g = detect(&d).unwrap();
-    let (was, n) = (snap(&d), texts(&g).len());
-    wolf::install(&g, &Map::new(), true).unwrap();
-    let grow: Vec<_> = snap(&d).iter().filter_map(|(p, b)| was.get(p).filter(|o| *o != b).map(|o| b.len() - o.len())).collect();
-    println!("строк {n}, после {}, выросли {grow:?}", texts(&g).len());
-    wolf::uninstall(&d).unwrap();
-    assert_eq!(was, snap(&d));
+    let was = snap(&d);
+    let all = texts(&g);
+    let tr: Map<String, Value> = all.iter().filter(|x| !x.1).filter_map(|x| {
+        let m = mask::mask("wolf", &x.0);
+        let mut tag = false;
+        let ru: String = m.text.chars().map(|c| {
+            tag = c == '<' || tag && c != '>';
+            if !tag && c.is_alphabetic() { 'ш' } else { c }
+        }).collect();
+        Some((x.0.clone(), mask::unmask(&m, &ru)?.into()))
+    }).collect();
+    wolf::install(&g, &tr, false).unwrap();
+    let new = snap(&d);
+    println!("строк {}, служебных {}, с заменой {}, изменено файлов {}", all.len(), all.iter().filter(|x| x.1).count(), tr.len(), was.iter().filter(|(p, b)| new.get(*p) != Some(b)).count());
+    if std::env::var_os("OB_KEEP").is_none() {
+        wolf::uninstall(&d).unwrap();
+        assert_eq!(was, snap(&d));
+    }
 }
 
 #[test]
@@ -520,6 +533,80 @@ fn wolf_loose() {
     assert_eq!(fs::read(d.join("Data/BasicData/Game.dat")).unwrap(), game_dat());
     wolf::uninstall(&d).unwrap();
     assert_eq!(was, snap(&d));
+}
+
+/// Игра сама читает текст построчно: `END` отделяет страницы, и по ней же цикл выходит.
+#[test]
+fn wolf_marks_between_pages_stay() {
+    let d = temp("wolf_marks");
+    put(&d, "Game.exe", "MZ");
+    let page = "The rain keeps falling on the old roof\r\nand nobody in the house can sleep now.\r\nEND\r\nMorning came.\nEND\n";
+    let c = |code, args: &[usize], s: &[&str]| cmd(code, args, s, false, false);
+    put(&d, "Data/BasicData/Game.dat", game_dat());
+    put(&d, "Data/BasicData/CommonEvent.dat", common(&[c(122, &[1600005, 0], &[page]), c(122, &[1600006, 256], &["\nEND"]), c(112, &[1], &["END", "", "", ""])]));
+    let g = detect(&d).unwrap();
+    let v = texts(&g);
+    let first = "The rain keeps falling on the old roof\nand nobody in the house can sleep now.";
+    assert!(has(&v, first) && has(&v, "Morning came."), "{v:?}");
+    assert!(!v.iter().any(|x| x.0.contains("END")), "{v:?}");
+    // Перевод метки мог остаться от прошлой версии программы
+    let tr = dict(json!({ first: "Дождь всё идёт и идёт по старой крыше, и никто в доме уже не может уснуть", "Morning came.": "Настало утро.", "END": "КОНЕЦ", "\nEND": "КОНЕЦ" }));
+    wolf::install(&g, &tr, false).unwrap();
+    let b = fs::read(d.join("Data/BasicData/CommonEvent.dat")).unwrap();
+    let t = encoding_rs::SHIFT_JIS.decode(&b).0.into_owned();
+    assert!(!t.contains("КОН") && t.contains("Настало утро.\nEND\n") && t.contains("\r\nEND\r\nНастало"));
+    assert_eq!(t.matches("END").count(), 4);
+    // Страница не стала длиннее, чем была
+    assert_eq!(t[t.find("Дождь").unwrap()..].split("\r\nEND").next().unwrap().lines().count(), 2);
+}
+
+/// Сцены в таблицах: игра загружает их в базу данных во время игры.
+#[test]
+fn wolf_scenes_in_csv() {
+    let d = temp("wolf_csv");
+    put(&d, "Game.exe", "MZ");
+    let c = |code, args: &[usize], s: &[&str]| cmd(code, args, s, false, false);
+    put(&d, "Data/BasicData/Game.dat", game_dat());
+    put(&d, "Data/BasicData/CommonEvent.dat", common(&[
+        c(251, &[20, 0, 0, 0, 10000], &["Data/Scene/\\s[1].csv", "", "", ""]),
+        c(251, &[20, 0, 0, 0x1000, 10], &["Data/Out/list.csv", "", "", ""]),
+    ]));
+    let rows = "文章,番号,絵,\r\n,0,room_a.png,\r\n\"Anna: \"\"Wait, please!\"\"\nShe ran after him.\",1,,\r\n雨が降る。,2,,\r\nIt was late.,3,,\r\n";
+    let raw = encoding_rs::SHIFT_JIS.encode(rows).0.into_owned();
+    put(&d, "Data/Scene/10.csv", &raw);
+    put(&d, "Data/Out/list.csv", "Name,1\r\nMade by the game,2\r\n");
+    let g = detect(&d).unwrap();
+    let v = texts(&g);
+    assert!(has(&v, "雨が降る。") && has(&v, "It was late.") && has(&v, "Anna: \"Wait, please!\"\nShe ran after him."), "{v:?}");
+    for s in ["文章", "番号", "room_a.png", "Made by the game"] {
+        assert!(!has(&v, s), "{s}");
+    }
+    let was = snap(&d);
+    wolf::install(&g, &dict(json!({"雨が降る。": "Дождь, \"да\"", "It was late.": "Было поздно."})), false).unwrap();
+    let t = encoding_rs::SHIFT_JIS.decode(&fs::read(d.join("Data/Scene/10.csv")).unwrap()).0.into_owned();
+    assert_eq!(t, rows.replace("雨が降る。", "\"Дождь, \"\"да\"\"\"").replace("It was late.", "Было поздно."));
+    wolf::uninstall(&d).unwrap();
+    assert_eq!(was, snap(&d));
+}
+
+/// В японских шрифтах русская буква шириной с иероглиф.
+#[test]
+fn wolf_font_for_cyrillic() {
+    let d = temp("wolf_font");
+    put(&d, "Game.exe", "MZ");
+    wolf_files().iter().for_each(|(n, b)| put(&d, &format!("Data/{n}"), b));
+    let g = detect(&d).unwrap();
+    let p = d.join("Data/BasicData/Game.dat");
+    let font = |s: &str| fs::read(&p).unwrap().windows(s.len()).any(|w| w == s.as_bytes());
+    // Латинице шрифт автора подходит
+    wolf::install(&g, &dict(json!({"薬草": "Herb"})), false).unwrap();
+    assert!(font("MS Gothic") && !font("Yu Gothic UI"));
+    wolf::install(&g, &dict(json!({"薬草": "Трава"})), false).unwrap();
+    assert!(!font("MS Gothic") && font("Yu Gothic UI"));
+    let b = fs::read(&p).unwrap();
+    assert_eq!(b[b.len() - 11..b.len() - 7], u(b.len() - 11));
+    wolf::uninstall(&d).unwrap();
+    assert_eq!(fs::read(&p).unwrap(), game_dat());
 }
 
 #[test]
