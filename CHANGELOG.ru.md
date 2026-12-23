@@ -605,7 +605,7 @@
 ### Changed
 - About dialog redesigned: app icon, version and a short description on top, changelog at the bottom; the "What's new" popup on startup removed.
 - Removed the stub "Check for updates" button and the "Faster translation" tagline.
-- Added a "free, no subscriptions" note and a "Support the project on Ko-fi" button that opens ko-fi.com/k_k in the browser.
+- Added a "free, no subscriptions" note and a "Support the project on Ko-fi" button that opens ko-fi.com/dezfix in the browser.
 - Window size removed from the title bar.
 
 ### Fixed
