@@ -2033,7 +2033,7 @@ dependencies = [
 
 [[package]]
 name = "ob_core"
-version = "8.0.0-alpha.1"
+version = "8.0.0-alpha.2"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "ob_renpy_rpyc"
-version = "8.0.0-alpha.1"
+version = "8.0.0-alpha.2"
 dependencies = [
  "flate2",
 ]
@@ -2263,7 +2263,7 @@ dependencies = [
 
 [[package]]
 name = "octopusbridge"
-version = "8.0.0-alpha.1"
+version = "8.0.0-alpha.2"
 dependencies = [
  "keyring",
  "ob_core",

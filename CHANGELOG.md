@@ -4,7 +4,7 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
-## [Unreleased]
+## [8.0.0-alpha.2] - 2026-12-23
 
 ### Added
 - **Safety tab.** Checks the game's code and files before launch and shows what the game can do, with the file, line and code. If something an ordinary game does not need is found, the program asks before launch. While the game runs, it tells you if the game turned on the camera or microphone. No administrator rights are needed.
@@ -17,6 +17,7 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 The new engines are checked only on made-up games so far.
 
 ### Changed
+- **An "All games" button in the header.** It was not clear that the game's name takes you back to the list. Tabs and main buttons have icons now.
 - **Plain HTML games are no longer planned.** Each one is written in its own way, and there is no approach that would fit them all.
 
 ## [8.0.0-alpha.1] - 2026-12-23
