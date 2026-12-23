@@ -322,7 +322,7 @@ fn detect_is_honest() {
     let d = tempfile::tempdir().unwrap();
     assert!(detect(d.path()).unwrap_err().contains("не определён"));
     put(d.path(), "Game.rgss3a", "");
-    assert!(detect(d.path()).unwrap_err().contains("VX"));
+    assert!(detect(d.path()).unwrap_err().contains("нет exe"));
     // Игра во вложенной папке
     let d = tempfile::tempdir().unwrap();
     rpg(&d.path().join("inner"), "");

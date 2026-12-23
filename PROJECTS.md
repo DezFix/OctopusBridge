@@ -20,6 +20,10 @@ Design of the first version (in Russian): `docs/superpowers/specs/2026-12-22-pho
 |---|---|
 | `core/src/detect.rs` | the engine, by the folder layout |
 | `core/src/{rpgm,renpy,godot,twine,rpa}.rs` | text extraction, install and rollback |
+| `core/src/{rgss,marshal}.rs` | RPG Maker XP/VX/Ace: archives, Ruby data, the loader, the exchange through files |
+| `core/src/{tyrano,asar,zip}.rs` | TyranoScript and the archives it comes in |
+| `core/src/{wolf,dxa}.rs` | Wolf RPG files and `.wolf` archives |
+| `core/src/pack.rs` | one way to read any game archive |
 | `core/src/{pck,gres,smaz}.rs` | the Godot archive, its binary resources and compressed strings, read only |
 | `core/src/lang.rs` | languages the author put into the game |
 | `core/src/font.rs` | letters of a language and your own font file |
@@ -31,11 +35,15 @@ Design of the first version (in Russian): `docs/superpowers/specs/2026-12-22-pho
 | `core/hooks/` | scripts that work inside games |
 | `core/src/assets.rs` | game files: list, decryption, replacement, restore |
 | `core/src/world.rs` | RPG Maker maps and events, writing an event |
+| `core/src/guard.rs` | game check before launch: signs in the code of every engine, disguised programs |
+| `app/src/sensors.rs` | the Windows log of camera and microphone use, only for this game's programs |
+| `app/src/ocr.rs` | reading text from pictures with Windows |
+| `ui/retouch.js`, `ui/pictures.js` | text on pictures: calculations over pixels, and the "before / after" view |
 | `app/src/` | the window, launching games, the Twine page |
 | `ui/` | the interface without a bundler: `lang.js` two languages, `grid.js` table and menu, `cheats.js`, `map.js` and `tiles.js` the map, `events.js` and `commands.js` events, `files.js`, `app.js` the window |
 
 Checks:
-`cargo test --workspace`, `node core/tests/hooks.mjs`, `node core/tests/ui.mjs`, `python core/tests/test_renpy_hook.py`, `python core/tests/test_godot_hook.py`.
+`cargo test --workspace`, `node core/tests/hooks.mjs`, `node core/tests/ui.mjs`, `python core/tests/test_renpy_hook.py`, `python core/tests/test_godot_hook.py`, `ruby core/tests/test_rgss_hook.rb` (needs Ruby, always runs in CI).
 Live network: `cargo test --release --test net -- --ignored --nocapture`.
 Build, from `app`: `cargo tauri build --no-bundle`, the result is `target/release/octopusbridge.exe`.
 Release: set the version in `Cargo.toml`, write its section in `CHANGELOG.md`, push the tag `v<version>`. GitHub Actions tests, builds and publishes it.
@@ -54,3 +62,6 @@ Release: set the version in `Cargo.toml`, write its section in `CHANGELOG.md`, p
 - **2026-12-22, Ren'Py font.** If the game font lacks letters of the target language, the hook takes another one; you can choose your own file. Checked on the 8.3 engine.
 - **2026-12-23, why so much was "found while playing".** The program looked up an exact match, but the game showed the same label with another number ("Day 5" in the file, "Day 6" on screen), in capitals, or with a link tag that looked like a path. Lines made only of codes and save dates were added as well. Now `mask::fold` brings a line to a general form, `Project::played` wakes the known line instead of adding a second one, and the hooks guess numbers and capitals themselves. More text is taken in advance: Ren'Py engine menus, labels in RPG Maker plugin code, assignments to `text` and calls like `add_item` in Godot scripts (also compiled `.gdc`), Twine templates, hints and the SugarCube dictionary. Single words from code are kept as service lines and translated only when the game shows them. Counted on the lines already recorded: Ren'Py 8.3 had 47, now 1; SugarCube had 40, now 28, most of them assembled by the game on the fly. RPG Maker and Godot are checked only on made-up games. `Project.version` 5.
 - **2026-12-23, two languages.** `ui/lang.js`: Russian labels are the keys, English is the dictionary. The choice is kept in `localStorage`; "Auto" follows the Windows language. Line places and Rust errors stay Russian in files and are translated when shown.
+- **2026-12-23, RPG Maker XP/VX/Ace, TyranoScript, Wolf RPG.** The author has no such games on this PC, so everything is checked on made-up ones built in `core/tests/engines.rs`; formats were compared with open sources (RGSS specification, TyranoScript, DXArchive, WolfTL). RGSS: scripts inside an encrypted archive win over loose ones, so the archive is edited in place and the change is journaled in `ob_translation/rgss.json` before writing. Old Ruby has no usable network, the hook and the program exchange `ask.json` and `answer.txt`. `rgss_hook.rb` must stay in Ruby 1.8 syntax and ASCII; its test runs in CI. TyranoScript: `tyrano.js` wraps the `text` tag; for asar a `resources/app` folder is placed next to the archive, for zip a translated copy is made and the original is not touched. Wolf: names of data and events are never translated, the game looks them up. Plain HTML games were dropped from the plans by the author's decision. `Project.version` 6.
+- **2026-12-23, text on pictures.** The author chose a semi-automatic way without AI: `Windows.Media.Ocr` reads, the usual translators translate, the canvas in the window erases and draws. Editing always starts from the original (`Assets::original`), so a second edit does not spoil the picture. Erasing fills each point from the nearest untouched ones on four sides; the program says when the background is too busy. Checked in the real window on made-up pictures in English. Japanese is not checked: this PC has only English recognition.
+- **2026-12-23, safety.** The author accepted the check before launch and the camera and microphone log, and dropped blocking the internet: it needs administrator rights. Both only read: the process of the game is not touched. Signs have two levels, and only the higher one asks before launch. Not checked on real games: false alarms are possible, collect them from the author.

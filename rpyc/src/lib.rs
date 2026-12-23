@@ -77,6 +77,27 @@ pub fn extract_rpyc_ids(data: &[u8]) -> Result<Vec<Entry>, RpycError> {
     stmts(data).map(|v| extract::walk_ids(&v))
 }
 
+/// Весь python-код файла: блоки `python`, `$ …`, условия и выражения.
+pub fn code(data: &[u8]) -> Result<Vec<String>, RpycError> {
+    use pickle::Node;
+    let store = stmts(data)?.store;
+    let mut out = Vec::new();
+    for n in &store.nodes {
+        match n {
+            Node::PyStr(s) => out.push(s.clone()),
+            Node::Object { attrs, .. } => {
+                let src = attrs.iter().find(|(k, _)| k == "source").and_then(|(_, r)| store.nodes.get(*r));
+                // PyStr уже попал в список сам
+                if let Some(Node::Str(s)) = src {
+                    out.push(s.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
 fn stmts(data: &[u8]) -> Result<pickle::Value, RpycError> {
     let payload = framing::unframe(data)?;
     let root = pickle::loads(&payload)?;

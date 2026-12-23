@@ -442,3 +442,45 @@ fn keeps_codes() {
     assert_eq!(m.text, "found <x0/> coins, 100<x1/> true");
     assert!(mask::same_codes("godot", "Gold: {0}", "Золото: {0}") && !mask::same_codes("godot", "Gold: %d", "Золото"));
 }
+
+/// Собранный скрипт с одной строкой `OS.execute`.
+fn runner(new: bool) -> Vec<u8> {
+    let mut c = vec![];
+    for n in [2, 0, 1, 3] {
+        p32(&mut c, n);
+    }
+    for w in ["OS", "execute"] {
+        p32(&mut c, w.len() as u32);
+        for ch in w.chars() {
+            c.extend((ch as u32).to_le_bytes()[..if new { 4 } else { 1 }].iter().map(|b| b ^ 0xb6));
+        }
+    }
+    c.extend(vec![0; if new { 16 } else { 8 }]);
+    let name = if new { 2u32 } else { 1 };
+    for t in [name | 0x80, 20, name | 0x80 | 1 << 8] {
+        if t & 0x80 != 0 { p32(&mut c, t) } else { c.push(t as u8) }
+        if new { p32(&mut c, 1) }
+    }
+    let mut v = b"GDSC".to_vec();
+    p32(&mut v, if new { 101 } else { 13 });
+    if new {
+        p32(&mut v, 0);
+    }
+    v.extend(c);
+    v
+}
+
+#[test]
+fn guard_reads_compiled_scripts() {
+    let d = tempfile::tempdir().unwrap();
+    game(d.path(), 2);
+    let g = detect(d.path()).unwrap();
+    let r = ob_core::guard::check(&g);
+    assert!(r.marks.is_empty() && r.scripts == 4 && r.unread == 0, "честная игра: {:?}", r);
+    let mut l = list();
+    l.extend([("res://a.gdc", runner(true)), ("res://b.gdc", runner(false)), ("res://c.gdc", b"GDSC??".to_vec()), ("res://d.gd", b"func f():\n\tHTTPRequest.new()\n".to_vec())]);
+    fs::write(d.path().join("Harbor.pck"), pack(2, &l, 0)).unwrap();
+    let r = ob_core::guard::check(&g);
+    assert_eq!(r.marks.iter().map(|m| (m.kind, m.file.as_str(), m.line)).collect::<Vec<_>>(), [("run", "a.gdc", 0), ("run", "b.gdc", 0), ("net", "d.gd", 2)]);
+    assert_eq!(r.unread, 1);
+}

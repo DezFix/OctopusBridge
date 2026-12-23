@@ -47,15 +47,16 @@ pub fn asset(app: &std::sync::Arc<App>, main: bool, req: &Request<Vec<u8>>) -> R
     let parts: Vec<String> = req.uri().path().trim_start_matches('/').splitn(3, '/').map(decode).collect();
     // Окно с игрой это чужой код, ему файлы других игр не отдаём
     let ([id, pack, path], true) = (parts.as_slice(), main) else { return none() };
+    let orig = req.uri().query().is_some_and(|q| q.split('&').any(|x| x == "orig=1"));
     let Ok(g) = app.open(id) else { return none() };
     let a = g.assets();
     let pack = (pack != "-").then_some(pack.as_str());
     let Some(mime) = assets::mime(&assets::real_ext(path)) else { return none() };
     let range = req.headers().get(header::RANGE).and_then(|h| h.to_str().ok());
-    if let Some(p) = a.plain(path, pack) {
+    if let Some(p) = a.plain(path, pack).filter(|_| !orig) {
         return file(&p, mime, range).unwrap_or_else(|_| none());
     }
-    let Ok(d) = a.read(path, pack) else { return none() };
+    let Ok(d) = (if orig { a.original(path, pack) } else { a.read(path, pack) }) else { return none() };
     let len = d.len() as u64;
     let (code, body, at) = match range.and_then(|r| parse(r, len)) {
         Some((a, b)) => (StatusCode::PARTIAL_CONTENT, d[a as usize..=b as usize].to_vec(), Some(format!("bytes {a}-{b}/{len}"))),
@@ -63,6 +64,10 @@ pub fn asset(app: &std::sync::Arc<App>, main: bool, req: &Request<Vec<u8>>) -> R
     };
     let mut r = answer(code, mime, body);
     r.headers_mut().insert(header::ACCEPT_RANGES, "bytes".parse().unwrap());
+    if orig {
+        // Иначе окно не даст прочитать точки картинки, а без них её не перерисовать
+        r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().unwrap());
+    }
     if let Some(at) = at {
         r.headers_mut().insert(header::CONTENT_RANGE, at.parse().unwrap());
     }
@@ -100,7 +105,7 @@ fn parse(r: &str, len: u64) -> Option<(u64, u64)> {
     (a <= b && b < len).then_some((a, b))
 }
 
-fn decode(s: &str) -> String {
+pub fn decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = vec![];
     let mut i = 0;

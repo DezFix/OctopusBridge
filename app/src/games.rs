@@ -6,7 +6,8 @@ use ob_core::project::{Project, Stats, Status};
 use ob_core::translate::{self, Config, Provider};
 use ob_core::assets::{self, Assets};
 use ob_core::lang::{self, Own};
-use ob_core::{files, font, godot, mask, renpy, rpgm, twine, world, Found};
+use ob_core::{files, font, godot, guard, mask, renpy, rgss, rpgm, twine, tyrano, wolf, world, Found};
+use crate::sensors;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -229,7 +230,7 @@ impl App {
             busy: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
             assets: Mutex::default(),
-            langs: OnceLock::new(),
+            langs: OnceLock::new(), guard: Mutex::new(None), exes: OnceLock::new(),
         });
         open.insert(id.into(), g.clone());
         Ok(g)
@@ -294,6 +295,9 @@ pub struct Open {
     assets: Mutex<Option<Arc<Assets>>>,
     /// Языки, вложенные автором. Считаем один раз: у Ren'Py ради них читаются архивы.
     langs: OnceLock<Vec<Own>>,
+    guard: Mutex<Option<Arc<guard::Report>>>,
+    /// Программы игры: по ним ищем записи в журнале камеры и микрофона.
+    exes: OnceLock<Vec<PathBuf>>,
 }
 
 impl Open {
@@ -316,8 +320,37 @@ impl Open {
             "stats": stats, "busy": self.busy.load(Relaxed), "error": *self.error.lock().unwrap(),
             "hidden": self.hidden.load(Relaxed), "running": live.is_some(),
             "connected": live.as_ref().is_some_and(|s| s.connected()),
+            "sensors": self.sensors(),
             "state": live.map(|s| s.state(want))
         })
+    }
+
+    /// Проверка файлов игры. Большие игры читаются секунды, поэтому ответ помним.
+    pub fn guard(&self, again: bool) -> Arc<guard::Report> {
+        let mut g = self.guard.lock().unwrap();
+        if again {
+            *g = None;
+        }
+        g.get_or_insert_with(|| Arc::new(guard::check(&self.game))).clone()
+    }
+
+    fn sensors(&self) -> Option<Vec<sensors::Seen>> {
+        // Игра на Twine идёт в нашем же окне, своей программы у неё нет
+        if self.game.engine == Engine::Twine {
+            return None;
+        }
+        let exes = self.exes.get_or_init(|| {
+            let mut v: Vec<PathBuf> = files::walk(&self.game.root).into_iter().filter(|p| files::ext(p) == "exe").collect();
+            // Для части игр программа запускает копию exe, а она появится только при запуске
+            let copy = self.game.start.with_file_name(format!("{}_ob.exe", self.game.start.file_stem().unwrap_or_default().to_string_lossy()));
+            for p in [self.game.start.clone(), copy] {
+                if !v.contains(&p) {
+                    v.push(p);
+                }
+            }
+            v
+        });
+        sensors::seen(exes)
     }
 
     fn title(&self, p: &Project) -> Option<String> {
@@ -559,6 +592,24 @@ impl Open {
         list.iter().map(|s| p.find(s.trim()).map(|i| &p.entries[i]).filter(|e| e.live()).map(|e| e.tr.clone())).collect()
     }
 
+    /// Перевод надписей с картинок. Знакомые строки берём из перевода игры, чтобы
+    /// кнопка на картинке и та же кнопка в тексте назывались одинаково.
+    pub fn phrases(&self, list: &[String]) -> Out<(Vec<Option<String>>, Option<String>)> {
+        let mut out = self.lookup(list);
+        let left: Vec<usize> = (0..list.len()).filter(|&i| out[i].is_none()).collect();
+        if left.is_empty() {
+            return Ok((out, None));
+        }
+        let mut cfg = self.app()?.config();
+        cfg.target = self.project.lock().unwrap().target.clone();
+        let texts: Vec<String> = left.iter().map(|&i| list[i].clone()).collect();
+        let got = Mutex::new(vec![]);
+        // «twine»: на картинке кодов движка не бывает
+        let e = translate::run("twine", &texts, &cfg, &AtomicBool::new(false), &|v| got.lock().unwrap().extend(v));
+        got.into_inner().unwrap().into_iter().for_each(|(k, t)| out[left[k]] = Some(t));
+        Ok((out, e))
+    }
+
     // ── Файлы игры ──
 
     pub fn assets(&self) -> Arc<Assets> {
@@ -645,6 +696,9 @@ impl Open {
             Engine::Rpgm => rpgm::base(&self.game.root).join("js/plugins/OctopusBridge.js").is_file(),
             Engine::Renpy => self.game.root.join("game/ob_octopus.rpy").is_file(),
             Engine::Godot => godot::installed(&self.game.root),
+            Engine::Tyrano => tyrano::installed(&self.game),
+            Engine::Wolf => wolf::installed(&self.game.root),
+            Engine::Rgss => rgss::installed(&self.game.root),
             Engine::Twine => false,
         }
     }
@@ -676,13 +730,30 @@ impl Open {
             }
             Engine::Renpy => renpy::uninstall(root),
             Engine::Godot => godot::uninstall(root),
+            Engine::Tyrano if keep => {
+                let lang = self.project.lock().unwrap().target.clone();
+                tyrano::install(&self.game, &dict, token.map(|t| app.server.url(t)).as_deref(), &lang)
+            }
+            Engine::Tyrano => tyrano::uninstall(&self.game),
+            // Скрипта в этих играх нет, перевод лежит в самих файлах
+            Engine::Wolf if !dict.is_empty() => wolf::install(&self.game, &dict),
+            Engine::Wolf => wolf::uninstall(root),
+            Engine::Rgss if keep => {
+                let lang = self.project.lock().unwrap().target.clone();
+                rgss::install(&self.game, &dict, token.is_some(), &lang)
+            }
+            Engine::Rgss => rgss::uninstall(root),
         }
     }
 
     pub fn set_shown(&self, on: bool) -> Out<()> {
         self.hidden.store(!on, Relaxed);
         let token = self.live.lock().unwrap().as_ref().map(|l| l.token.clone());
-        self.install(token.as_deref())?;
+        // Файлы этих игр заняты, пока они запущены: перевод обновится после выхода
+        let busy = token.is_some() && matches!(self.game.engine, Engine::Tyrano | Engine::Wolf | Engine::Rgss);
+        if !busy {
+            self.install(token.as_deref())?;
+        }
         self.app()?.change(|s| {
             if let Some(i) = s.games.iter_mut().find(|i| i.game.start == self.game.start) {
                 i.hidden = !on;
@@ -717,12 +788,20 @@ impl Open {
 
     fn process(self: &Arc<Self>, token: &str) -> Out<()> {
         self.install(Some(token))?;
-        let mut child = std::process::Command::new(&self.game.start)
+        let (exe, args) = if self.game.engine == Engine::Tyrano { tyrano::launch(&self.game) } else { (self.game.start.clone(), vec![]) };
+        let mut child = std::process::Command::new(exe)
+            .args(args)
             .current_dir(&self.game.root)
             .spawn()
             .map_err(|e| format!("Игра не запустилась: {e}"))?;
-        if self.game.engine == Engine::Godot {
-            // Скрипт для Godot работает не в каждой игре: говорим об этом прямо
+        if self.game.engine == Engine::Rgss {
+            if let Some(s) = self.live() {
+                let (g, root) = (self.clone(), self.game.root.clone());
+                std::thread::spawn(move || rgss::listen(root, s.clone(), || g.live().is_some_and(|l| Arc::ptr_eq(&l, &s))));
+            }
+        }
+        if matches!(self.game.engine, Engine::Godot | Engine::Tyrano | Engine::Rgss) {
+            // Скрипт для этих движков работает не в каждой игре: говорим об этом прямо
             let (g, session) = (self.clone(), self.live());
             std::thread::spawn(move || {
                 let Some(s) = session else { return };
@@ -734,7 +813,11 @@ impl Open {
                         break;
                     }
                     if sec == 25 {
-                        *g.error.lock().unwrap() = Some(godot::trouble(&g.game.root));
+                        *g.error.lock().unwrap() = Some(match g.game.engine {
+                            Engine::Tyrano => tyrano::trouble(&g.game),
+                            Engine::Rgss => rgss::trouble(&g.game.root),
+                            _ => godot::trouble(&g.game.root),
+                        });
                         told = true;
                     }
                 }
@@ -750,7 +833,8 @@ impl Open {
             let _ = child.wait();
             // Steam и похожие запускают игру через помощника: он сразу выходит,
             // а сама игра появляется позже. Даём ей время выйти на связь.
-            while start.elapsed() < Duration::from_secs(45) && g.live().is_some_and(|s| !s.met()) {
+            // Игра на Wolf RPG на связь не выходит никогда, её не ждём.
+            while g.game.engine != Engine::Wolf && start.elapsed() < Duration::from_secs(45) && g.live().is_some_and(|s| !s.met()) {
                 std::thread::sleep(Duration::from_millis(500));
             }
             while g.live().is_some_and(|s| s.connected()) {

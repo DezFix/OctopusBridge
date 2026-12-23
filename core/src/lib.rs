@@ -1,24 +1,33 @@
 //! Ядро «Феникса»: движки, файл перевода, машинный перевод, мост с игрой.
 //! Здесь нет интерфейса, всё проверяется тестами без настоящих игр.
 
+pub mod asar;
 pub mod assets;
 pub mod bridge;
 pub mod detect;
+pub mod dxa;
 pub mod files;
 pub mod font;
 pub mod godot;
 pub mod gres;
+pub mod guard;
 pub mod lang;
+pub mod marshal;
 pub mod mask;
+pub mod pack;
 pub mod pck;
 pub mod project;
 pub mod renpy;
+pub mod rgss;
 pub mod rpa;
 pub mod rpgm;
 mod smaz;
 pub mod translate;
 pub mod twine;
+pub mod tyrano;
+pub mod wolf;
 pub mod world;
+pub mod zip;
 
 pub type Res<T> = Result<T, String>;
 
@@ -43,7 +52,7 @@ pub fn langs(game: &detect::Game) -> Vec<lang::Own> {
         detect::Engine::Renpy => renpy::langs(game),
         detect::Engine::Rpgm => lang::list(&rpgm::base(&game.root)),
         detect::Engine::Godot => godot::langs(game),
-        detect::Engine::Twine => vec![],
+        _ => vec![],
     }
 }
 
@@ -54,5 +63,8 @@ pub fn extract(game: &detect::Game, from: Option<&str>) -> Res<Vec<Found>> {
         detect::Engine::Rpgm => rpgm::extract(game, from),
         detect::Engine::Godot => godot::extract(game, from),
         detect::Engine::Twine => twine::extract(game),
+        detect::Engine::Tyrano => tyrano::extract(game),
+        detect::Engine::Wolf => wolf::extract(game),
+        detect::Engine::Rgss => rgss::extract(game),
     }
 }

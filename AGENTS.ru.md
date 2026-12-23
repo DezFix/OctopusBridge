@@ -10,8 +10,8 @@
 ## 0. Что это за проект
 
 **OctopusBridge** — программа для Windows на Rust и Tauri 2. Перевод и читы для
-одиночных игр на Ren'Py, RPG Maker MV/MZ, Godot 3/4 и Twine. В планах: Unity, Wolf RPG,
-TyranoScript, AjinSyoujyo и обычные HTML-игры.
+одиночных игр на Ren'Py, RPG Maker (от XP до MZ), Wolf RPG, TyranoScript, Godot 3/4
+и Twine. В планах: Unity.
 
 - Лицензия GPL-3.0, публичный репозиторий GitHub: `DezFix/OctopusBridge`.
 - Ветка разработки — `main`. Ветка `archive/octopus-8` — замороженный снапшот
@@ -60,6 +60,9 @@ core/hooks — скрипты, которые работают внутри иг
 - Зависимости только вниз: `app` → `core` → `rpyc`.
 - Файлы с текстом игры не переписываются: перевод лежит в `ob_translation/`
   рядом с игрой, игра берёт его через хук и мост на `127.0.0.1`.
+  Исключение одно, Wolf RPG: скриптов он не выполняет, поэтому переводятся его файлы,
+  с копией и полным откатом. У RPG Maker XP/VX/Ace нет сети: его хук говорит
+  с программой через файлы в `ob_translation/live/`.
 - Хук Ren'Py работает и на Python 2, и на Python 3. Хук RPG Maker — ES5.
 - Честность важнее удобства: если чего-то нет, интерфейс пишет об этом прямо.
   Никаких заглушек, которые отчитываются об успехе.
@@ -105,6 +108,7 @@ node core/tests/hooks.mjs
 node core/tests/ui.mjs
 python core/tests/test_renpy_hook.py
 python core/tests/test_godot_hook.py
+ruby core/tests/test_rgss_hook.rb   # нужен Ruby; на сервере GitHub запускается всегда
 
 # Сборка, из папки app -> target\release\octopusbridge.exe
 cargo tauri build --no-bundle

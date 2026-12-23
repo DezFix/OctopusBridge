@@ -3,7 +3,9 @@
 
 mod clip;
 mod games;
+mod ocr;
 mod page;
+mod sensors;
 
 use games::{App, Settings};
 use ob_core::project::Status;
@@ -198,6 +200,60 @@ fn event_restore(app: A, id: String, map: u32) -> Out<()> {
     app.open(&id)?.event_restore(map)
 }
 
+/// Языки, с которых Windows умеет читать картинки: код и название.
+#[tauri::command(async)]
+fn ocr_langs() -> Vec<(String, String)> {
+    ocr::langs()
+}
+
+/// Где в Windows добавляют языки.
+#[tauri::command(async)]
+fn ocr_setup(handle: tauri::AppHandle) -> Out<()> {
+    handle.opener().open_url("ms-settings:regionlanguage", None::<&str>).map_err(|e| e.to_string())
+}
+
+fn raw<'a>(r: &'a tauri::ipc::Request) -> Out<&'a [u8]> {
+    match r.body() {
+        tauri::ipc::InvokeBody::Raw(d) => Ok(d),
+        _ => Err("Картинка не дошла до программы.".into()),
+    }
+}
+
+fn head(r: &tauri::ipc::Request, name: &str) -> String {
+    r.headers().get(name).and_then(|v| v.to_str().ok()).map(page::decode).unwrap_or_default()
+}
+
+/// Прочитать текст с картинки. Сама картинка приходит телом запроса.
+#[tauri::command(async)]
+fn ocr(request: tauri::ipc::Request) -> Out<Vec<ocr::Line>> {
+    ocr::read(raw(&request)?, &head(&request, "x-lang"))
+}
+
+#[tauri::command(async)]
+fn phrases(app: A, id: String, list: Vec<String>) -> Out<(Vec<Option<String>>, Option<String>)> {
+    app.open(&id)?.phrases(&list)
+}
+
+/// Записать в игру перерисованную картинку.
+#[tauri::command(async)]
+fn picture_save(app: A, request: tauri::ipc::Request) -> Out<()> {
+    let pack = Some(head(&request, "x-pack")).filter(|p| !p.is_empty());
+    app.open(&head(&request, "x-id"))?.assets().replace(&head(&request, "x-path"), pack.as_deref(), raw(&request)?.to_vec())
+}
+
+#[tauri::command(async)]
+fn guard(app: A, id: String, again: bool) -> Out<std::sync::Arc<ob_core::guard::Report>> {
+    Ok(app.open(&id)?.guard(again))
+}
+
+/// Страница Windows с доступом к камере или микрофону. Обычные программы там
+/// выключаются только все сразу, поэтому решает человек.
+#[tauri::command(async)]
+fn sensor_setup(handle: tauri::AppHandle, what: String) -> Out<()> {
+    let page = if what == "camera" { "ms-settings:privacy-webcam" } else { "ms-settings:privacy-microphone" };
+    handle.opener().open_url(page, None::<&str>).map_err(|e| e.to_string())
+}
+
 /// Текст из буфера обмена. Браузерный способ каждый раз спрашивает разрешение.
 #[tauri::command(async)]
 fn paste() -> String {
@@ -258,7 +314,8 @@ fn main() {
     let commands = main_only(tauri::generate_handler![
         library, add, forget, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, play, cheat,
         set_shown, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
-        places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste
+        places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
+        ocr_langs, ocr_setup, ocr, phrases, picture_save, guard, sensor_setup
     ]);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

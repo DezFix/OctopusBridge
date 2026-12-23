@@ -49,6 +49,8 @@ fn encrypted_files() {
     a.replace("img/pictures/a.rpgmvp", None, new.clone()).unwrap();
     assert_eq!(fs::read(r.join("www/img/pictures/a.rpgmvp")).unwrap(), locked(&new));
     assert_eq!(a.read("img/pictures/a.rpgmvp", None).unwrap(), new);
+    assert_eq!(a.original("img/pictures/a.rpgmvp", None).unwrap(), PNG, "правим от исходной");
+    assert_eq!(a.original("audio/se/b.ogg", None).unwrap(), b"sound");
     assert!(a.list()[2].changed);
     a.restore("img/pictures/a.rpgmvp").unwrap();
     assert_eq!(fs::read(r.join("www/img/pictures/a.rpgmvp")).unwrap(), locked(PNG));
@@ -87,7 +89,9 @@ fn renpy_archive_files() {
     assert_eq!((a.list().len(), find(&a).pack.as_deref()), (2, Some("images.rpa")));
     assert_eq!(a.read("images/bg.png", Some("images.rpa")).unwrap(), PNG);
     let before = fs::read(r.join("game/images.rpa")).unwrap();
+    let was = a.read("images/bg.png", Some("images.rpa")).unwrap();
     a.replace("images/bg.png", Some("images.rpa"), b"new".to_vec()).unwrap();
+    assert_eq!((a.original("images/bg.png", None).unwrap(), a.read("images/bg.png", None).unwrap()), (was, b"new".to_vec()));
     assert!(a.replace("../x.png", Some("images.rpa"), b"new".to_vec()).is_err());
     assert!(find(&a).pack.is_none() && find(&a).changed);
     assert_eq!(a.read("images/bg.png", None).unwrap(), b"new");
@@ -137,4 +141,31 @@ fn events_edit_and_restore() {
     ob_core::assets::restore(&world::file(r, 1)).unwrap();
     assert_eq!(fs::read(r.join("data/Map001.json")).unwrap(), was);
     assert!(files::read_backup(&world::file(r, 1)).is_err());
+}
+
+#[test]
+fn guard_renpy_and_twine() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    let g = game(r, Engine::Renpy);
+    put(r, "game/script.rpy", "label start:\n    e \"The subprocess is dead.\"\n");
+    put(r, "renpy/common/x.py", "import subprocess");
+    put(r, "lib/windows/tool.exe", "MZ");
+    put(r, "Game.exe", "MZ");
+    ob_core::renpy::install(r, Some((5000, "t")), "ru", None, None).unwrap();
+    let clean = ob_core::guard::check(&g);
+    assert!(clean.marks.is_empty() && clean.scripts == 1, "{:?}", clean.marks);
+    put(r, "game/a.rpa", archive("mods/net.rpy", b"init python:\n    import socket\n"));
+    put(r, "game/broken.rpa", "XXX");
+    let got = ob_core::guard::check(&g);
+    assert_eq!(got.marks.iter().map(|m| (m.kind, m.file.as_str(), m.line, m.level)).collect::<Vec<_>>(), [("net", "a.rpa: mods/net.rpy", 2, 1)]);
+    assert_eq!(got.unread, 1);
+
+    // Рядом с html лежат чужие файлы, их не трогаем и не считаем
+    let t = tempfile::tempdir().unwrap();
+    put(t.path(), "story.html", "<script>new WebSocket('wss://site.example')</script>");
+    put(t.path(), "private.bat", "x");
+    let g = Game { start: t.path().join("story.html"), ..game(t.path(), Engine::Twine) };
+    let got = ob_core::guard::check(&g);
+    assert_eq!((got.marks.len(), got.marks[0].kind, got.files), (1, "net", 0));
 }

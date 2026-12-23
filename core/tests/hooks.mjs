@@ -240,4 +240,42 @@ new vm.Script(readFileSync(new URL('../hooks/twine.js', import.meta.url), 'utf8'
   g.tick(); g.tick();
   assert.deepEqual(g.sent.flatMap(x => x.missed || []), ['Room %1 of %2']);
 }
+{
+  // TyranoScript: фраза разбита переносом, перевод показывается один раз и целиком
+  const sent = [], timers = [];
+  let reply = { tr: [], rev: 0, cmds: [], want: '' };
+  const w = { console, JSON, Math, Object, Date, setInterval: f => timers.push(f), setTimeout: f => timers.push(f), clearTimeout() {}, clearInterval(i) { timers[i - 1] = () => {}; },
+    document: { title: 'Rain Tale', documentElement: null, head: null, getElementById: () => null }, MutationObserver: class { observe() {} } };
+  w.window = w;
+  w.XMLHttpRequest = class { open() {} send(b) { sent.push(JSON.parse(b)); this.responseText = JSON.stringify(reply); reply = { ...reply, tr: [], cmds: [] }; this.onload(); } };
+  vm.createContext(w);
+  vm.runInContext(`var shown = [], jumps = [];
+    var TYRANO = { kag: { stat: { f: { hp: 5, met: false, bag: { key: 'red' } }, current_scenario: 'first.ks', map_label: { start: {}, gate: {} } }, variable: { sf: {}, tf: {} }, setSkip: function (v) { this.stat.is_skip = v; },
+      ftag: { array_tag: [], current_order_index: 0, nextOrder: function () {}, startTag: function (n, p) { jumps.push([n, p.storage, p.target]); },
+        master_tag: { text: { start: function (pm) { shown.push(pm.val); } } } } } };
+    function say(list) { var f = TYRANO.kag.ftag; f.array_tag = list.map(function (x) { return x === '[r]' ? { name: 'r', pm: {} } : { name: 'text', pm: { val: x } }; }); f.current_order_index = 0; f.master_tag.text.start({ val: list[0] }); return f.current_order_index; }`, w);
+  const src = readFileSync(new URL('../hooks/tyrano.js', import.meta.url), 'utf8');
+  vm.runInContext(src.replace('__LINK__', '"http://x"').replace('__LANG__', '"ru"').replace('__DICT__', () => JSON.stringify({ 'The rain began to fall.': 'Пошёл дождь.', 'Day 5': 'День 5' })), w);
+  const js = s => vm.runInContext(s, w), plain = s => JSON.parse(js(`JSON.stringify(${s})`)), tick = () => timers.slice().forEach(f => f());
+  assert.equal(js(`say(['The rain began', '[r]', 'to fall.'])`), 2, 'остаток фразы второй раз не показываем');
+  js(`say(['Day 6'])`);
+  assert.deepEqual(plain('shown'), ['Пошёл дождь.', 'День 6']);
+  // Код внутри [iscript] приходит той же меткой, его не трогаем
+  js(`TYRANO.kag.stat.is_script = true; say(['Day 7']); TYRANO.kag.stat.is_script = false`);
+  assert.equal(js('shown[2]'), 'Day 7');
+  // Незнакомая реплика ждёт перевод и показывается сразу по-русски
+  js(`say(['A new line'])`);
+  assert.equal(js('shown.length'), 3);
+  assert.ok(sent.some(b => (b.missed || []).includes('A new line')));
+  reply = { ...reply, rev: 1, want: 'vars', tr: [['A new line', 'Новая строка']] };
+  js('__octopus.run({ op: "none" })'); tick(); tick();
+  assert.equal(js('shown[3]'), 'Новая строка');
+  assert.deepEqual(plain(`__octopus.state('vars').vars.map(function (x) { return [x.name, x.value]; })`), [['f.hp', 5], ['f.bag.key', 'red']]);
+  js(`__octopus.run({ op: 'set', id: '["f","bag","key"]', value: 'blue' }); __octopus.run({ op: 'freeze', id: '["f","hp"]', on: true, value: 99 }); __octopus.run({ op: 'skip', value: true });`);
+  tick();
+  assert.deepEqual(plain('[TYRANO.kag.stat.f.bag.key, TYRANO.kag.stat.f.hp, TYRANO.kag.stat.is_skip]'), ['blue', 99, true]);
+  js(`__octopus.run({ op: 'goto', id: __octopus.state('rooms').rooms[1] })`);
+  assert.deepEqual(plain('jumps'), [['jump', 'first.ks', '*gate']]);
+}
+new vm.Script(readFileSync(new URL('../hooks/electron.js', import.meta.url), 'utf8').replace('__MAIN__', '"main.js"').replace('__LOAD__', ''));
 console.log('hooks ok');
