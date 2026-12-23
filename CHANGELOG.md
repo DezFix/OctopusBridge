@@ -4,6 +4,11 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [Unreleased]
+
+### Added
+- **Window zoom.** The magnifier in the header: 80% to 200% or "Fit the window". Ctrl with plus, minus and 0 or with the mouse wheel does the same. The choice is remembered.
+
 ## [8.0.0-alpha.2] - 2026-12-23
 
 ### Added

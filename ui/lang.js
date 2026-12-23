@@ -166,6 +166,9 @@ Windows пока не умеет читать картинки ни на одн�
 Через такие вызовы игра может делать всё, что и обычная программа. Часто так меняют окно. | Such calls let the game do anything an ordinary program can. Often they are used to change the window.
 Авторы платных плагинов часто прячут код от копирования. Прочитать его проверка не может. | Authors of paid plugins often hide code from copying. The check cannot read it.
 Обычно игра так чистит свои временные файлы. | Usually the game cleans up its temporary files this way.
+Масштаб окна | Window zoom
+По размеру окна | Fit the window
+Крупнее {0}% не поместится в это окно | More than {0}% does not fit this window
 Добавить папку игры | Add a game folder
 Добавить exe или html | Add an exe or html file
 Остановить перевод | Stop translating

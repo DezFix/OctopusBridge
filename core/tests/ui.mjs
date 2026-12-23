@@ -101,6 +101,12 @@ assert.deepEqual([load(null, 'ru').RU, load('auto', 'uk-UA').RU, load('auto', 'e
 assert.deepEqual([load(null, 'en-US').LOCALE, load(null, 'de-DE').LOCALE, load('ru', 'en-US').LOCALE], ['en-US', 'en-GB', 'ru-RU']);
 // Файлы интерфейса делят одну область имён: два одинаковых имени ломают окно целиком
 new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(m => read('ui/' + m[1])).join('\n'));
+// Масштаб: не крупнее, чем помещается, а «по размеру окна» растёт вместе с окном
+{
+  const zoomFor = vm.runInNewContext(`(${/function zoomFor[^]*?\n}/.exec(read('ui/app.js'))[0]})`);
+  assert.deepEqual([zoomFor('100', 1280, 800), zoomFor('125', 1280, 800), zoomFor('200', 1280, 800), zoomFor('200', 900, 560), zoomFor('80', 900, 560), zoomFor('200', 2560, 1440)], [100, 125, 142, 100, 80, 200]);
+  assert.deepEqual([zoomFor('auto', 1280, 800), zoomFor('auto', 1920, 1040), zoomFor('auto', 2560, 1400), zoomFor('auto', 900, 560), zoomFor('мусор', 1280, 800)], [100, 130, 175, 100, 100]);
+}
 // Каждая находка проверки игры объяснена человеку
 {
   const kinds = new Set([...read('core/src/guard.rs').split('#[cfg(test)]')[0].matchAll(/(?:\(|mark\()"([a-z]+)",\s*(?:r[#"]|&)/g)].map(m => m[1]).filter(k => k !== 'pck')), src = read('ui/guard.js').replace(/^const SENSOR.*/m, '');

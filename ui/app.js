@@ -59,11 +59,44 @@ const icon = d => `<svg viewBox="0 0 11 11" aria-hidden="true"><path d="${d}"/><
 const ICONS = {
   games: 'M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z', home: 'M2 13h12M3.5 10.5v-3M6.5 10.5v-6M9.5 10.5V6M12.5 10.5V3', text: 'M1.5 3h7M5 1.5V3M7 3c-.6 3-2.6 5-5 6M3.2 5c.8 1.8 2.2 3 4 3.8M7.5 14.5L11 6.5l3.5 8M8.7 12h4.6',
   cheats: 'M2 4h6M12 4h2M2 8h2M8 8h6M2 12h7M13 12h1M10 2.2v3.6M6 6.2v3.6M11 10.2v3.6', map: 'M1.5 4L6 2l4 2 4.5-2v10L10 14l-4-2-4.5 2zM6 2v10M10 4v10', files: 'M1.5 13V3h4.5l1.5 2h7v8z', guard: 'M8 1.5l5.5 2v4c0 3.5-2.3 5.8-5.5 7-3.2-1.2-5.5-3.5-5.5-7v-4zM5.5 8l2 2 3.2-3.7',
-  saves: 'M2 2h9.5L14 4.5V14H2zM5 2v4h5V2M4.5 14V9.5h7V14', play: 'M4 2.5l9 5.5-9 5.5z', stop: 'M3.5 3.5h9v9h-9z', settings: 'M8 1.5l5.6 3.2v6.6L8 14.5l-5.6-3.2V4.7zM8 5.7a2.3 2.3 0 100 4.6 2.3 2.3 0 000-4.6z'
+  zoom: 'M7 2.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM10.3 10.3L14 14M5 7h4M7 5v4', saves: 'M2 2h9.5L14 4.5V14H2zM5 2v4h5V2M4.5 14V9.5h7V14', play: 'M4 2.5l9 5.5-9 5.5z', stop: 'M3.5 3.5h9v9h-9z', settings: 'M8 1.5l5.6 3.2v6.6L8 14.5l-5.6-3.2V4.7zM8 5.7a2.3 2.3 0 100 4.6 2.3 2.3 0 000-4.6z'
 };
 const ic = k => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`;
+/* Масштаб. Хранится выбор человека, а на деле крупнее не становится, чем позволяет окно:
+   иначе в маленьком окне кнопки уехали бы за край. */
+const ZOOMS = [80, 90, 100, 110, 125, 150, 175, 200];
+// При смене языка страница загружается заново, а масштаб окна остаётся: помним его до закрытия программы
+const Z = { want: localStorage.getItem('zoom') || '100', now: +sessionStorage.getItem('zoom') || 100 };
+/** Процент для окна w на h точек. Расчётный размер 1280 на 800, наименьший 900 на 560. */
+function zoomFor(want, w, h) {
+  const top = Math.min(w / 900, h / 560) * 100, auto = Math.floor(Math.min(w / 1280, h / 800) * 20) * 5;
+  return Math.round(Math.max(80, Math.min(200, top, want === 'auto' ? Math.max(100, auto) : +want || 100)));
+}
+const winSize = () => [innerWidth * Z.now / 100, innerHeight * Z.now / 100];
+async function zoomApply() {
+  if (zoomApply.busy) return;
+  const v = zoomFor(Z.want, ...winSize());
+  // Размер страницы целый, а процент дробный: на один процент туда-сюда не дёргаемся
+  if (v === Z.now || Math.abs(v - Z.now) < 2 && !ZOOMS.includes(v)) return;
+  zoomApply.busy = true;
+  const width = innerWidth;
+  try { await window.__TAURI__.webview.getCurrentWebview().setZoom(v / 100); Z.now = v; sessionStorage.setItem('zoom', v); } catch (e) { toast(e); }
+  // Размер страницы меняется чуть позже ответа: до этого считать окно нельзя
+  for (let i = 0; i < 20 && innerWidth === width; i++) await new Promise(r => setTimeout(r, 15));
+  zoomApply.busy = false;
+  const l = $('#zoom b'); if (l) l.textContent = Z.now + '%';
+  // Пока меняли масштаб, окно могли растянуть
+  if (Z.now === v) zoomApply();
+}
+function zoomSet(v) { Z.want = String(v); localStorage.setItem('zoom', Z.want); return zoomApply(); }
+/** Следующий размер крупнее или мельче текущего. */
+const zoomStep = d => zoomSet((d > 0 ? ZOOMS.find(z => z > Z.now) : ZOOMS.findLast(z => z < Z.now)) || Z.now);
+function zoomMenu() {
+  const r = $('#zoom').getBoundingClientRect(), big = zoomFor(200, ...winSize());
+  menu(r.left, r.bottom, [[tx`По размеру окна`, () => zoomSet('auto'), { on: Z.want === 'auto' }], '-', ...ZOOMS.map(z => [z + '%', () => zoomSet(z), { on: Z.want === String(z), off: z > big, key: z === 100 ? 'Ctrl 0' : '' }]), ...(big < 200 ? ['-', tx`Крупнее ${big}% не поместится в это окно`] : [])]);
+}
 function capbar(title, act = '', tabs = '', p = 100, back = !!id) {
-  const html = `${back ? `<button id="toall" data-a="home">${ic('games')}${tx`Все игры`}</button>` : ''}<div id="logo" data-tauri-drag-region>${oct(p)}<span>${esc(title)}</span></div>${tabs}<div class="drag" data-tauri-drag-region></div><div class="act">${act}</div>
+  const html = `${back ? `<button id="toall" data-a="home">${ic('games')}${tx`Все игры`}</button>` : ''}<div id="logo" data-tauri-drag-region>${oct(p)}<span>${esc(title)}</span></div>${tabs}<div class="drag" data-tauri-drag-region></div><div class="act">${act}<button id="zoom" data-a="zoom" aria-haspopup="menu" title="${tx`Масштаб окна`}" aria-label="${tx`Масштаб окна`}">${ic('zoom')}<b class="n">${Z.now}%</b></button></div>
     <button class="win" data-a="min" aria-label="${tx`Свернуть`}">${icon('M1 6h9')}</button><button class="win" data-a="max" aria-label="${tx`Развернуть`}">${icon('M1.5 1.5h8v8h-8z')}</button><button class="win x" data-a="close" aria-label="${tx`Закрыть`}">${icon('M1 1l9 9M10 1l-9 9')}</button>`;
   if (capbar.last !== html) { capbar.last = html; $('#head').innerHTML = html; }
 }
@@ -327,7 +360,7 @@ async function setting(name, value) {
 /* ── Нажатия ── */
 const A = {
   home, settings: async () => { if (await leave()) settings(); },
-  min: () => win().minimize(), max: () => win().toggleMaximize(), close: async () => { if (await leave()) win().close(); },
+  zoom: zoomMenu, min: () => win().minimize(), max: () => win().toggleMaximize(), close: async () => { if (await leave()) win().close(); },
   back: () => { shape = ''; $('#foot').innerHTML = ''; tick(); },
   folder: async () => { const p = await window.__TAURI__.dialog.open({ directory: true, title: tx`Папка игры` }); if (p) add(p); },
   file: async () => { const p = await window.__TAURI__.dialog.open({ title: tx`Файл игры`, filters: [{ name: tx`Игра`, extensions: ['exe', 'html', 'htm'] }] }); if (p) add(p); },
@@ -399,10 +432,20 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'gold') return e.target.blur();
   // Клавиши браузера здесь ни к чему: обновление страницы сбросило бы окно
   if (e.key === 'F5' || (e.ctrlKey && ['KeyR', 'KeyP', 'KeyU', 'KeyG', 'KeyJ'].includes(e.code)) || (e.altKey && /Arrow(Left|Right)/.test(e.key))) e.preventDefault();
+  if (e.ctrlKey && !e.altKey && ['Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract', 'Digit0', 'Numpad0'].includes(e.code)) {
+    e.preventDefault();
+    if (/0$/.test(e.code)) zoomSet(100); else zoomStep(/Equal|Add/.test(e.code) ? 1 : -1);
+  }
   if (e.ctrlKey && e.code === 'KeyF') { e.preventDefault(); const q = $('#main input[type=search]'); q?.focus(); q?.select(); }
   if (e.ctrlKey && id && /^Digit[1-9]$/.test(e.code) && TABS[game.engine][+e.code[5] - 1]) { e.preventDefault(); openTab(TABS[game.engine][+e.code[5] - 1]); }
 });
-addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+addEventListener('wheel', e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  if (e.deltaY && !e.target.closest('#mapbox')) zoomStep(-e.deltaY);
+}, { passive: false });
+addEventListener('resize', zoomApply);
+zoomApply();
 addEventListener('resize', () => document.querySelectorAll('.grid').forEach(g => g._g && gridLines(g)));
 
 (async () => {
