@@ -208,4 +208,17 @@ for s in ("Score: 10", "Score: 11", "[name]", "{#file_time}Monday, 5", "{b}{/b}"
 assert m.box["missed"] == ["Score: {0}"], m.box["missed"]
 m.learn(u"Score: {0}", u"Счёт: {0}")
 assert m.find("Score: 1,250") == "Счёт: 1,250"
+# Игра в окне: ставим сразу и ещё раз после запуска, иначе верх возьмёт значение автора
+r.config.start_callbacks = []
+r.game.preferences.fullscreen = True
+del r._ob_octopus
+m.start()
+assert r.game.preferences.fullscreen and not r.config.start_callbacks
+os.environ["OCTOPUS_WINDOWED"] = "1"
+del r._ob_octopus
+m.start()
+assert r.game.preferences.fullscreen is False
+r.game.preferences.fullscreen = True
+r.config.start_callbacks[0]()
+assert r.game.preferences.fullscreen is False
 print("renpy hook ok")

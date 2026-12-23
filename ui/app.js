@@ -22,8 +22,8 @@ const LOCAL = [
 ];
 const isLocal = u => /^\w+:\/\/(localhost|127\.|192\.168\.|10\.)/.test(u);
 let models = { url: '', list: [], error: '' };
-const TABS = { rpgmaker: ['home', 'text', 'cheats', 'map', 'files', 'guard'], renpy: ['home', 'text', 'cheats', 'files', 'guard'], godot: ['home', 'text', 'cheats', 'files', 'guard'], twine: ['home', 'text', 'cheats', 'saves', 'files', 'guard'], tyrano: ['home', 'text', 'cheats', 'files', 'guard'], rgss: ['home', 'text', 'cheats', 'files', 'guard'], wolf: ['home', 'text', 'files', 'guard'] };
-const TITLES = { home: tx`Обзор`, text: tx`Перевод`, cheats: tx`Читы`, map: tx`Карта`, files: tx`Файлы`, guard: tx`Безопасность`, saves: tx`Сохранения` };
+const TABS = { rpgmaker: ['home', 'text', 'pics', 'cheats', 'map', 'files', 'guard'], renpy: ['home', 'text', 'pics', 'cheats', 'files', 'guard'], godot: ['home', 'text', 'cheats', 'files', 'guard'], twine: ['home', 'text', 'pics', 'cheats', 'saves', 'files', 'guard'], tyrano: ['home', 'text', 'pics', 'cheats', 'files', 'guard'], rgss: ['home', 'text', 'pics', 'cheats', 'files', 'guard'], wolf: ['home', 'text', 'pics', 'files', 'guard'] };
+const TITLES = { home: tx`Обзор`, text: tx`Перевод`, pics: tx`Картинки`, cheats: tx`Читы`, map: tx`Карта`, files: tx`Файлы`, guard: tx`Безопасность`, saves: tx`Сохранения` };
 const STATUS = { new: tx`Ждёт`, done: tx`Готово`, edited: tx`Исправлено`, skip: tx`Пропущено`, broken: tx`Коды потеряны` };
 
 let cfg = null, id = null, game = null, st = null, tab = 'home', shape = '', timer = 0;
@@ -59,7 +59,7 @@ const icon = d => `<svg viewBox="0 0 11 11" aria-hidden="true"><path d="${d}"/><
 const ICONS = {
   games: 'M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z', home: 'M2 13h12M3.5 10.5v-3M6.5 10.5v-6M9.5 10.5V6M12.5 10.5V3', text: 'M1.5 3h7M5 1.5V3M7 3c-.6 3-2.6 5-5 6M3.2 5c.8 1.8 2.2 3 4 3.8M7.5 14.5L11 6.5l3.5 8M8.7 12h4.6',
   cheats: 'M2 4h6M12 4h2M2 8h2M8 8h6M2 12h7M13 12h1M10 2.2v3.6M6 6.2v3.6M11 10.2v3.6', map: 'M1.5 4L6 2l4 2 4.5-2v10L10 14l-4-2-4.5 2zM6 2v10M10 4v10', files: 'M1.5 13V3h4.5l1.5 2h7v8z', guard: 'M8 1.5l5.5 2v4c0 3.5-2.3 5.8-5.5 7-3.2-1.2-5.5-3.5-5.5-7v-4zM5.5 8l2 2 3.2-3.7',
-  zoom: 'M7 2.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM10.3 10.3L14 14M5 7h4M7 5v4', saves: 'M2 2h9.5L14 4.5V14H2zM5 2v4h5V2M4.5 14V9.5h7V14', play: 'M4 2.5l9 5.5-9 5.5z', stop: 'M3.5 3.5h9v9h-9z', settings: 'M8 1.5l5.6 3.2v6.6L8 14.5l-5.6-3.2V4.7zM8 5.7a2.3 2.3 0 100 4.6 2.3 2.3 0 000-4.6z'
+  pics: 'M2 3h12v10H2zM2 11l3.5-3.5 3 3 2-2L14 12M10.5 5.5h.01', words: 'M3 2.5h8.5a1.5 1.5 0 011.5 1.5v9.5H4.5A1.5 1.5 0 013 12zM3 12a1.5 1.5 0 011.5-1.5H13M6 5.5h4', zoom: 'M7 2.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM10.3 10.3L14 14M5 7h4M7 5v4', saves: 'M2 2h9.5L14 4.5V14H2zM5 2v4h5V2M4.5 14V9.5h7V14', play: 'M4 2.5l9 5.5-9 5.5z', stop: 'M3.5 3.5h9v9h-9z', settings: 'M8 1.5l5.6 3.2v6.6L8 14.5l-5.6-3.2V4.7zM8 5.7a2.3 2.3 0 100 4.6 2.3 2.3 0 000-4.6z'
 };
 const ic = k => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`;
 /* Масштаб. Хранится выбор человека, а на деле крупнее не становится, чем позволяет окно:
@@ -145,7 +145,7 @@ async function openGame(v) {
   // Всё, что относилось к прошлой игре
   N = structuredClone(NAMES0); I.ev = null; I.sent = ''; I.tr.clear(); seenVals.clear();
   Object.assign(M, { list: null, id: 0, data: null, base: null, sel: null, asked: undefined, wait: false, gen: M.gen + 1, follow: true }); M.img.clear();
-  Object.assign(X, { list: null, byName: null, wait: null, dir: '', q: '', kind: '', cur: null });
+  Object.assign(X, { list: null, show: null, byName: null, wait: null, dir: '', q: '', kind: '', cur: null });
   Object.assign(T, { q: '', f: 'all', place: '', cur: null });
   if (g.engine === 'rpgmaker') loadNames();
   G.list = []; G.from = null;
@@ -184,7 +184,7 @@ async function tick() {
 function draw() {
   if (!st || shape === 'settings') return;
   const live = st.connected && st.state || {};
-  ({ home: overview, text: sheet, cheats, map: mapView, files: filesView, guard: guardView, saves })[tab](live);
+  ({ home: overview, text: sheet, cheats, map: mapView, pics: picsView, files: filesView, guard: guardView, saves })[tab](live);
 }
 function paint(key, html) {
   if (shape === key) return false;
@@ -220,13 +220,14 @@ async function setFrom(code) {
 }
 function overview() {
   const s = st.stats, p = pct(s), left = s.fresh + s.broken, ready = !left && (s.done || s.total);
-  const key = 'home' + JSON.stringify([st.busy, st.busy || s, st.error, st.hidden, st.running, cfg.target, cfg.provider, G, guardLine()]);
+  const key = 'home' + JSON.stringify([st.busy, st.busy || s, st.error, st.hidden, st.running, st.mouse, cfg.windowed, cfg.target, cfg.provider, G, guardLine()]);
   if (paint(key, `<div class="split"><div class="side pad">${oct(p)}<h1 id="pc" class="n"></h1><p class="s" id="cn"></p>
     ${st.error ? `<p class="note s">${esc(told(st.error))}</p>` : ''}
     ${G.list.length > 1 ? `<label class="f">${tx`Язык игры, с которого переводим`}<select data-from ${st.busy || st.running || G.busy ? 'disabled' : ''}>${options(G.list.map(l => [l.code, esc(told(l.name))]), G.from)}</select></label><p class="mist s">${madeByAuthor() ? tx`Этот перевод уже сделал автор игры, и программа включит его. Переведём только то, что он пропустил.` : tx`Автор вложил несколько языков. Игра будет показывать выбранный, остальные не трогаем.`}</p>` : ''}
     <div class="pick"><label class="f">${tx`Перевести на`}<select data-set="target" ${st.busy ? 'disabled' : ''}>${options(LANGS, cfg.target)}</select></label><label class="f">${tx`Переводчик`}<select data-set="provider" ${st.busy ? 'disabled' : ''}>${options(ENGINES, cfg.provider)}</select></label></div>
     ${['renpy', 'godot'].includes(game.engine) ? `<label class="f">${tx`Шрифт в игре`}<select data-font ${st.running ? 'disabled' : ''}>${options([...FONTS, ...(G.font?.startsWith('font.') ? [[G.font, tx`Свой файл`]] : []), ['own', G.font?.startsWith('font.') ? tx`Выбрать другой файл…` : tx`Выбрать свой файл…`]], G.font || '')}</select></label>` : ''}${cfg.provider === 'ai' ? `<div><button class="link" data-a="settings">${tx`Выбрать сервис и модель ИИ`}</button></div>` : ''}
     ${st.busy ? `<button class="big" data-a="stop">${ic('stop')}${tx`Остановить перевод`}</button>` : ready ? `<button class="go big" data-a="play" ${st.running ? 'disabled' : ''}>${ic('play')}${tx`Играть`}</button>` : `<button class="go big" data-a="translate">${ic('text')}${s.done ? tx`Продолжить перевод` : tx`Перевести игру`}</button>`}
+    ${['twine', 'rgss'].includes(game.engine) ? '' : `<label class="chk"><input type="checkbox" data-set="windowed" ${cfg.windowed ? 'checked' : ''}>${tx`Открывать игры в окне, а не на весь экран`}</label>`}${game.engine === 'wolf' ? `<label class="chk"><input type="checkbox" data-mouse ${st.mouse ? 'checked' : ''} ${st.running || st.busy ? 'disabled' : ''}>${tx`Мышь: листать текст и выбирать ответы`}</label>` : ''}
     ${game.engine === 'wolf' ? `<p class="mist s">${tx`Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет.`}</p>` : ''}
     <div class="row">${s.done && !st.busy ? `<button data-a="translate">${tx`Поискать новый текст`}</button>` : ''}${game.engine === 'twine' ? (s.done ? `<button data-a="export">${tx`Сохранить отдельной игрой`}</button>` : '') : s.done ? `<button data-a="${st.hidden ? 'show' : 'hide'}">${st.hidden ? tx`Вернуть перевод в игру` : tx`Убрать перевод из игры`}</button>` : ''}<button data-a="reveal">${ic('files')}${tx`Папка игры`}</button></div>${guardLine()}</div>
     <div class="pane grow"><div class="bar"><h2>${tx`Где в игре текст`}</h2><span class="mist s">${tx`Двойной щелчок открывает строки этого места`}</span><span class="grow"></span>${s.skipped ? `<button data-filter-open="skip">${tx`Служебные строки: ${num(s.skipped)}`}</button>` : ''}</div><div id="g"></div></div></div>`)) overview.at = 0;
@@ -249,7 +250,7 @@ function showPlace(name) { Object.assign(T, { place: name, q: '', f: 'all' }); o
 const T = { q: '', f: 'all', place: '', total: 0, rows: new Map(), cur: null, gen: 0, busy: new Set() };
 const TCOLS = [{ t: NO, w: '62px', num: true, cls: 'mist', html: (x, n) => `<span>${n + 1}</span>` }, { t: tx`Оригинал`, k: 'src' }, { t: tx`Перевод`, k: 'tr', area: true, keep: true, set: saveRow }, { t: tx`Место`, w: '150px', get: x => placed(x.place), cls: 'mist' }, { t: tx`Статус`, w: '112px', html: x => STATUS[x.status], cls: x => x.status }];
 function sheet() {
-  if (paint('text', `<div class="view"><div class="bar"><input id="q" type="search" aria-label="${tx`Поиск по строкам`}" placeholder="${tx`Найти в оригинале и переводе`}">${chips('f', [['all', tx`Все`], ['new', tx`Без перевода`], ['done', tx`Готовые`], ['edited', tx`Исправленные`], ['skip', tx`Служебные`]], T.f)}<button data-place id="pl"></button><span class="mist s n" id="count"></span></div><div id="g"></div><div class="full" id="full"></div></div>`)) {
+  if (paint('text', `<div class="view"><div class="bar"><input id="q" type="search" aria-label="${tx`Поиск по строкам`}" placeholder="${tx`Найти в оригинале и переводе`}">${chips('f', [['all', tx`Все`], ['new', tx`Без перевода`], ['done', tx`Готовые`], ['edited', tx`Исправленные`], ['skip', tx`Служебные`]], T.f)}<button data-place id="pl"></button><span class="mist s n" id="count"></span><span class="grow"></span><button data-lexopen="game">${ic('words')}${tx`Словарь`}</button></div><div id="g"></div><div class="full" id="full"></div></div>`)) {
     $('#q').value = T.q;
     reload();
   } else if (!$('#g')._g?.edit && T.was !== JSON.stringify(st.stats)) reload(true);
@@ -314,6 +315,7 @@ async function saves() {
 function settings() {
   clearTimeout(timer);
   const back = id;
+  LEX.on = false;
   shape = 'settings';
   capbar(tx`Настройки`, `<button class="go" data-a="${back ? 'back' : 'home'}">${tx`Готово`}</button>`);
   $('#foot').innerHTML = `<span>${tx`Настройки сохраняются сразу`}</span>`;
@@ -328,8 +330,8 @@ function settings() {
       ${near ? `<p class="mist s">${tx`Ключ не нужен. Запустите ${mine ? mine[0] : tx`программу`} и загрузите модель.`}${mine ? ` <button class="link s" data-url="${mine[3]}">${tx`Скачать ${mine[0]}`}</button>` : ''}</p>` : `<label class="f">${tx`Ключ`}<input type="password" id="key" autocomplete="off" placeholder="${cfg.has_key ? tx`Сохранён. Вставьте новый, чтобы заменить` : tx`Вставьте ключ`}"></label><div class="row"><button data-key>${tx`Сохранить ключ`}</button>${mine ? `<button class="link" data-url="${mine[3]}">${tx`Получить ключ`}</button>` : ''}${cfg.has_key ? `<button class="link" data-key-del>${tx`Удалить ключ`}</button>` : ''}</div><p class="mist s">${tx`Ключ лежит в хранилище паролей Windows, у каждого сервиса свой.`}</p>`}
       <label class="f">${tx`Модель`}${list.length ? `<select data-set="ai_model">${options(known.map(m => [esc(m), esc(m) || tx`Выберите модель`]), esc(cfg.ai_model))}</select>` : `<input data-set="ai_model" value="${esc(cfg.ai_model)}" placeholder="${tx`Название модели`}">`}</label>
       ${models.url === cfg.ai_url && models.error ? `<p class="note s">${esc(told(models.error))}</p>` : ''}<div class="row"><button data-models>${list.length ? tx`Обновить список моделей` : tx`Показать модели`}</button></div></section>
-    <section><h2>${tx`Свой словарь`}</h2><p class="mist s">${tx`Имена и слова, которые всегда переводятся одинаково. По одному на строку: Anna = Анна`}</p><textarea id="gloss" rows="8" aria-label="${tx`Словарь`}">${esc(cfg.glossary.map(p => p.join(' = ')).join('\n'))}</textarea></section>
-    <section><h2>${tx`Программа`}</h2><label class="f">${tx`Язык программы`}<select data-ui>${options([['auto', tx`Авто, как в Windows`], ['ru', 'Русский'], ['en', 'English']], UI)}</select></label><p>${tx`Бесплатная, с открытым кодом, лицензия GPL-3.0.`}</p><div class="row"><button data-url="https://github.com/DezFix/OctopusBridge">${tx`Код на GitHub`}</button><button data-url="https://ko-fi.com/dezfix">${tx`Поддержать на Ko-fi`}</button></div></section></div>`;
+    <section><h2>${tx`Мой словарь`}</h2><p class="mist s">${tx`Имена и названия, которые всегда переводятся одинаково`}</p><div class="row"><button data-lexopen="settings">${ic('words')}${tx`Открыть словарь: ${num(cfg.glossary.length)}`}</button></div><label class="chk"><input type="checkbox" data-set="ready_words" ${cfg.ready_words ? 'checked' : ''}>${tx`Использовать готовые слова`}</label><p class="mist s">${tx`«Новая игра», «Продолжить», «Сохранить» и другие пункты меню переводятся сразу верно, без переводчика.`}</p></section>
+    <section><h2>${tx`Программа`}</h2><label class="f">${tx`Язык программы`}<select data-ui>${options([['auto', tx`Авто, как в Windows`], ['ru', 'Русский'], ['en', 'English']], UI)}</select></label><label class="chk"><input type="checkbox" data-set="windowed" ${cfg.windowed ? 'checked' : ''}>${tx`Открывать игры в окне, а не на весь экран`}</label><p>${tx`Бесплатная, с открытым кодом, лицензия GPL-3.0.`}</p><div class="row"><button data-url="https://github.com/DezFix/OctopusBridge">${tx`Код на GitHub`}</button><button data-url="https://ko-fi.com/dezfix">${tx`Поддержать на Ko-fi`}</button></div></section></div>`;
 }
 /** Список моделей спрашиваем у самого сервиса: он всегда свежий. */
 async function loadModels() {
@@ -337,7 +339,7 @@ async function loadModels() {
   try { models = { url, list: await call('ai_models'), error: '' }; } catch (e) { models = { url, list: [], error: String(e) }; }
   if (url !== cfg.ai_url) return;
   if (!cfg.ai_model && isLocal(url) && models.list.length) await setting('ai_model', models.list[0]);
-  if (shape === 'settings') settings();
+  if (shape === 'settings' && !LEX.on) settings();
 }
 async function pickAi(url) {
   const p = [...CLOUD, ...LOCAL].find(x => x[1] === url), { has_key, ...old } = cfg;
@@ -417,8 +419,8 @@ document.addEventListener('change', async e => {
   }
   else if ('from' in d) setFrom(t.value);
   else if ('font' in d) setFont(t.value);
-  else if (d.set) { await setting(d.set, t.value); if (d.set === 'provider' && shape === 'settings') settings(); }
-  else if (t.id === 'gloss') setting('glossary', t.value.split('\n').map(l => l.split('=').map(s => s.trim())).filter(p => p.length === 2 && p[0] && p[1]));
+  else if ('mouse' in d) { if (await run('set_mouse', { id, on: t.checked }) !== undefined) toast(t.checked ? tx`Мышь включится при следующем запуске игры` : tx`Мышь выключена`); shape = ''; tick(); }
+  else if (d.set) { await setting(d.set, t.type === 'checkbox' ? t.checked : t.value); if (d.set === 'provider' && shape === 'settings') settings(); }
   else if ('kind' in d) { kindOf = t.value; draw(); }
   else if (d.show) { M.show[d.show] = t.checked; drawMap(); }
   else if ('follow' in d) { M.follow = t.checked; M.asked = 0; draw(); }

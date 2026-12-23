@@ -20,7 +20,6 @@ function loadFiles(again) {
 }
 function filesView() {
   if (!X.list) { paint('filesw', `<p class="empty">${tx`Читаем список файлов.`}</p>`); loadFiles().then(() => { if (tab === 'files' && X.list) draw(); }); return; }
-  if (P.on && P.g === id && X.show) return picView();
   if (paint('files', `<div class="view"><div class="bar"><input id="xq" type="search" aria-label="${tx`Найти файл`}" placeholder="${tx`Найти файл`}"><select data-xkind aria-label="${tx`Вид файлов`}">${options([['', tx`Все виды`], ['image', tx`Картинки`], ['audio', tx`Звук`], ['video', tx`Видео`], ['font', tx`Шрифты`], ['text', tx`Текст`], ['changed', tx`Заменённые`]], X.kind)}</select>
       <div class="chips"><button data-tiles="" aria-pressed="${!X.tiles}">${tx`Список`}</button><button data-tiles="1" aria-pressed="${X.tiles}">${tx`Плитка`}</button></div><span class="mist s n" id="count"></span><span class="grow"></span>${game.engine === 'godot' ? '' : `<button data-xpics>${tx`Перевести картинки`}</button>`}<button data-xsave>${tx`Сохранить всё из списка`}</button><button data-xnew>${tx`Обновить`}</button></div>
     <div class="split"><div class="pane" ${wide('dirs', 230)}><div id="gd"></div></div>${grip(1)}<div class="pane grow" id="mid"></div>${grip(-1)}<div class="pane" id="xview" ${wide('xview', 420)}></div></div></div>`)) { $('#xq').value = X.q; X.shown = ''; }
@@ -91,7 +90,7 @@ document.addEventListener('click', e => {
   if (d.x) { pickFile(X.show[+d.x]); b.classList.add('cur'); }
   else if (d.f) FILE[d.f](X.cur);
   else if ('xsave' in d) saveFiles(X.show);
-  else if ('xpics' in d) picOpen();
+  else if ('xpics' in d) { P.dir = X.dir; picOpen(); }
   else if ('xnew' in d) again();
   else if ('tiles' in d) { X.tiles = !!d.tiles; shape = ''; draw(); }
   else if ('fit' in d) { X.fit = !X.fit; preview(); }

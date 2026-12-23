@@ -15,7 +15,7 @@ macro_rules! rx {
 }
 
 const PLUGIN: &str = "OctopusBridge";
-const HOOK: &str = include_str!("../hooks/rpgmaker.js");
+const HOOK: &str = concat!(include_str!("../hooks/window.js"), "\n", include_str!("../hooks/rpgmaker.js"));
 
 /// Где лежат `js` и `data`. MV кладёт их в `www`, MZ в корень,
 /// а сборки на NW.js и Electron ещё и в свою папку.

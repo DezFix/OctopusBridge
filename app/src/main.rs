@@ -110,6 +110,28 @@ fn set_shown(app: A, id: String, on: bool) -> Out<()> {
 }
 
 #[tauri::command(async)]
+fn set_mouse(app: A, id: String, on: bool) -> Out<()> {
+    app.open(&id)?.set_mouse(on)
+}
+
+/// Готовые слова меню для языка перевода.
+#[tauri::command(async)]
+fn ready_words(target: String) -> Vec<(String, String)> {
+    ob_core::words::ready(&target)
+}
+
+#[tauri::command(async)]
+fn words_load(path: PathBuf) -> Out<Vec<(String, String)>> {
+    let list = ob_core::words::parse(&ob_core::files::read_text(&path)?);
+    if list.is_empty() { Err("В файле нет пар «слово = перевод».".into()) } else { Ok(list) }
+}
+
+#[tauri::command(async)]
+fn words_save(path: PathBuf, list: Vec<(String, String)>) -> Out<()> {
+    ob_core::files::atomic_write(&path, ob_core::words::text(&list).as_bytes())
+}
+
+#[tauri::command(async)]
 fn export(app: A, id: String) -> Out<String> {
     app.open(&id)?.export()
 }
@@ -313,7 +335,7 @@ fn main_only(commands: impl Fn(Invoke<tauri::Wry>) -> bool) -> impl Fn(Invoke<ta
 fn main() {
     let commands = main_only(tauri::generate_handler![
         library, add, forget, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, play, cheat,
-        set_shown, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
+        set_shown, set_mouse, ready_words, words_load, words_save, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
         places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
         ocr_langs, ocr_setup, ocr, phrases, picture_save, guard, sensor_setup
     ]);

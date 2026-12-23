@@ -25,6 +25,7 @@
 - **Leaves the game text alone.** The translation is stored in `ob_translation` next to the game, not written into its files. Wolf RPG is the one exception, see below.
 - **Free translators, no keys.** Google, Yandex and Bing, switched automatically. Any OpenAI-compatible AI service is optional.
 - **A table you can edit.** Original, translation, place and status, with editing right in the cell.
+- **Your own glossary.** Names stay the same everywhere; import and export as a file. Common menu items are translated right out of the box.
 - **Cheats while the game runs.** Money, items, variables, switches, scenes, speed and more, depending on the engine.
 - **Game files and maps.** View, export and replace images, sound and fonts. RPG Maker maps are drawn with their events, which you can edit.
 - **Text on pictures, without AI.** The program finds pictures with text, translates it, erases the old lettering and draws the new one. You see "before" and "after" and confirm every picture.
@@ -41,7 +42,7 @@
 | Twine | SugarCube; Harlowe, Chapbook and Snowman not yet |
 | RPG Maker XP, VX and VX Ace | not yet |
 | TyranoScript, TyranoBuilder, AjinSyoujyo | not yet |
-| Wolf RPG Editor | not yet |
+| Wolf RPG Editor | one game so far, version 2.23 |
 
 "Not yet" means the engine works on made-up games in tests, and nobody has checked a real one.
 
@@ -49,7 +50,7 @@
 
 - **RPG Maker XP, VX, VX Ace:** live translation and cheats. There is no map tab for them. One small loader is added to the game scripts and removed on request.
 - **TyranoScript:** live translation and cheats, also when the game is packed in `app.asar`, `package.nw` or its own exe. Recent Electron builds may forbid outside files, then the program says it could not connect.
-- **Wolf RPG:** the translation is written into the game files, the originals are kept and come back with one button. There are no cheats and no live translation. Games protected by the author (Wolf RPG Pro) are not supported.
+- **Wolf RPG:** the translation is written into the game files, the originals are kept and come back with one button. There are no cheats and no live translation. The mouse can be turned on for messages and choices. Games protected by the author (Wolf RPG Pro) are not supported.
 
 **Planned, not supported yet:** Unity. For now it is only in the old version 7.36.
 

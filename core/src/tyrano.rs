@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-const HOOK: &str = include_str!("../hooks/tyrano.js");
+const HOOK: &str = concat!(include_str!("../hooks/window.js"), "\n", include_str!("../hooks/tyrano.js"));
 const SHIM: &str = include_str!("../hooks/electron.js");
 const JS: &str = "ob_octopus.js";
 const SHIM_JS: &str = "ob_octopus_main.js";

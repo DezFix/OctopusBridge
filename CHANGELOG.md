@@ -8,6 +8,15 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ### Added
 - **Window zoom.** The magnifier in the header: 80% to 200% or "Fit the window". Ctrl with plus, minus and 0 or with the mouse wheel does the same. The choice is remembered.
+- **Games open in a window.** One checkbox for Wolf RPG, RPG Maker MV/MZ, Ren'Py, Godot and TyranoScript, on by default. The setting of the game comes back after you quit, and full screen still works from inside the game.
+- **Mouse in Wolf RPG.** The engine can advance text and pick answers with the mouse, but authors rarely turn it on. A checkbox on the Overview tab does it. Walking and home-made menus still need the keyboard. Wolf RPG 3.5 is not supported.
+- **Pictures tab.** Translating pictures moved out of Files into its own tab, with a choice of folder.
+- **My glossary** is a separate screen with a table, search, import and export.
+- **Ready-made menu words.** "New Game", "Continue", "Save" and about 80 more menu items are translated correctly without a translator: from English, Japanese and Chinese into Russian, Ukrainian and English. Your own words come first.
+
+### Fixed
+- **Wolf RPG games in a folder with Russian letters** stopped with "Cannot locate basic info data". The program now starts them through a short Latin path; the game stays where it is.
+- Wolf RPG: old copies made by the editor (`AutoBackup`) are no longer read or translated.
 
 ## [8.0.0-alpha.2] - 2026-12-23
 

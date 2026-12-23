@@ -643,6 +643,14 @@ def loop():
         time.sleep(0.3)
 
 
+def windowed():
+    # Человек просил открыть игру в окне. Клавиша F в игре работает по-прежнему
+    try:
+        renpy.game.preferences.fullscreen = False
+    except Exception:
+        pass
+
+
 def start():
     if getattr(renpy, "_ob_octopus", False):
         return
@@ -651,6 +659,13 @@ def start():
         load()
     except Exception:
         pass
+    if os.environ.get("OCTOPUS_WINDOWED"):
+        # Второй раз после запуска: значение автора по умолчанию движок ставит позже нас
+        windowed()
+        try:
+            renpy.config.start_callbacks.append(windowed)
+        except Exception:
+            pass
     hook_text()
     for hook in (hook_names, hook_screen):
         try:

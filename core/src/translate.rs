@@ -3,7 +3,7 @@
 //! забирает следующий.
 
 use crate::mask::{self, Masked};
-use crate::Res;
+use crate::{words, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -37,6 +37,8 @@ pub struct Config {
     pub ai_key: String,
     /// Имена и термины, которые всегда переводятся одинаково.
     pub glossary: Vec<(String, String)>,
+    /// Пункты меню брать из готового набора, а не у переводчика.
+    pub ready: bool,
 }
 
 fn agent() -> &'static ureq::Agent {
@@ -134,6 +136,10 @@ pub fn run(
     };
     let mut ready = vec![];
     for (i, m) in masked.iter().enumerate() {
+        if let Some(t) = known(&texts[i], cfg) {
+            ready.push((i, t));
+            continue;
+        }
         if m.is_empty() {
             // Только коды или только слово из словаря: сеть не нужна
             ready.push((i, mask::unmask(m, &m.text).unwrap_or_else(|| texts[i].clone())));
@@ -170,7 +176,7 @@ pub fn run(
             s.spawn(|| {
                 while !cancel.load(Ordering::Relaxed) && fails.load(Ordering::Relaxed) < 4 {
                     let Some(ids) = batches.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
-                    let mut got = batch(ids, texts, &masked, cfg, cancel);
+                    let mut got = batch(ids, &masked, cfg, cancel);
                     for _ in 0..6 {
                         let pause = wait(cfg.provider);
                         if got.is_ok() || !patient || pause == 0 {
@@ -183,7 +189,7 @@ pub fn run(
                         if cancel.load(Ordering::Relaxed) {
                             return;
                         }
-                        got = batch(ids, texts, &masked, cfg, cancel);
+                        got = batch(ids, &masked, cfg, cancel);
                     }
                     match got {
                         Ok(out) => {
@@ -204,7 +210,6 @@ pub fn run(
 
 fn batch(
     ids: &[usize],
-    texts: &[String],
     masked: &[Masked],
     cfg: &Config,
     cancel: &AtomicBool,
@@ -229,7 +234,7 @@ fn batch(
     let mut lost = vec![];
     for (&i, t) in ids.iter().zip(&got) {
         match mask::unmask(&masked[i], t) {
-            Some(s) => out.push((i, gloss(s, &texts[i], cfg))),
+            Some(s) => out.push((i, s)),
             None => lost.push(i),
         }
     }
@@ -264,7 +269,7 @@ fn batch(
             }
             push(&mut s, &src[pos..]);
             if let Some(t) = mask::unmask(&masked[i], &s) {
-                out.push((i, gloss(t, &texts[i], cfg)));
+                out.push((i, t));
             }
         }
     }
@@ -276,9 +281,10 @@ fn token_split() -> &'static regex::Regex {
     R.get_or_init(|| regex::Regex::new(r"<x\d+/>").unwrap())
 }
 
-/// Строка целиком есть в словаре: берём перевод оттуда.
-fn gloss(tr: String, src: &str, cfg: &Config) -> String {
-    cfg.glossary.iter().find(|(a, _)| a.trim() == src.trim()).map(|(_, b)| b.clone()).unwrap_or(tr)
+/// Строка целиком есть в словаре: сеть не нужна. Свои слова важнее готовых.
+fn known(src: &str, cfg: &Config) -> Option<String> {
+    let own = cfg.glossary.iter().find(|(a, _)| a.trim() == src.trim()).map(|(_, b)| b.clone());
+    own.or_else(|| cfg.ready.then(|| words::find(&cfg.target, src)).flatten())
 }
 
 /// В переводе на русский остались иероглифы.

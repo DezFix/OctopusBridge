@@ -10,6 +10,12 @@
       } catch (err) {}
     });
   });
+  // Человек просил окно. Сама страница игры выйти из полного экрана в Electron не может
+  if (process.env.OCTOPUS_WINDOWED) app.on('browser-window-created', function (e, w) {
+    function out() { try { if (w.isKiosk()) w.setKiosk(false); if (w.isFullScreen()) w.setFullScreen(false); } catch (err) {} }
+    w.once('show', out);
+    w.webContents.once('dom-ready', out);
+  });
   var main = __MAIN__;
   if (!main) return;
   // Сама игра лежит рядом в app.asar, её файлы не тронуты

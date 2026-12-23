@@ -278,4 +278,22 @@ new vm.Script(readFileSync(new URL('../hooks/twine.js', import.meta.url), 'utf8'
   assert.deepEqual(plain('jumps'), [['jump', 'first.ks', '*gate']]);
 }
 new vm.Script(readFileSync(new URL('../hooks/electron.js', import.meta.url), 'utf8').replace('__MAIN__', '"main.js"').replace('__LOAD__', ''));
+// Игра в окне: сама при запуске на весь экран не уходит, а по нажатию человека может
+{
+  const win = readFileSync(new URL('../hooks/window.js', import.meta.url), 'utf8');
+  const start = env => {
+    const calls = [], on = {};
+    const w = { Promise, addEventListener: (n, f) => { on[n] = f; }, process: { env }, Element: function () {}, nw: { Window: { get: () => gui } } };
+    const gui = { isFullscreen: true, isKioskMode: false, enterFullscreen: () => calls.push('enter'), leaveFullscreen: () => calls.push('leave'), leaveKioskMode: () => calls.push('kiosk') };
+    w.window = w; w.Element.prototype.requestFullscreen = () => calls.push('request');
+    vm.createContext(w); vm.runInContext(win, w);
+    return { calls, on, go() { new w.Element().requestFullscreen(); w.nw.Window.get().enterFullscreen(); } };
+  };
+  const g = start({ OCTOPUS_WINDOWED: '1' });
+  g.go(); assert.deepEqual(g.calls, ['leave']);
+  g.on.keydown(); g.go(); assert.deepEqual(g.calls, ['leave', 'request', 'enter']);
+  const off = start({}); off.go(); assert.deepEqual(off.calls, ['request', 'enter']);
+  // Обычный браузер без process: молчим
+  const bare = { addEventListener() { throw new Error('лишнее'); } }; bare.window = bare; vm.createContext(bare); vm.runInContext(win, bare);
+}
 console.log('hooks ok');

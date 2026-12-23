@@ -12,6 +12,7 @@ pub mod godot;
 pub mod gres;
 pub mod guard;
 pub mod lang;
+pub mod launch;
 pub mod marshal;
 pub mod mask;
 pub mod pack;
@@ -26,6 +27,7 @@ pub mod translate;
 pub mod twine;
 pub mod tyrano;
 pub mod wolf;
+pub mod words;
 pub mod world;
 pub mod zip;
 

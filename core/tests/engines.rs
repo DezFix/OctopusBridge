@@ -436,6 +436,56 @@ fn check_wolf(v: &[(String, bool)]) {
 }
 
 #[test]
+fn wolf_mouse() {
+    let d = temp("wolf_mouse");
+    put(&d, "Game.exe", "MZ");
+    wolf_files().iter().for_each(|(n, b)| put(&d, &format!("Data/{n}"), b));
+    let g = detect(&d).unwrap();
+    let none = Map::new();
+    // Событие запускается только по вызову: врать, что мышь включена, нельзя
+    let was = snap(&d);
+    assert!(wolf::install(&g, &none, true).is_err());
+    assert_eq!(was, snap(&d));
+    let p = d.join("Data/BasicData/CommonEvent.dat");
+    let mut old = fs::read(&p).unwrap();
+    old[20] = 0x23;
+    fs::write(&p, &old).unwrap();
+    let was = snap(&d);
+    wolf::install(&g, &none, true).unwrap();
+    let new = fs::read(&p).unwrap();
+    let on = |v: usize| [vec![5], u(121).to_vec(), u(v).to_vec(), u(1).to_vec(), u(0).to_vec(), u(0).to_vec(), vec![0, 0, 0]].concat();
+    // 11 байт заголовка, метка и 15 байт события, потом имя и число команд
+    let at = 11 + 4 + 1 + 15 - 1 + ws("処理", false).len();
+    let at = (at - 2..at + 3).find(|i| old[*i..*i + 4] == u(4) && old[*i + 4..].len() + 48 == new[*i + 4..].len()).unwrap();
+    assert_eq!(new[at..at + 4], u(6));
+    assert_eq!(new[at + 4..at + 52], [on(9000073), on(9000074)].concat());
+    assert_eq!(new[at + 52..], old[at + 4..]);
+    // Вместе с переводом и без него
+    wolf::install(&g, &dict(json!({"扉が開いた": "Дверь открыта"})), true).unwrap();
+    assert!(fs::read(&p).unwrap()[at + 4..].starts_with(&on(9000073)));
+    check_wolf(&texts(&g));
+    wolf::install(&g, &none, false).unwrap();
+    assert_eq!(fs::read(&p).unwrap(), old);
+    wolf::uninstall(&d).unwrap();
+    assert_eq!(was, snap(&d));
+}
+
+/// Проверка на своей копии игры: `OB_WOLF=<папка> cargo test wolf_real -- --ignored --nocapture`.
+/// Печатает только числа.
+#[test]
+#[ignore]
+fn wolf_real() {
+    let d = std::path::PathBuf::from(std::env::var("OB_WOLF").unwrap());
+    let g = detect(&d).unwrap();
+    let (was, n) = (snap(&d), texts(&g).len());
+    wolf::install(&g, &Map::new(), true).unwrap();
+    let grow: Vec<_> = snap(&d).iter().filter_map(|(p, b)| was.get(p).filter(|o| *o != b).map(|o| b.len() - o.len())).collect();
+    println!("строк {n}, после {}, выросли {grow:?}", texts(&g).len());
+    wolf::uninstall(&d).unwrap();
+    assert_eq!(was, snap(&d));
+}
+
+#[test]
 fn wolf_loose() {
     let d = temp("wolf");
     put(&d, "Game.exe", "MZ");
@@ -446,7 +496,7 @@ fn wolf_loose() {
     let was = snap(&d);
     let long = "@1\nСегодня очень тихая ночь, и где-то далеко, за рекой и старым лесом, без остановки звонит большой \\c[2]колокол\\c[0], а люди в городе давно привыкли к нему и крепко спят до утра.";
     let tr = dict(json!({ SAY.replace('\r', ""): long, "静かな町": "Тихий город", "薬草": "Трава", "はい": "Да, їжак", "看板": "Вывеска" }));
-    wolf::install(&g, &tr).unwrap();
+    wolf::install(&g, &tr, false).unwrap();
     assert!(wolf::installed(&d));
     // Свой же файл разбирается заново, а исходный текст по-прежнему берётся из копии
     check_wolf(&texts(&g));
@@ -466,7 +516,7 @@ fn wolf_loose() {
     let gd = fs::read(d.join("Data/BasicData/Game.dat")).unwrap();
     let at = gd.len() - 11;
     assert_eq!(gd[at..at + 4], u(at));
-    wolf::install(&g, &dict(json!({}))).unwrap();
+    wolf::install(&g, &dict(json!({})), false).unwrap();
     assert_eq!(fs::read(d.join("Data/BasicData/Game.dat")).unwrap(), game_dat());
     wolf::uninstall(&d).unwrap();
     assert_eq!(was, snap(&d));
@@ -480,7 +530,7 @@ fn wolf_new_format() {
     put(&d, "Data/MapData/M.mps", wmap(&[cmd(101, &[], &["Привет, 町"], true, true)], true, 0x67));
     let g = detect(&d).unwrap();
     assert!(has(&texts(&g), "Привет, 町"));
-    wolf::install(&g, &dict(json!({"Привет, 町": "Привіт"}))).unwrap();
+    wolf::install(&g, &dict(json!({"Привет, 町": "Привіт"})), false).unwrap();
     fs::remove_file(d.join("Data/MapData/M.mps.ob_backup")).unwrap();
     assert!(has(&texts(&g), "Привіт"));
     // Защищённый автором файл: честный отказ
@@ -672,12 +722,12 @@ fn wolf_packed() {
         assert_eq!(i.len(), 1);
         assert_eq!((i[0].path.as_str(), a.read(&i[0].path, i[0].pack.as_deref()).unwrap()), ("Data/Picture/a.png", b"PNG".to_vec()));
         let was = snap(&d);
-        wolf::install(&g, &dict(json!({"薬草": "Трава"}))).unwrap();
+        wolf::install(&g, &dict(json!({"薬草": "Трава"})), false).unwrap();
         assert!(!d.join("Data.wolf").exists() && d.join("Data/Picture/a.png").is_file());
         assert_eq!(detect(&d).unwrap().name, g.name);
         check_wolf(&texts(&g));
         // Правка перевода после установки доходит до файла
-        wolf::install(&g, &dict(json!({"薬草": "Зелье"}))).unwrap();
+        wolf::install(&g, &dict(json!({"薬草": "Зелье"})), false).unwrap();
         let db = fs::read(d.join("Data/BasicData/DataBase.dat")).unwrap();
         let want = ws("Зелье", false);
         assert!(db.windows(want.len()).any(|w| w == want));

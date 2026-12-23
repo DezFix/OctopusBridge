@@ -6,7 +6,7 @@ use ob_core::project::{Project, Stats, Status};
 use ob_core::translate::{self, Config, Provider};
 use ob_core::assets::{self, Assets};
 use ob_core::lang::{self, Own};
-use ob_core::{files, font, godot, guard, mask, renpy, rgss, rpgm, twine, tyrano, wolf, world, Found};
+use ob_core::{files, font, godot, guard, launch, mask, renpy, rgss, rpgm, twine, tyrano, wolf, world, Found};
 use crate::sensors;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -30,6 +30,10 @@ pub struct Settings {
     /// Настройки сохранены уже после появления режима «Авто».
     pub auto_known: bool,
     pub glossary: Vec<(String, String)>,
+    /// Пункты меню из готового набора.
+    pub ready_words: bool,
+    /// Открывать игры в окне, если движок это позволяет.
+    pub windowed: bool,
 }
 
 impl Default for Settings {
@@ -42,6 +46,8 @@ impl Default for Settings {
             ai_model: "deepseek-chat".into(),
             auto_known: true,
             glossary: vec![],
+            ready_words: true,
+            windowed: true,
         }
     }
 }
@@ -57,6 +63,9 @@ struct Item {
     /// Перевод убран из игры по просьбе человека.
     #[serde(default)]
     hidden: bool,
+    /// Мышь в играх на Wolf RPG.
+    #[serde(default)]
+    mouse: bool,
 }
 
 /// Счётчики для главного меню, чтобы не читать файлы всех игр.
@@ -170,6 +179,7 @@ impl App {
             ai_url: s.ai_url,
             ai_model: s.ai_model,
             glossary: s.glossary,
+            ready: s.ready_words,
         }
     }
 
@@ -188,8 +198,8 @@ impl App {
         let id = game.start.display().to_string();
         self.change(|s| {
             let old = s.games.iter().position(|i| i.game.start == game.start).map(|p| s.games.remove(p));
-            let (stats, hidden, title) = old.map(|o| (o.stats, o.hidden, o.title)).unwrap_or_default();
-            s.games.insert(0, Item { game, title, stats, hidden });
+            let (stats, hidden, title, mouse) = old.map(|o| (o.stats, o.hidden, o.title, o.mouse)).unwrap_or_default();
+            s.games.insert(0, Item { game, title, stats, hidden, mouse });
         })?;
         Ok(id)
     }
@@ -224,6 +234,7 @@ impl App {
             game: item.game,
             project: Mutex::new(project),
             hidden: AtomicBool::new(item.hidden),
+            mouse: AtomicBool::new(item.mouse),
             app: Arc::downgrade(self),
             live: Mutex::default(),
             error: Mutex::default(),
@@ -287,6 +298,7 @@ pub struct Open {
     window: String,
     project: Mutex<Project>,
     hidden: AtomicBool,
+    mouse: AtomicBool,
     app: Weak<App>,
     live: Mutex<Option<Live>>,
     error: Mutex<Option<String>>,
@@ -318,7 +330,7 @@ impl Open {
         json!({
             "title": title, "stale": stale, "service": translate::used(),
             "stats": stats, "busy": self.busy.load(Relaxed), "error": *self.error.lock().unwrap(),
-            "hidden": self.hidden.load(Relaxed), "running": live.is_some(),
+            "hidden": self.hidden.load(Relaxed), "mouse": self.mouse.load(Relaxed), "running": live.is_some(),
             "connected": live.as_ref().is_some_and(|s| s.connected()),
             "sensors": self.sensors(),
             "state": live.map(|s| s.state(want))
@@ -343,7 +355,9 @@ impl Open {
             let mut v: Vec<PathBuf> = files::walk(&self.game.root).into_iter().filter(|p| files::ext(p) == "exe").collect();
             // Для части игр программа запускает копию exe, а она появится только при запуске
             let copy = self.game.start.with_file_name(format!("{}_ob.exe", self.game.start.file_stem().unwrap_or_default().to_string_lossy()));
-            for p in [self.game.start.clone(), copy] {
+            // Windows может записать игру и под коротким путём, с которого мы её запустили
+            let alias = launch::alias_path(&self.game.root).map(|a| a.join(self.game.start.strip_prefix(&self.game.root).unwrap_or(&self.game.start)));
+            for p in [self.game.start.clone(), copy].into_iter().chain(alias) {
                 if !v.contains(&p) {
                     v.push(p);
                 }
@@ -736,7 +750,7 @@ impl Open {
             }
             Engine::Tyrano => tyrano::uninstall(&self.game),
             // Скрипта в этих играх нет, перевод лежит в самих файлах
-            Engine::Wolf if !dict.is_empty() => wolf::install(&self.game, &dict),
+            Engine::Wolf if !dict.is_empty() || self.mouse.load(Relaxed) => wolf::install(&self.game, &dict, self.mouse.load(Relaxed)),
             Engine::Wolf => wolf::uninstall(root),
             Engine::Rgss if keep => {
                 let lang = self.project.lock().unwrap().target.clone();
@@ -744,6 +758,23 @@ impl Open {
             }
             Engine::Rgss => rgss::uninstall(root),
         }
+    }
+
+    /// Мышь в игре на Wolf RPG: движок умеет её сам, нужно только включить.
+    pub fn set_mouse(&self, on: bool) -> Out<()> {
+        if self.live().is_some() {
+            return Err("Сначала закройте игру: пока она запущена, её файлы заняты.".into());
+        }
+        let was = self.mouse.swap(on, Relaxed);
+        if let Err(e) = self.install(None) {
+            self.mouse.store(was, Relaxed);
+            return Err(e);
+        }
+        self.app()?.change(|s| {
+            if let Some(i) = s.games.iter_mut().find(|i| i.game.start == self.game.start) {
+                i.mouse = on;
+            }
+        })
     }
 
     pub fn set_shown(&self, on: bool) -> Out<()> {
@@ -789,9 +820,29 @@ impl Open {
     fn process(self: &Arc<Self>, token: &str) -> Out<()> {
         self.install(Some(token))?;
         let (exe, args) = if self.game.engine == Engine::Tyrano { tyrano::launch(&self.game) } else { (self.game.start.clone(), vec![]) };
-        let mut child = std::process::Command::new(exe)
-            .args(args)
-            .current_dir(&self.game.root)
+        let root = &self.game.root;
+        let (mut exe, mut dir) = (exe, root.clone());
+        if self.game.engine == Engine::Wolf && launch::needs_alias(root) {
+            match launch::alias(root) {
+                Ok(a) => {
+                    exe = a.join(exe.strip_prefix(root).unwrap_or(&exe));
+                    dir = a;
+                }
+                // Новые версии движка такие пути понимают, поэтому игру всё равно запускаем
+                Err(e) => *self.error.lock().unwrap() = Some(e),
+            }
+        }
+        launch::restore(root)?;
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(args).current_dir(dir).env_remove(launch::WINDOWED);
+        if self.app()?.settings().windowed {
+            match self.game.engine {
+                Engine::Wolf => launch::windowed(root)?,
+                Engine::Godot => drop(cmd.arg("--windowed")),
+                _ => drop(cmd.env(launch::WINDOWED, "1")),
+            }
+        }
+        let mut child = cmd
             .spawn()
             .map_err(|e| format!("Игра не запустилась: {e}"))?;
         if self.game.engine == Engine::Rgss {
@@ -870,7 +921,10 @@ impl Open {
         if let Some(app) = self.app.upgrade() {
             app.server.remove(&l.token);
         }
-        if let Err(e) = self.install(None) {
+        if self.game.engine == Engine::Wolf {
+            launch::drop_alias(&self.game.root);
+        }
+        if let Err(e) = launch::restore(&self.game.root).and_then(|_| self.install(None)) {
             *self.error.lock().unwrap() = Some(e);
         }
     }

@@ -72,7 +72,6 @@ const EN = new Map(`
 Пропущена | Skipped
 Не прочитано картинок: {0} | Pictures that could not be read: {0}
 Картинка записана. Игра покажет её после перезапуска | The picture is written. The game will show it after a restart
-К файлам | Back to files
 Язык на картинках | Language on pictures
 Добавить язык | Add a language
 Добавить язык для чтения картинок? | Add a language for reading pictures?
@@ -86,7 +85,6 @@ const EN = new Map(`
 Найти текст на картинках: {0} | Find text on pictures: {0}
 Windows пока не умеет читать картинки ни на одном языке. | Windows cannot read pictures in any language yet.
 Здесь появятся картинки, на которых есть текст. | Pictures that have text will appear here.
-Программа читает картинки из списка на вкладке «Файлы». Чтобы искать быстрее, выберите там нужную папку. Каждую картинку вы проверяете сами: без вашей кнопки в игру ничего не записывается. | The program reads the pictures listed on the Files tab. To search faster, choose a folder there first. You check every picture yourself: nothing is written to the game until you press the button.
 Менять | Change
 На картинке | On the picture
 Сложный фон | Busy background
@@ -169,6 +167,37 @@ Windows пока не умеет читать картинки ни на одн�
 Масштаб окна | Window zoom
 По размеру окна | Fit the window
 Крупнее {0}% не поместится в это окно | More than {0}% does not fit this window
+Программа найдёт картинки с надписями и переведёт их. Чтобы искать быстрее, выберите вверху нужную папку. Каждую картинку вы проверяете сами: без вашей кнопки в игру ничего не записывается. | The program finds pictures with lettering and translates them. To search faster, choose a folder above. You check every picture yourself: nothing is written to the game until you press the button.
+Все папки | All folders
+Мой словарь | My glossary
+Имена и названия, которые всегда переводятся одинаково | Names and terms that are always translated the same way
+Открыть словарь: {0} | Open the glossary: {0}
+Использовать готовые слова | Use the ready-made words
+«Новая игра», «Продолжить», «Сохранить» и другие пункты меню переводятся сразу верно, без переводчика. | "New Game", "Continue", "Save" and other menu items are translated correctly at once, without a translator.
+Словарь действует на строки, которые ещё не переведены | The glossary applies to lines that are not translated yet
+Мои слова | My words
+Готовые слова меню | Ready-made menu words
+Найти слово | Find a word
+Импорт | Import
+Экспорт | Export
+Слово в игре | Word in the game
+Как переводить | How to translate it
+Только когда вся строка это пункт меню. Исправленное здесь попадёт в ваши слова. | Only when the whole line is a menu item. What you change here goes to your words.
+Слов: {0} | Words: {0}
+Удалить слово | Delete the word
+Ваше слово | Your word
+Таких слов нет. | No such words.
+Пока пусто. Добавьте первое слово или загрузите файл. | Empty so far. Add the first word or load a file.
+Готовые слова есть для русского, украинского и английского языков. | Ready-made words exist for Russian, Ukrainian and English.
+Слово и перевод не могут быть пустыми | The word and its translation cannot be empty
+Загрузить слова из файла | Load words from a file
+Новых слов: {0}, изменено: {1} | New words: {0}, changed: {1}
+Сохранять пока нечего | Nothing to save yet
+Сохранить слова в файл | Save words to a file
+Открывать игры в окне, а не на весь экран | Open games in a window, not full screen
+Мышь: листать текст и выбирать ответы | Mouse: advance text and pick answers
+Мышь включится при следующем запуске игры | The mouse will work the next time you start the game
+Мышь выключена | The mouse is off
 Добавить папку игры | Add a game folder
 Добавить exe или html | Add an exe or html file
 Остановить перевод | Stop translating
@@ -291,8 +320,6 @@ Wolf RPG не показывает программе, что происходи
 Название модели | Model name
 Обновить список моделей | Refresh the model list
 Показать модели | Show models
-Свой словарь | Your glossary
-Имена и слова, которые всегда переводятся одинаково. По одному на строку: Anna = Анна | Names and words that are always translated the same way. One per line: Anna = Анна
 Словарь | Glossary
 Программа | Program
 Язык программы | Interface language
@@ -948,6 +975,11 @@ TP врага | Enemy TP
 
 /* Что приходит из программы: места строк в файле перевода и сообщения об ошибках. */
 const TOLD = new Map(`
+Не получилось подготовить короткий путь к игре. Переложите её в папку, где в пути только английские буквы. | Could not prepare a short path to the game. Move it to a folder with only English letters in its path.
+Не удалось записать настройку окна в Game.ini. | Could not write the window setting to Game.ini.
+В этой игре мышь включить не получится: в ней нет подходящего события, или она сделана на Wolf RPG 3.5. | The mouse cannot be turned on in this game: it has no suitable event, or it is made with Wolf RPG 3.5.
+Сначала закройте игру: пока она запущена, её файлы заняты. | Close the game first: its files are in use while it runs.
+В файле нет пар «слово = перевод». | The file has no "word = translation" pairs.
 Найдено в игре | Found while playing
 Меню движка | Engine menu
 Скрипт игры | Game script

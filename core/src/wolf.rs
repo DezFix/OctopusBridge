@@ -44,6 +44,10 @@ struct Text {
 }
 
 fn is_text(name: &str) -> bool {
+    // Старые копии, которые редактор складывает сам: игра их не читает
+    if name.to_lowercase().contains("autobackup") {
+        return false;
+    }
     matches!(files::ext(Path::new(name)).as_str(), "dat" | "mps")
 }
 
@@ -164,6 +168,8 @@ struct Doc {
     /// Числа, которые зависят от длины файла (Game.dat).
     sizes: Vec<usize>,
     title: String,
+    /// Место, где записано число команд у события, которое идёт всё время.
+    always: Option<usize>,
 }
 
 struct Cur<'a> {
@@ -269,6 +275,20 @@ fn commands(c: &mut Cur, tail: bool, place: &str, slots: &mut Vec<Slot>, names: 
     Ok(())
 }
 
+/// Запуск события «параллельно, всегда».
+const ALWAYS: u8 = 3;
+/// Системные переменные движка: мышь листает текст и выбирает ответы, курсор виден.
+/// Движок умеет это сам, но авторы редко включают.
+const MOUSE: [u32; 2] = [9_000_073, 9_000_074];
+
+/// Команда «переменная = 1».
+fn turn_on(var: u32) -> Vec<u8> {
+    let mut o = vec![5];
+    [121, var, 1, 0, 0].iter().for_each(|n| o.extend(n.to_le_bytes()));
+    o.extend([0, 0, 0]);
+    o
+}
+
 const MAP: &[u8] = b"\0\0\0\0\0\0\0\0\0\0WOLFM\0";
 
 fn parse(name: &str, src: &[u8]) -> Bad<Doc> {
@@ -297,7 +317,7 @@ fn parse(name: &str, src: &[u8]) -> Bad<Doc> {
         packed = Some(at);
     }
     let mut c = Cur { d: &data, i: 0, utf8 };
-    let (mut slots, mut names, mut sizes, mut title) = (vec![], vec![], vec![], String::new());
+    let (mut slots, mut names, mut sizes, mut title, mut always) = (vec![], vec![], vec![], String::new(), None);
     let mark = if utf8 { 0x55 } else { 0 };
     if map {
         c.is(MAP)?;
@@ -364,8 +384,12 @@ fn parse(name: &str, src: &[u8]) -> Bad<Doc> {
         let new = packed.is_some();
         for _ in 0..c.count()? {
             c.is(&[0x8e])?;
-            c.raw(15)?;
+            let run = c.raw(15)?[4] & 15;
             c.str()?;
+            // Устройство команд версии 3.5 другое, в неё свои не вписываем
+            if run == ALWAYS && !new && always.is_none() {
+                always = Some(c.i);
+            }
             commands(&mut c, new, "Общие события", &mut slots, &mut names)?;
             c.str()?;
             c.str()?;
@@ -419,7 +443,7 @@ fn parse(name: &str, src: &[u8]) -> Bad<Doc> {
             }
         }
     }
-    Ok(Doc { data, packed, utf8, slots, names, sizes, title })
+    Ok(Doc { data, packed, utf8, slots, names, sizes, title, always })
 }
 
 fn unlz4(s: &[u8], size: usize) -> Option<Vec<u8>> {
@@ -652,7 +676,7 @@ fn is_file(s: &str) -> bool {
 }
 
 /// Файл с переводом. `None`: менять в нём нечего.
-fn translate(d: &Doc, dict: &Map<String, Value>, names: &HashSet<&String>, (w, h): (usize, usize)) -> Option<Vec<u8>> {
+fn translate(d: &Doc, dict: &Map<String, Value>, names: &HashSet<&String>, (w, h): (usize, usize), mouse: bool) -> Option<Vec<u8>> {
     let mut edits: Vec<(usize, usize, Vec<u8>)> = vec![];
     let mut more: BTreeMap<usize, u32> = BTreeMap::new();
     let pack = |s: &str| {
@@ -702,6 +726,10 @@ fn translate(d: &Doc, dict: &Map<String, Value>, names: &HashSet<&String>, (w, h
             }
         }
     }
+    if let Some(at) = d.always.filter(|_| mouse) {
+        edits.push((at + 4, at + 4, MOUSE.iter().flat_map(|v| turn_on(*v)).collect()));
+        *more.entry(at).or_default() += MOUSE.len() as u32;
+    }
     if edits.is_empty() {
         return None;
     }
@@ -735,9 +763,10 @@ fn save(root: &Path, n: &Note) -> Res<()> {
     files::atomic_write(&note_path(root), &serde_json::to_vec_pretty(n).map_err(|e| e.to_string())?)
 }
 
-pub fn install(game: &Game, dict: &Map<String, Value>) -> Res<()> {
+/// `mouse`: включить мышь в сообщениях и выборах.
+pub fn install(game: &Game, dict: &Map<String, Value>, mouse: bool) -> Res<()> {
     let root = &game.root;
-    let r = put(root, game, dict);
+    let r = put(root, game, dict, mouse);
     // Полдела хуже, чем ничего: игра без части файлов не запустится
     if r.is_err() && !note(root).packs.is_empty() {
         uninstall(root)?;
@@ -745,15 +774,18 @@ pub fn install(game: &Game, dict: &Map<String, Value>) -> Res<()> {
     r
 }
 
-fn put(root: &Path, game: &Game, dict: &Map<String, Value>) -> Res<()> {
+fn put(root: &Path, game: &Game, dict: &Map<String, Value>, mouse: bool) -> Res<()> {
     let (mut store, texts, docs) = read_all(game)?;
+    if mouse && docs.iter().all(|d| d.1.always.is_none()) {
+        return Err("В этой игре мышь включить не получится: в ней нет подходящего события, или она сделана на Wolf RPG 3.5.".into());
+    }
     let names: HashSet<&String> = docs.iter().flat_map(|d| &d.1.names).filter(|n| !n.is_empty()).collect();
     let room = window(&docs);
     let mut n = note(root);
     let rel = |p: &Path| p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/");
     let mut new = vec![];
     for (i, d) in &docs {
-        let made = translate(d, dict, &names, room);
+        let made = translate(d, dict, &names, room, mouse);
         // Перед записью читаем свой же файл: сломанный игра бы не открыла
         if let Some(b) = &made {
             parse(&texts[*i].dest.to_string_lossy(), b).map_err(|e| files::err("Перевод не сложился в файл", &texts[*i].dest, e))?;
@@ -822,7 +854,7 @@ pub fn uninstall(root: &Path) -> Res<()> {
     dirs.iter().for_each(|d| drop(std::fs::remove_dir(d)));
     for p in files::walk(&root.join("Data")) {
         let s = p.to_string_lossy().into_owned();
-        if let Some(own) = s.strip_suffix(".ob_backup").filter(|s| is_text(s)) {
+        if let Some(own) = s.strip_suffix(".ob_backup").filter(|s| is_text(s) || s.to_lowercase().contains("autobackup")) {
             let own = Path::new(own);
             files::atomic_write(own, &files::read_backup(own)?)?;
             files::drop_backup(own);
