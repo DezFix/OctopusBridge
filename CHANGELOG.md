@@ -4,6 +4,14 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [8.0.0-alpha.5] - 2026-12-24
+
+### Added
+- **Godot: choosing the author's language in more games.** The choice on the Overview tab used to appear only for games with Godot's own `.translation` files. Now the program also finds languages in gettext files (`.po`, `.mo`), in folders and files per language (`tl/en/…`, `text_ja.json`), in tables with a column per language and inside JSON. Only the chosen language is translated instead of all of them mixed together. If the game itself is set to another language, the program recognises its lines and shows the translation in their place.
+- **Files: `.ogv` video.** Windows no longer plays this format, and Godot and RPG Maker VX Ace games keep their clips in it. The program decodes the frames itself: play, pause, seek, sound, a picture in the tile view. Every clip has an "Open in a player" button.
+- **Files: a GIF filter,** and for Godot also pictures, sound and video that lie next to the game and not in its archive. Those can be replaced.
+- Seven more languages are shown by name: Arabic, Hindi, Swedish, Dutch, Czech, Hungarian, Thai.
+
 ## [8.0.0-alpha.4] - 2026-12-24
 
 ### Added

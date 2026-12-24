@@ -47,16 +47,36 @@ pub fn asset(app: &std::sync::Arc<App>, main: bool, req: &Request<Vec<u8>>) -> R
     let parts: Vec<String> = req.uri().path().trim_start_matches('/').splitn(3, '/').map(decode).collect();
     // Окно с игрой это чужой код, ему файлы других игр не отдаём
     let ([id, pack, path], true) = (parts.as_slice(), main) else { return none() };
-    let orig = req.uri().query().is_some_and(|q| q.split('&').any(|x| x == "orig=1"));
+    let query = |k: &str| req.uri().query().unwrap_or("").split('&').find_map(|x| x.strip_prefix(k)?.strip_prefix('=').map(String::from));
+    let orig = query("orig").is_some_and(|v| v == "1");
     let Ok(g) = app.open(id) else { return none() };
     let a = g.assets();
     let pack = (pack != "-").then_some(pack.as_str());
     let Some(mime) = assets::mime(&assets::real_ext(path)) else { return none() };
     let range = req.headers().get(header::RANGE).and_then(|h| h.to_str().ok());
+    // Ролик, который окно играть не умеет: кадр картинкой или одна звуковая дорожка
+    if let Some(n) = query("frame") {
+        let keep = query("tile").is_none();
+        let shot = g.movie(path, pack, keep).and_then(|m| m.lock().unwrap().jpeg(n.parse().unwrap_or(0)));
+        return shot.map_or_else(|_| none(), |d| answer(StatusCode::OK, "image/jpeg", d));
+    }
+    if query("sound").is_some() {
+        return g.movie(path, pack, true).map_or_else(|_| none(), |m| part(m.lock().unwrap().sound.clone(), "audio/ogg", range));
+    }
     if let Some(p) = a.plain(path, pack).filter(|_| !orig) {
         return file(&p, mime, range).unwrap_or_else(|_| none());
     }
     let Ok(d) = (if orig { a.original(path, pack) } else { a.read(path, pack) }) else { return none() };
+    let mut r = part(d, mime, range);
+    if orig {
+        // Иначе окно не даст прочитать точки картинки, а без них её не перерисовать
+        r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().unwrap());
+    }
+    r
+}
+
+/// Данные из памяти целиком или куском, который просит проигрыватель.
+fn part(d: Vec<u8>, mime: &str, range: Option<&str>) -> Response<Vec<u8>> {
     let len = d.len() as u64;
     let (code, body, at) = match range.and_then(|r| parse(r, len)) {
         Some((a, b)) => (StatusCode::PARTIAL_CONTENT, d[a as usize..=b as usize].to_vec(), Some(format!("bytes {a}-{b}/{len}"))),
@@ -64,10 +84,6 @@ pub fn asset(app: &std::sync::Arc<App>, main: bool, req: &Request<Vec<u8>>) -> R
     };
     let mut r = answer(code, mime, body);
     r.headers_mut().insert(header::ACCEPT_RANGES, "bytes".parse().unwrap());
-    if orig {
-        // Иначе окно не даст прочитать точки картинки, а без них её не перерисовать
-        r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().unwrap());
-    }
     if let Some(at) = at {
         r.headers_mut().insert(header::CONTENT_RANGE, at.parse().unwrap());
     }

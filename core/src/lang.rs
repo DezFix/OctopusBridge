@@ -52,11 +52,14 @@ pub fn known(code: &str) -> Option<(&'static str, String)> {
         ("de", "Немецкий", &["german", "deutsch"]), ("fr", "Французский", &["french", "francais"]), ("es", "Испанский", &["spanish", "espanol", "latam"]),
         ("pt", "Португальский", &["portuguese", "brazilian", "ptbr"]), ("it", "Итальянский", &["italian", "italiano"]), ("pl", "Польский", &["polish"]),
         ("uk", "Украинский", &["ua", "ukrainian"]), ("tr", "Турецкий", &["turkish"]), ("vi", "Вьетнамский", &["vietnamese"]), ("id", "Индонезийский", &["indonesian"]),
+        ("ar", "Арабский", &["arabic"]), ("hi", "Хинди", &["hindi"]), ("sv", "Шведский", &["swedish"]), ("nl", "Нидерландский", &["dutch"]),
+        ("cs", "Чешский", &["czech"]), ("hu", "Венгерский", &["hungarian"]), ("th", "Тайский", &["thai"]),
     ];
     let (short, name, _) = T.iter().find(|(s, _, more)| *s == head || more.contains(&head))?;
     let kind = match c.as_str() {
         "zh-cn" | "cn" | "chs" | "sc" | "schinese" | "zh-hans" => ", упрощённый",
         "zh-tw" | "tw" | "cht" | "tc" | "tchinese" | "zh-hant" | "zh-hk" => ", традиционный",
+        "pt-br" | "ptbr" => ", бразильский",
         _ => "",
     };
     Some((short, format!("{name}{kind}")))

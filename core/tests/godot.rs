@@ -350,7 +350,7 @@ fn installs_and_leaves_no_trace() {
     let g = detect(root).unwrap();
     let cfg = root.join("override.cfg");
     let read = || files::read_text(&cfg).unwrap();
-    godot::install(&g, Some("http://127.0.0.1:5/rpc/abc"), "ru", None, None).unwrap();
+    godot::install(&g, Some("http://127.0.0.1:5/rpc/abc"), "ru", None, None, &[]).unwrap();
     let hook = files::read_text(&root.join("ob_translation/ob_octopus.gd")).unwrap();
     assert!(hook.contains("const LINK = \"http://127.0.0.1:5/rpc/abc\"") && hook.contains("const SCENES = [\"res://town.tscn\",\"res://ui/menu.tscn\"]"), "{hook}");
     assert!(!hook.contains("__") || !hook.contains("#3") && !hook.contains("#4"));
@@ -358,7 +358,7 @@ fn installs_and_leaves_no_trace() {
     assert!(read().contains("[autoload]\n\nOctopusBridge=\"") && read().contains("file_logging/log_path=") && !read().contains('\\'));
     assert!(godot::installed(root));
     // Программу закрыли: связь и журнал больше не нужны, перевод остаётся
-    godot::install(&g, None, "ru", None, Some("always")).unwrap();
+    godot::install(&g, None, "ru", None, Some("always"), &[]).unwrap();
     assert!(!read().contains("file_logging") && read().contains("OctopusBridge="));
     godot::uninstall(root).unwrap();
     assert!(!cfg.exists() && !godot::installed(root));
@@ -367,7 +367,7 @@ fn installs_and_leaves_no_trace() {
     let own = "[display]\r\n\r\nwindow/size/width=640";
     fs::write(&cfg, own).unwrap();
     for _ in 0..2 {
-        godot::install(&g, Some("http://127.0.0.1:5/rpc/abc"), "ru", None, None).unwrap();
+        godot::install(&g, Some("http://127.0.0.1:5/rpc/abc"), "ru", None, None, &[]).unwrap();
         assert!(read().contains("window/size/width=640") && read().matches("OctopusBridge=").count() == 1);
     }
     godot::uninstall(root).unwrap();
@@ -406,6 +406,84 @@ fn opens_files() {
     let wav = a.read("ding.wav", pack).unwrap();
     assert_eq!((&wav[..4], wav.len(), &wav[44..]), (&b"RIFF"[..], 47, &[128u8, 255, 0][..]));
     assert!(a.replace("hero.png", pack, vec![1]).is_err());
+}
+
+/// Игра только с этими файлами и своими настройками.
+fn small(root: &Path, more: &[(&str, &[u8])]) -> ob_core::detect::Game {
+    let mut l = vec![("res://project.binary", settings(&[("application/config/name", Some("Small"))]))];
+    l.extend(more.iter().map(|(n, d)| (*n, d.to_vec())));
+    fs::write(root.join("G.exe"), b"MZ").unwrap();
+    fs::write(root.join("G.pck"), pack(2, &l, 0)).unwrap();
+    detect(root).unwrap()
+}
+
+#[test]
+fn languages_in_own_files() {
+    let d = tempfile::tempdir().unwrap();
+    let g = small(d.path(), &[
+        ("res://json/tl/en/talk/a.json", br#"{"1":{"text":"Hello there"},"2":{"text":"Good night"}}"#),
+        ("res://json/tl/ru/talk/a.json", r#"{"1":{"text":"Привет вам"},"2":{"text":"Доброй ночи"}}"#.as_bytes()),
+        ("res://json/tl/ja/talk/a.json", r#"{"1":{"text":"こんにちは"}}"#.as_bytes()),
+        ("res://json/master/talk/a.json", br#"{"1":{"text":"Hello there, draft"}}"#),
+        ("res://json/hint.json", br#"{"text":"Press any key"}"#),
+    ]);
+    assert_eq!(langs(&g).into_iter().map(|o| o.code).collect::<Vec<_>>(), ["en", "ja", "ru"]);
+    let list = |from| extract(&g, Some(from)).unwrap().into_iter().filter(|f| !f.skip).map(|f| f.src).collect::<Vec<_>>();
+    assert_eq!(list("en"), ["Hello there", "Good night", "Press any key"]);
+    assert_eq!(list("ja"), ["こんにちは", "Press any key"]);
+    assert!(extract(&g, Some("en")).unwrap().iter().any(|f| f.src == "Hello there, draft" && f.skip));
+    // Движок о таких языках не знает: просить его переключиться бесполезно
+    let same = [("こんにちは".to_string(), "Привет".to_string())];
+    godot::install(&g, None, "ru", Some("en"), None, &same).unwrap();
+    let dir = d.path().join("ob_translation");
+    let hook = files::read_text(&dir.join("ob_octopus.gd")).unwrap();
+    assert!(hook.contains("const FROM = \"\"") && hook.contains("/ob_translation/same.json\""));
+    assert_eq!(files::read_text(&dir.join("same.json")).unwrap(), r#"[["こんにちは","Привет"]]"#);
+    godot::uninstall(d.path()).unwrap();
+    assert!(!dir.join("same.json").exists());
+}
+
+#[test]
+fn gettext() {
+    let d = tempfile::tempdir().unwrap();
+    let po = "msgid \"\"\nmsgstr \"\"\n\"Language: de\\n\"\n\n# Kommentar \"x\"\nmsgctxt \"menu\"\nmsgid \"Open the \"\n\"door\"\nmsgstr \"Öffne die\\nTür\"\n\nmsgid \"Not done yet\"\nmsgstr \"\"\n\nmsgid \"one key\"\nmsgid_plural \"%d keys\"\nmsgstr[0] \"ein Schlüssel\"\nmsgstr[1] \"%d Schlüssel\"\n";
+    // Собранный файл: заголовок и одна строка
+    let mut mo = vec![];
+    let words = ["", "Open the door", "Language: fr\n", "Ouvre la porte"];
+    [0x950412deu32, 0, 2, 28, 44, 0, 0].iter().for_each(|n| p32(&mut mo, *n));
+    let mut at = 60;
+    for w in words {
+        p32(&mut mo, w.len() as u32);
+        p32(&mut mo, at);
+        at += w.len() as u32;
+    }
+    words.iter().for_each(|w| mo.extend(w.bytes()));
+    let g = small(d.path(), &[("res://de.po", po.as_bytes()), ("res://french.mo", &mo)]);
+    assert_eq!(langs(&g).into_iter().map(|o| (o.code, o.now)).collect::<Vec<_>>(), [("de".into(), false), ("fr".into(), false), ("en".to_string(), true)]);
+    let list = |from| extract(&g, Some(from)).unwrap().into_iter().map(|f| f.src).collect::<Vec<_>>();
+    assert_eq!(list("de"), ["Öffne die\nTür", "ein Schlüssel", "%d Schlüssel"]);
+    assert_eq!(list("fr"), ["Ouvre la porte"]);
+    assert_eq!(list("en"), ["Open the door", "Not done yet", "one key"]);
+    godot::install(&g, None, "ru", Some("de"), None, &[]).unwrap();
+    assert!(files::read_text(&d.path().join("ob_translation/ob_octopus.gd")).unwrap().contains("const FROM = \"de\""));
+}
+
+#[test]
+fn clips_inside_and_beside() {
+    let d = tempfile::tempdir().unwrap();
+    let clip = include_bytes!("data/clip.ogv");
+    let g = small(d.path(), &[("res://v/intro.ogv", clip), ("res://v/wave.gif", b"GIF89a")]);
+    fs::create_dir(d.path().join("movies")).unwrap();
+    fs::write(d.path().join("movies/end.webm"), b"webm").unwrap();
+    let a = Assets::open(&g);
+    let list: Vec<_> = a.list().into_iter().map(|i| (i.path, i.kind, i.pack.is_some())).collect();
+    assert_eq!(list, [("v/intro.ogv".to_string(), "video", true), ("v/wave.gif".into(), "image", true), ("movies/end.webm".into(), "video", false)]);
+    assert_eq!(a.read("v/intro.ogv", Some("G.pck")).unwrap(), clip);
+    // Файл рядом с игрой, в отличие от архива, можно заменить и вернуть
+    a.replace("movies/end.webm", None, b"mine".to_vec()).unwrap();
+    assert_eq!(a.read("movies/end.webm", None).unwrap(), b"mine");
+    a.restore("movies/end.webm").unwrap();
+    assert_eq!(a.read("movies/end.webm", None).unwrap(), b"webm");
 }
 
 #[test]

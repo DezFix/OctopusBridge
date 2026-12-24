@@ -3,12 +3,22 @@ members = ["core", "app", "rpyc"]
 resolver = "2"
 
 [workspace.package]
-version = "8.0.0-alpha.4"
+version = "8.0.0-alpha.5"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# Кадры видео разбираются на лету: без ускорения декодер отстаёт от ролика
+[profile.dev.package.theora-rs]
+opt-level = 3
+
+[profile.release.package.theora-rs]
+opt-level = 3
+
+[profile.release.package.jpeg-encoder]
+opt-level = 3
 
 [profile.release]
 opt-level = "s"

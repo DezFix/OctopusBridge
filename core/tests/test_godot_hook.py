@@ -408,7 +408,7 @@ def world(version, entries, scene=None, link="http://127.0.0.1:1/rpc/x", game_tr
         g.update(JSON=Json4, FileAccess=FileAccess, PackedStringArray=A, Callable=lambda o, n: (o, n), FontFile=Obj, SystemFont=Obj)
     g["HTTPClient"] = Obj(METHOD_POST=2)
     g["Engine"] = Obj(time_scale=1.0, get_version_info=lambda: D(string=S("4.2")))
-    v = dict(LINK=link, FILE=path, LANG="ru", FROM="", FONT="", OWN="", LETTERS="Ж", SCENES=["res://town.tscn", "res://cave.tscn"])
+    v = dict(LINK=link, FILE=path, LANG="ru", FROM="", FONT="", OWN="", SAME="", LETTERS="Ж", SCENES=["res://town.tscn", "res://cave.tscn"])
     v.update(more)
     exec(convert(V, **v), g)
     me.answer = g["answer"]
@@ -455,6 +455,19 @@ def test_text(v):
         assert b.xl == to, (b.xl, to)
     b.text = "Nothing here"
     assert b.xl == "Nothing here"
+
+
+def test_other_language(v):
+    # Игра включена на японском, а перевод сделан с английского
+    fd, path = tempfile.mkstemp(suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump([["ドアを開ける", "Открой дверь"], ["お金の合計 %d", "Золото: %d"], ["Yes", "лишнее"]], f)
+    hud = Control("Hud")
+    a, b, c = hud.add(Label("a", text="ドアを開ける")), hud.add(Label("b", text="お金の合計 12")), hud.add(Label("c", text="Yes"))
+    g = world(v, {"Yes": "Да"}, hud, SAME=path)
+    g["step"]()
+    os.remove(path)
+    assert (a.xl, b.xl, c.xl) == ("Открой дверь", "Золото: 12", "Да")
 
 
 def test_missed(v):

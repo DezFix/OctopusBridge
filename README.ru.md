@@ -41,7 +41,7 @@ OctopusBridge переводит игры на Ren'Py, RPG Maker, Wolf RPG, Tyra
 |---|---|
 | RPG Maker MV, MZ | Да |
 | Ren'Py | 8.3. Версии 6 и 7 ещё нет |
-| Godot 3, 4 | Пока одна игра |
+| Godot 3, 4 | Пока две игры |
 | Twine | SugarCube. Harlowe, Chapbook и Snowman ещё нет |
 | RPG Maker XP, VX, VX Ace | Ещё нет |
 | TyranoScript, TyranoBuilder, AjinSyoujyo | Ещё нет |

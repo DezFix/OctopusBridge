@@ -466,6 +466,11 @@ pub fn encoded(b: &mut Bin) -> Option<Var> {
         3 => Var::Float(if big { f64::from_bits(b.u64()?) } else { f32::from_bits(b.u32()?) as f64 }),
         4 => Var::Str(word(b)?),
         21 => Var::Name(word(b)?),
+        // Список строк: 23 в Godot 3, 34 в Godot 4
+        23 | 34 => {
+            let n = b.u32()?;
+            (0..n).map(|_| word(b).map(Var::Str)).collect::<Option<_>>().map(Var::List)?
+        }
         // Остальное в скриптах не встречается, а длина зависит от версии
         _ => return None,
     })

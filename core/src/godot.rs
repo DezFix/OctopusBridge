@@ -4,6 +4,7 @@
 use crate::detect::Game;
 use crate::gres::{self, Part, Var};
 use crate::pck::{self, Pck};
+use crate::tongues::{self, Tongues};
 use crate::{files, lang, mask, project, Found, Res};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 const HOOK: &str = include_str!("../hooks/godot.gd");
 const SCRIPT: &str = "ob_octopus.gd";
+const SAME: &str = "same.json";
 const CONFIG: &str = "override.cfg";
 const LOG: &str = "godot.log";
 const BEGIN: &str = "; OctopusBridge begin";
@@ -99,7 +101,9 @@ pub fn names(p: &Pck) -> BTreeMap<String, String> {
         // У картинки бывает несколько видов: для видеокарт и обычный
         for c in rx!(r#"(?m)^path(?:\.\w+)?\s*=\s*"res://([^"]+)""#).captures_iter(&t) {
             if p.index.contains_key(&c[1]) {
-                out.insert(nice.to_string(), c[1].to_string());
+                // GIF движок не знает, плагины делают из него свой ресурс. Исходный файл показать проще
+                let real = if nice.ends_with(".gif") && p.index.contains_key(nice) { nice } else { &c[1] };
+                out.insert(nice.to_string(), real.to_string());
                 hidden.insert(c[1].to_string());
                 break;
             }
@@ -111,16 +115,137 @@ pub fn names(p: &Pck) -> BTreeMap<String, String> {
     out
 }
 
-/// Перевод автора каждого языка. Порядок файлов сохраняем.
+/// Перевод автора каждого языка, который знает сам движок. Порядок файлов сохраняем.
 fn translations(p: &Pck) -> Vec<(String, Vec<String>)> {
-    p.index.keys().filter(|n| n.ends_with(".translation")).filter_map(|n| gres::translation(&gres::parse(&p.read(n).ok()?).ok()?)).filter(|t| !t.1.is_empty()).collect()
+    let set = settings(p);
+    // Перевод бывает и обычным ресурсом .res: такие видно только по настройкам игры
+    let listed: HashSet<&str> = match set.get("internationalization/locale/translations") {
+        Some(Var::List(l)) => l.iter().filter_map(Var::text).map(|s| s.trim_start_matches("res://")).collect(),
+        _ => HashSet::new(),
+    };
+    let names = names(p);
+    let extra = names.iter().filter(|(n, real)| listed.contains(n.as_str()) && !real.ends_with(".translation")).map(|x| x.1);
+    let mut out = vec![];
+    let mut keys = vec![];
+    for n in p.index.keys().filter(|n| n.ends_with(".translation")).chain(extra) {
+        let Ok(d) = p.read(n) else { continue };
+        if matches!(files::ext(Path::new(n)).as_str(), "po" | "mo") {
+            continue;
+        }
+        out.extend(gres::parse(&d).ok().and_then(|v| gres::translation(&v)));
+    }
+    for n in p.index.keys().filter(|n| n.ends_with(".po") || n.ends_with(".mo")) {
+        let Ok(d) = p.read(n) else { continue };
+        let list = if n.ends_with(".mo") { mo(&d).unwrap_or_default() } else { po(&String::from_utf8_lossy(&d)) };
+        let head = list.iter().find(|x| x.0.is_empty()).map_or("", |x| x.1.as_str());
+        let stem = Path::new(n).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let code = rx!(r"(?mi)^Language:[ \t]*([\w@-]+)").captures(head).map_or(stem, |c| c[1].to_string());
+        keys.extend(list.iter().filter(|x| !x.0.is_empty()).map(|x| x.0.clone()));
+        out.push((code, list.into_iter().filter(|x| !x.0.is_empty() && !x.1.is_empty()).map(|x| x.1).collect()));
+    }
+    // В `.po` ключом часто служит сама фраза автора: это ещё один язык, просто без файла
+    let own = set.get("internationalization/locale/fallback").and_then(Var::text).unwrap_or("en").to_string();
+    let phrases = keys.iter().filter(|k| k.trim().contains(' ') || k.chars().any(mask::is_cjk)).count();
+    if phrases * 3 > keys.len() && out.iter().all(|t| t.0 != own) {
+        let mut seen = HashSet::new();
+        keys.retain(|k| seen.insert(k.clone()));
+        out.push((own, keys));
+    }
+    out.retain(|t| !t.1.is_empty());
+    out
+}
+
+/// Пары «ключ, перевод» из gettext. Первая, с пустым ключом, это заголовок файла.
+fn po(t: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    // 0: строка нам не нужна, 1: ключ, 2: перевод
+    let mut to = 0;
+    for line in t.lines().map(|l| l.trim_start_matches('\u{feff}').trim()) {
+        let text = match line.split_once('"') {
+            Some((_, s)) if !line.starts_with('#') => s.strip_suffix('"').unwrap_or(s),
+            _ => continue,
+        };
+        if line.starts_with("msgid_plural") || line.starts_with("msgctxt") {
+            to = 0;
+        } else if line.starts_with("msgid") {
+            out.push(Default::default());
+            to = 1;
+        } else if line.starts_with("msgstr") {
+            to = 2;
+            // Формы множественного числа это отдельные надписи с тем же ключом
+            if let Some(k) = out.last().filter(|x| !x.1.is_empty()).map(|x| x.0.clone()) {
+                out.push((k, String::new()));
+            }
+        }
+        let Some(last) = out.last_mut() else { continue };
+        let mut it = text.chars();
+        let mut s = String::new();
+        while let Some(c) = it.next() {
+            match (c, c == '\\') {
+                (_, false) => s.push(c),
+                _ => match it.next() {
+                    Some('n') => s.push('\n'),
+                    Some('t') => s.push('\t'),
+                    Some('r') | None => {}
+                    Some(e) => s.push(e),
+                },
+            }
+        }
+        match to {
+            1 => last.0 += &s,
+            2 => last.1 += &s,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// То же, но собранное: `.mo`.
+fn mo(d: &[u8]) -> Option<Vec<(String, String)>> {
+    let big = d.starts_with(&[0x95, 0x04, 0x12, 0xde]);
+    if !big && !d.starts_with(&[0xde, 0x12, 0x04, 0x95]) {
+        return None;
+    }
+    let n = |i: usize| -> Option<usize> {
+        let b: [u8; 4] = d.get(i..i.checked_add(4)?)?.try_into().ok()?;
+        Some(if big { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) } as usize)
+    };
+    let text = |i: usize| -> Option<String> {
+        let (len, at) = (n(i)?, n(i + 4)?);
+        Some(String::from_utf8_lossy(d.get(at..at.checked_add(len)?)?).into_owned())
+    };
+    let (count, a, b) = (n(8)?, n(12)?, n(16)?);
+    let mut out = vec![];
+    for i in 0..count.min(d.len() / 16) {
+        let (k, v) = (text(a + i * 8)?, text(b + i * 8)?);
+        // Перед ключом бывает пояснение, после него множественное число
+        let k = k.rsplit('\u{4}').next().unwrap_or("").split('\0').next().unwrap_or("").to_string();
+        out.extend(v.split('\0').map(|v| (k.clone(), v.to_string())));
+    }
+    Some(out)
+}
+
+fn text(p: &Pck, real: &str) -> Res<String> {
+    p.read(real).map(|d| String::from_utf8_lossy(d.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&d)).into_owned())
+}
+
+/// Языки, которые игра держит в своих файлах, а движок о них не знает.
+pub fn tongues(p: &Pck) -> Tongues {
+    let docs: Vec<_> = names(p)
+        .into_iter()
+        .filter(|(n, real)| !n.starts_with("addons/") && matches!(files::ext(Path::new(real)).as_str(), "json" | "csv" | "tsv"))
+        .filter_map(|(n, real)| Some((n, text(p, &real).ok()?)))
+        .collect();
+    Tongues::find(&docs)
 }
 
 pub fn langs(game: &Game) -> Vec<lang::Own> {
     let Ok(p) = open(game) else { return vec![] };
     let now = settings(&p).get("internationalization/locale/fallback").and_then(Var::text).unwrap_or("en").to_string();
     let mut out: Vec<lang::Own> = vec![];
-    for (code, _) in translations(&p) {
+    let ours: Vec<String> = translations(&p).into_iter().map(|t| t.0).collect();
+    let more: Vec<String> = tongues(&p).codes().into_iter().filter(|c| ours.iter().all(|o| tongues::plain(o) != *c)).collect();
+    for code in ours.into_iter().chain(more) {
         if out.iter().all(|o| o.code != code) {
             let (short, name) = lang::known(&code).unwrap_or(("", code.clone()));
             out.push(lang::Own { now: code == now, short: short.into(), name, code });
@@ -143,15 +268,25 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
             }
         }
     }
+    let own = tongues(&p);
+    let codes = own.codes();
+    let base = from.map(tongues::plain).filter(|f| codes.contains(f)).or_else(|| codes.iter().find(|c| *c == "en").or(codes.first()).cloned());
+    for (place, s) in base.iter().flat_map(|b| own.texts(b)) {
+        push(&mut out, s, place, true);
+    }
     for (nice, real) in names(&p) {
         let ext = files::ext(Path::new(&real));
         let place = nice.as_str();
+        if own.whole.contains(place) {
+            continue;
+        }
         // Заметки о лицензиях и описание плагинов игроку не показывают
         if place.starts_with("addons/") && matches!(ext.as_str(), "txt" | "md" | "cfg" | "json") {
             continue;
         }
         let read = || p.read(&real);
-        let text = || p.read(&real).map(|d| String::from_utf8_lossy(d.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&d)).into_owned());
+        let text = || text(&p, &real);
+        let before = out.len();
         // Один испорченный файл не должен отменить всю игру
         match ext.as_str() {
             "scn" | "res" => read().and_then(|d| gres::parse(&d)).map(|v| binary(&v, place, &mut out)).unwrap_or(()),
@@ -159,13 +294,17 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
             "gd" => text().map(|t| code(&t, place, &mut out)).unwrap_or(()),
             "gdc" => read().map(|d| gres::script(&d).into_iter().flatten().for_each(|(s, to)| if shows(&to) { push(&mut out, &s, place, true) } else { speech(&s, place, &mut out) })).unwrap_or(()),
             "json" => {
-                if let Some(v) = text().ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+                if let Some(v) = own.rest.get(place).cloned().or_else(|| serde_json::from_str::<Value>(&text().ok()?).ok()) {
                     json(&v, "", place, &mut out);
                 }
             }
             "csv" | "tsv" => text().map(|t| cells(&t, if ext == "tsv" { '\t' } else { ',' }, place, &mut out)).unwrap_or(()),
             "txt" | "dialogue" | "dtl" | "yarn" | "ink" | "story" => text().map(|t| lines(&t, place, &mut out)).unwrap_or(()),
             _ => {}
+        }
+        if own.drafts.contains(place) {
+            // Заготовка переводов: если игра её всё же покажет, переведём на ходу
+            out[before..].iter_mut().for_each(|f| f.skip = true);
         }
     }
     Ok(out)
@@ -416,14 +555,24 @@ pub fn script(major: u32, set: &[(&str, String)]) -> String {
 }
 
 /// `lang`: пусто, если перевод убран из игры, но нужны читы.
-pub fn install(game: &Game, link: Option<&str>, lang: &str, from: Option<&str>, font: Option<&str>) -> Res<()> {
+/// `same`: строки языка, на котором включена игра, и что показать вместо них.
+pub fn install(game: &Game, link: Option<&str>, lang: &str, from: Option<&str>, font: Option<&str>, same: &[(String, String)]) -> Res<()> {
     let p = open(game)?;
+    // Язык из файлов автора движку незнаком: переключать его на такой нельзя
+    let from = from.filter(|f| translations(&p).iter().any(|t| t.0 == *f));
     let root = &game.root;
     let dir = root.join(project::DIR);
     let scenes: Vec<String> = names(&p).into_keys().filter(|n| matches!(files::ext(Path::new(n)).as_str(), "tscn" | "scn") && !n.starts_with(".godot/") && !n.starts_with(".import/") && !n.starts_with("addons/")).map(|n| format!("res://{n}")).collect();
     let own = font.filter(|f| !matches!(*f, "always" | "off")).map(|f| dir.join(f)).filter(|p| p.is_file());
     let file = if lang.is_empty() { String::new() } else { path_text(&project::path(root, lang)) };
+    let more = dir.join(SAME);
+    if same.is_empty() || lang.is_empty() {
+        files::remove(&more)?;
+    } else {
+        files::atomic_write(&more, &serde_json::to_vec(same).map_err(|e| e.to_string())?)?;
+    }
     let set = [
+        ("SAME", quoted(&if more.is_file() { path_text(&more) } else { String::new() })),
         ("LINK", quoted(link.unwrap_or(""))),
         ("FILE", quoted(&file)),
         ("LANG", quoted(lang)),
@@ -505,6 +654,7 @@ pub fn uninstall(root: &Path) -> Res<()> {
     }
     files::remove(&root.join(project::DIR).join(SCRIPT))?;
     files::remove(&root.join(project::DIR).join(LOG))?;
+    files::remove(&root.join(project::DIR).join(SAME))?;
     Ok(())
 }
 

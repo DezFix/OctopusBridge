@@ -198,6 +198,19 @@ fn file_restore(app: A, id: String, path: String) -> Out<()> {
 }
 
 #[tauri::command(async)]
+fn movie(app: A, id: String, path: String, pack: Option<String>) -> Out<Value> {
+    let m = app.open(&id)?.movie(&path, pack.as_deref(), true)?;
+    let m = m.lock().unwrap();
+    Ok(json!({"w": m.width, "h": m.height, "fps": m.fps, "frames": m.frames(), "sound": !m.sound.is_empty()}))
+}
+
+#[tauri::command(async)]
+fn file_open(app: A, handle: tauri::AppHandle, id: String, path: String, pack: Option<String>) -> Out<()> {
+    let p = app.open(&id)?.outside(&path, pack.as_deref())?;
+    handle.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
 fn file_show(app: A, handle: tauri::AppHandle, id: String, path: String, pack: Option<String>) -> Out<()> {
     let p = app.open(&id)?.assets().on_disk(&path, pack.as_deref());
     handle.opener().reveal_item_in_dir(p).map_err(|e| e.to_string())
@@ -343,7 +356,7 @@ fn main() {
         library, add, forget, clean, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, play, cheat,
         set_shown, set_mouse, ready_words, words_load, words_save, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
         places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
-        ocr_langs, ocr_setup, ocr, phrases, picture_save, guard, sensor_setup,
+        ocr_langs, ocr_setup, ocr, phrases, picture_save, movie, file_open, guard, sensor_setup,
         update::update_check, update::update_ready, update::update_install, update::update_stop
     ]);
     tauri::Builder::default()

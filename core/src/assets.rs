@@ -68,7 +68,7 @@ pub fn mime(ext: &str) -> Option<&'static str> {
         "wav" => "audio/wav",
         "m4a" => "audio/mp4",
         "flac" => "audio/flac",
-        "mp4" | "m4v" => "video/mp4",
+        "mp4" | "m4v" | "mov" => "video/mp4",
         "webm" | "mkv" => "video/webm",
         "ogv" => "video/ogg",
         "css" => "text/css; charset=utf-8",
@@ -85,7 +85,7 @@ pub fn mime(ext: &str) -> Option<&'static str> {
 pub fn kind(path: &str) -> &'static str {
     let e = real_ext(path);
     match e.as_str() {
-        "avi" | "mpg" | "mpeg" | "wmv" => "video",
+        "avi" | "mpg" | "mpeg" | "wmv" | "flv" => "video",
         "rpy" | "txt" | "md" | "csv" | "yaml" | "yml" | "xml" | "ini" | "json" | "js" | "css" | "html" | "htm" | "rpym" => "text",
         _ => mime(&e).and_then(|m| m.split('/').next()).unwrap_or("other"),
     }
@@ -176,7 +176,15 @@ impl Assets {
     pub fn list(&self) -> Vec<Item> {
         if let Some(g) = &self.godot {
             let size = |real: &String| g.pck.index.get(real).map_or(0, |e| e.size);
-            return g.names.iter().filter(|(n, _)| self.shown(n)).map(|(n, real)| Item { path: n.clone(), size: size(real), kind: kind(n), pack: Some(g.pack.clone()), changed: false }).collect();
+            let mut out: Vec<Item> = g.names.iter().filter(|(n, _)| self.shown(n)).map(|(n, real)| Item { path: n.clone(), size: size(real), kind: kind(n), pack: Some(g.pack.clone()), changed: false }).collect();
+            // Ролики и картинки автор иногда кладёт рядом с игрой, мимо архива
+            for p in files::walk(&self.dir) {
+                let rel = p.strip_prefix(&self.dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                if self.shown(&rel) && kind(&rel) != "text" && !rel.starts_with(crate::project::DIR) {
+                    out.push(Item { size: p.metadata().map_or(0, |m| m.len()), kind: kind(&rel), path: rel, pack: None, changed: files::backup_path(&p).exists() });
+                }
+            }
+            return out;
         }
         let mut out = vec![];
         for p in files::walk(&self.dir) {
@@ -220,8 +228,8 @@ impl Assets {
 
     /// Что показать в проводнике: сам файл или его архив.
     pub fn on_disk(&self, path: &str, pack: Option<&str>) -> PathBuf {
-        if self.godot.is_some() {
-            return self.dir.join(pack.unwrap_or_default());
+        if let Some(pack) = pack.filter(|_| self.godot.is_some()) {
+            return self.dir.join(pack);
         }
         let p: PathBuf = pack.unwrap_or(path).split('/').collect();
         if pack.is_some() && self.engine == Engine::Tyrano { self.root.join(p) } else { self.dir.join(p) }
@@ -233,7 +241,7 @@ impl Assets {
     }
 
     pub fn read(&self, path: &str, pack: Option<&str>) -> Res<Vec<u8>> {
-        if let Some(g) = &self.godot {
+        if let Some(g) = self.godot.as_ref().filter(|_| pack.is_some()) {
             let real = g.names.get(path).ok_or("Файл не найден.")?;
             return unwrap(real, g.pck.read(real)?);
         }
@@ -274,7 +282,7 @@ impl Assets {
         if !matches!(kind(path), "image" | "audio" | "video" | "font") {
             return Err("Заменять можно картинки, звук, видео и шрифты.".into());
         }
-        if self.engine == Engine::Godot {
+        if self.engine == Engine::Godot && pack.is_some() {
             return Err("Файлы Godot лежат в одном архиве, менять их программа не умеет.".into());
         }
         if pack.is_some() && self.engine != Engine::Renpy {

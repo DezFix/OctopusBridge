@@ -26,6 +26,31 @@ fn locked(data: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn theora_clip() {
+    // Полсекунды красного, потом синего. Размер не кратен 16, как и у настоящих роликов
+    let d = include_bytes!("data/clip.ogv");
+    let mut m = ob_core::video::Movie::open(d).unwrap();
+    assert_eq!((m.width, m.height, m.fps, m.frames()), (50, 34, 8.0, 8));
+    assert!(m.sound.starts_with(b"OggS") && m.sound.len() < d.len());
+    let mut mean = |n| m.planes(n).unwrap().map(|p| p.iter().map(|b| *b as u32).sum::<u32>() / p.len() as u32);
+    // Вперёд, назад и тот же кадр ещё раз
+    let list = [0, 7, 1, 1, 5, 99].map(|n| mean(n)[1] > 160);
+    assert_eq!(list, [false, true, false, false, true, true]);
+    let j = m.jpeg(3).unwrap();
+    assert!(j.starts_with(&[0xff, 0xd8]) && j.ends_with(&[0xff, 0xd9]));
+    // Испорченный файл это понятная ошибка, а не падение
+    assert!(ob_core::video::Movie::open(b"not a clip").is_err());
+    for i in (0..d.len()).step_by(37) {
+        let mut x = d.to_vec();
+        x[i] ^= 0x5a;
+        if let Ok(mut m) = ob_core::video::Movie::open(&x) {
+            (0..m.frames().min(20)).for_each(|n| drop(m.jpeg(n)));
+        }
+        drop(ob_core::video::Movie::open(&d[..i]));
+    }
+}
+
+#[test]
 fn encrypted_files() {
     let d = tempfile::tempdir().unwrap();
     let r = d.path();

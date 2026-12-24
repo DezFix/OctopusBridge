@@ -19,6 +19,20 @@ const EN = new Map(`
 Польский | Polish
 Турецкий | Turkish
 Японский | Japanese
+Арабский | Arabic
+Хинди | Hindi
+Шведский | Swedish
+Нидерландский | Dutch
+Чешский | Czech
+Венгерский | Hungarian
+Тайский | Thai
+{0}, бразильский | {0}, Brazilian
+Открыть в плеере | Open in a player
+Открываем видео. | Opening the video.
+Место в ролике | Position in the clip
+Пауза | Pause
+Смотреть | Watch
+Программа не умеет показывать такое видео. Нажмите «Открыть в плеере». | The program cannot show this video. Press “Open in a player”.
 Китайский | Chinese
 Корейский | Korean
 Итальянский | Italian
@@ -1077,6 +1091,10 @@ Windows не умеет читать этот язык: его нужно доб
 Архив игры больше 4 ГБ, такой программа не меняет. | The game archive is larger than 4 GB, the program does not change such archives.
 Такое сжатие архива программа не знает. | The program does not know this kind of archive compression.
 Архив повреждён. | The archive is damaged.
+Так можно открыть только видео и звук. | Only video and sound can be opened this way.
+Прошлый ролик ещё открыт в плеере. Закройте его и попробуйте снова. | The previous clip is still open in a player. Close it and try again.
+Видео повреждено или в незнакомом формате. | The video is damaged or in an unknown format.
+В этом файле нет видео Theora. | There is no Theora video in this file.
 Файл не найден. | The file was not found.
 оглавление испорчено | the table of contents is damaged
 файл слишком короткий | the file is too short

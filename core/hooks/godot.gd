@@ -10,6 +10,8 @@ const FILE = __FILE__
 const LANG = __LANG__
 # Язык автора, с которого сделан перевод. Пусто: не вмешиваемся
 const FROM = __FROM__
+# Игра включена на другом языке автора: его строки и что показать вместо них
+const SAME = __SAME__
 # Шрифт: пусто: помочь, если нет букв, always, off. OWN: свой файл человека
 const FONT = __FONT__
 const OWN = __OWN__
@@ -132,23 +134,32 @@ func regex(text):
 
 
 # ── Словарь ──
-func load_table():
-	var text = ""
+func read_file(path):
 	var f = File.new()  #3
-	if f.open(FILE, File.READ) != OK:  #3
-		return  #3
-	var f = FileAccess.open(FILE, FileAccess.READ)  #4
+	if f.open(path, File.READ) != OK:  #3
+		return null  #3
+	var f = FileAccess.open(path, FileAccess.READ)  #4
 	if f == null:  #4
-		return  #4
-	text = f.get_as_text()
+		return null  #4
+	var text = f.get_as_text()
 	f.close()  #3
-	var data = parse(text)
+	return parse(text)
+
+
+func load_table():
+	var data = read_file(FILE)
 	if typeof(data) != TYPE_DICTIONARY or not data.has("entries"):
 		return
 	for e in data["entries"]:
 		if e.has("status") and e.has("tr") and (e["status"] == "done" or e["status"] == "edited"):
 			if e["tr"] != "":
 				learn(e["src"], e["tr"])
+	var same = read_file(SAME) if SAME != "" else null
+	if typeof(same) != TYPE_ARRAY:
+		return
+	for p in same:
+		if not table.has(p[0]):
+			learn(p[0], p[1])
 
 
 func parse(text):

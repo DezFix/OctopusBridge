@@ -42,7 +42,7 @@ impl Entry {
 }
 
 /// Номер способа поиска текста. Растёт, когда поиск стал находить больше.
-const SCAN: u32 = 7;
+const SCAN: u32 = 8;
 /// Откуда строка, если в файлах её не было.
 pub const PLAYED: &str = "Найдено в игре";
 
@@ -57,6 +57,9 @@ pub struct Project {
     /// Шрифт в игре: `None` сам, если нет букв, `always`, `off` или имя своего файла.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// На каком языке автора включена сама игра. Узнаём по строкам, которые она показала.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoken: Option<String>,
     pub entries: Vec<Entry>,
     #[serde(skip)]
     index: HashMap<String, usize>,
@@ -94,6 +97,7 @@ impl Project {
             let mut v: Project = serde_json::from_str(&files::read_text(&p)?).map_err(|e| files::err("Файл перевода повреждён", &p, e))?;
             v.reindex();
             v.font = self.font.take();
+            v.spoken = self.spoken.take();
             *self = v;
         }
         self.from = Some(to.into());
@@ -108,7 +112,7 @@ impl Project {
     }
 
     pub fn new(engine: &str, target: &str) -> Self {
-        Project { version: SCAN, engine: engine.into(), target: target.into(), from: None, font: None, entries: vec![], index: HashMap::new(), alike: HashMap::new() }
+        Project { version: SCAN, engine: engine.into(), target: target.into(), from: None, font: None, spoken: None, entries: vec![], index: HashMap::new(), alike: HashMap::new() }
     }
 
     /// Файла нет: пустой проект. Файл повреждён: ошибка, а не тихая потеря правок.

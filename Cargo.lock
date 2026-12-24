@@ -1749,6 +1749,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2058,10 +2064,11 @@ dependencies = [
 
 [[package]]
 name = "ob_core"
-version = "8.0.0-alpha.4"
+version = "8.0.0-alpha.5"
 dependencies = [
  "encoding_rs",
  "flate2",
+ "jpeg-encoder",
  "lzma-rs",
  "ob_renpy_rpyc",
  "regex",
@@ -2070,13 +2077,14 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "theora-rs",
  "ureq",
  "zstd",
 ]
 
 [[package]]
 name = "ob_renpy_rpyc"
-version = "8.0.0-alpha.4"
+version = "8.0.0-alpha.5"
 dependencies = [
  "flate2",
 ]
@@ -2291,7 +2299,7 @@ dependencies = [
 
 [[package]]
 name = "octopusbridge"
-version = "8.0.0-alpha.4"
+version = "8.0.0-alpha.5"
 dependencies = [
  "keyring",
  "ob_core",
@@ -3574,6 +3582,12 @@ checksum = "5fed54709c5b3a53d09bb1c113ea4f5ceafd1e772ddcb0030a82e1d56c087b08"
 dependencies = [
  "new_debug_unreachable",
 ]
+
+[[package]]
+name = "theora-rs"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6b0009da581a0bb349c2e2b26e80d97cff7dbbbbddcd3e150c0d089a4702fe8"
 
 [[package]]
 name = "thiserror"

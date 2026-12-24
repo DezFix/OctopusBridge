@@ -23,11 +23,13 @@ pub mod rgss;
 pub mod rpa;
 pub mod rpgm;
 mod smaz;
+pub mod tongues;
 pub mod translate;
 pub mod twine;
 pub mod tyrano;
 pub mod unity;
 pub mod update;
+pub mod video;
 pub mod wolf;
 pub mod words;
 pub mod world;
@@ -57,6 +59,14 @@ pub fn langs(game: &detect::Game) -> Vec<lang::Own> {
         detect::Engine::Rpgm => lang::list(&rpgm::base(&game.root)),
         detect::Engine::Godot => godot::langs(game),
         _ => vec![],
+    }
+}
+
+/// Языки, которые автор хранит в своих файлах, мимо движка. Пусто: таких нет.
+pub fn tongues(game: &detect::Game) -> tongues::Tongues {
+    match game.engine {
+        detect::Engine::Godot => godot::open(game).map(|p| godot::tongues(&p)).unwrap_or_default(),
+        _ => Default::default(),
     }
 }
 

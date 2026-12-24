@@ -6,6 +6,8 @@ use ob_core::project::{Project, Stats, Status};
 use ob_core::translate::{self, Config, Provider};
 use ob_core::assets::{self, Assets};
 use ob_core::lang::{self, Own};
+use ob_core::tongues::{self, Tongues};
+use ob_core::video::Movie;
 use ob_core::{files, font, godot, guard, launch, mask, renpy, rgss, rpgm, twine, tyrano, unity, wolf, world, Found};
 use crate::sensors;
 use serde::{Deserialize, Serialize};
@@ -255,7 +257,7 @@ impl App {
             busy: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
             assets: Mutex::default(),
-            langs: OnceLock::new(), guard: Mutex::new(None), exes: OnceLock::new(),
+            langs: OnceLock::new(), tongues: OnceLock::new(), guard: Mutex::new(None), movie: Mutex::new(None), exes: OnceLock::new(),
         });
         open.insert(id.into(), g.clone());
         Ok(g)
@@ -329,7 +331,11 @@ pub struct Open {
     assets: Mutex<Option<Arc<Assets>>>,
     /// Языки, вложенные автором. Считаем один раз: у Ren'Py ради них читаются архивы.
     langs: OnceLock<Vec<Own>>,
+    /// Те из них, что лежат в файлах автора мимо движка.
+    tongues: OnceLock<Tongues>,
     guard: Mutex<Option<Arc<guard::Report>>>,
+    /// Ролик, который сейчас смотрят: кадры в нём идут подряд, открывать заново дорого.
+    movie: Mutex<Option<(String, Arc<Mutex<Movie>>)>>,
     /// Программы игры: по ним ищем записи в журнале камеры и микрофона.
     exes: OnceLock<Vec<PathBuf>>,
 }
@@ -420,6 +426,58 @@ impl Open {
         }
         let p = self.project.lock().unwrap();
         p.from.clone().filter(|f| list.iter().any(|o| o.code == *f)).or_else(|| lang::pick(list, &p.target))
+    }
+
+    fn tongues(&self) -> &Tongues {
+        self.tongues.get_or_init(|| ob_core::tongues(&self.game))
+    }
+
+    /// Выбранный язык и тот, на котором, скорее всего, включена игра.
+    /// `None`: языки ведёт сам движок, и он переключит их без нас.
+    fn heard(&self) -> Option<(String, String)> {
+        let from = tongues::plain(&self.from()?);
+        let codes = self.tongues().codes();
+        if !codes.contains(&from) {
+            return None;
+        }
+        let known = self.project.lock().unwrap().spoken.clone();
+        // Пока игру не запускали, считаем, что она на английском: так чаще всего
+        let now = known.or_else(|| codes.into_iter().find(|c| c == "en")).unwrap_or_else(|| from.clone());
+        // Игра и так на языке перевода: работу автора своей не подменяем
+        let done = now == tongues::plain(&self.project.lock().unwrap().target);
+        Some(if done { (from.clone(), from) } else { (from, now) })
+    }
+
+    /// Строки языка, на котором включена игра, и что показать вместо них.
+    fn same(&self) -> Vec<(String, String)> {
+        let Some((from, now)) = self.heard() else { return vec![] };
+        let p = self.project.lock().unwrap();
+        let ready = from == tongues::plain(&p.target);
+        let show = |to: &str| {
+            let tr = p.find(to).map(|i| &p.entries[i]).filter(|e| e.live()).map(|e| e.tr.clone());
+            tr.or_else(|| ready.then(|| to.to_string()))
+        };
+        self.tongues().same(&now, &from).into_iter().filter_map(|(s, to)| Some((s.to_string(), show(to)?))).collect()
+    }
+
+    /// Узнать в показанных строках язык автора. Известные строки меняем на те же,
+    /// но на выбранном языке: переводить их второй раз незачем.
+    fn recognise(&self, list: Vec<String>) -> Vec<String> {
+        let Some((from, now)) = self.heard() else { return list };
+        let t = self.tongues();
+        let was = self.project.lock().unwrap().spoken.clone();
+        let now = match t.heard(&list).filter(|c| Some(c) != was.as_ref() && *c != from) {
+            Some(c) => {
+                self.project.lock().unwrap().spoken = Some(c);
+                if let Some(s) = self.live() {
+                    s.publish(self.same());
+                }
+                self.heard().map_or(now, |x| x.1)
+            }
+            None => now,
+        };
+        let same = t.same(&now, &from);
+        list.into_iter().map(|s| same.get(s.as_str()).map_or(s, |to| to.to_string())).collect()
     }
 
     pub fn set_from(&self, to: &str) -> Out<()> {
@@ -533,11 +591,16 @@ impl Open {
     }
 
     fn publish(&self, list: Vec<(String, String)>) {
-        if !self.hidden.load(Relaxed) {
-            if let Some(s) = self.live() {
-                s.publish(list);
-            }
+        if self.hidden.load(Relaxed) || list.is_empty() {
+            return;
         }
+        let Some(s) = self.live() else { return };
+        let mut more = vec![];
+        if let Some((from, now)) = self.heard() {
+            let fresh: HashMap<&str, &str> = list.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+            more.extend(self.tongues().same(&now, &from).into_iter().filter_map(|(s, to)| Some((s.to_string(), fresh.get(to)?.to_string()))));
+        }
+        s.publish(list.into_iter().chain(more));
     }
 
     pub fn translate_all(self: &Arc<Self>) -> Out<()> {
@@ -655,7 +718,36 @@ impl Open {
     pub fn files(&self) -> Vec<assets::Item> {
         // Список просят заново: игру могли обновить вместе с архивами
         *self.assets.lock().unwrap() = None;
+        *self.movie.lock().unwrap() = None;
         self.assets().list()
+    }
+
+    /// Разобранный ролик. `keep`: его смотрят, а не рисуют для него плитку.
+    pub fn movie(&self, path: &str, pack: Option<&str>, keep: bool) -> Out<Arc<Mutex<Movie>>> {
+        let key = format!("{}|{path}", pack.unwrap_or_default());
+        if let Some((_, m)) = self.movie.lock().unwrap().as_ref().filter(|x| x.0 == key) {
+            return Ok(m.clone());
+        }
+        let m = Arc::new(Mutex::new(Movie::open(&self.assets().read(path, pack)?)?));
+        if keep {
+            *self.movie.lock().unwrap() = Some((key, m.clone()));
+        }
+        Ok(m)
+    }
+
+    /// Файл, который откроет плеер человека. Из архива достаём копию во временную папку.
+    pub fn outside(&self, path: &str, pack: Option<&str>) -> Out<PathBuf> {
+        if !matches!(assets::kind(path), "video" | "audio") {
+            return Err("Так можно открыть только видео и звук.".into());
+        }
+        let a = self.assets();
+        if let Some(p) = a.plain(path, pack) {
+            return Ok(p);
+        }
+        // Имя всегда одно: копии роликов не копятся
+        let p = std::env::temp_dir().join("OctopusBridge").join(format!("video-{}.{}", std::process::id(), assets::real_ext(path)));
+        files::atomic_write(&p, &a.read(path, pack)?).map_err(|_| "Прошлый ролик ещё открыт в плеере. Закройте его и попробуйте снова.")?;
+        Ok(p)
     }
 
     /// Сохранить копии файлов в папку человека, уже расшифрованными.
@@ -749,7 +841,8 @@ impl Open {
         let root = &self.game.root;
         let app = self.app()?;
         let dict = self.shown_dict();
-        let keep = token.is_some() || !dict.is_empty();
+        // Перевод мог сделать сам автор: тогда своих строк нет, а показывать есть что
+        let keep = token.is_some() || !dict.is_empty() || !self.hidden.load(Relaxed) && !self.same().is_empty();
         match self.game.engine {
             Engine::Twine => Ok(()),
             Engine::Rpgm if keep => {
@@ -761,7 +854,7 @@ impl Open {
                 let lang = if dict.is_empty() && self.hidden.load(Relaxed) { String::new() } else { self.project.lock().unwrap().target.clone() };
                 let font = self.font();
                 if self.game.engine == Engine::Godot {
-                    return godot::install(&self.game, token.map(|t| app.server.url(t)).as_deref(), &lang, self.from().as_deref(), font.as_deref());
+                    return godot::install(&self.game, token.map(|t| app.server.url(t)).as_deref(), &lang, self.from().as_deref(), font.as_deref(), &self.same());
                 }
                 renpy::install(root, token.map(|t| (app.server.port, t)), &lang, self.from().as_deref(), font.as_deref())
             }
@@ -969,6 +1062,7 @@ impl Open {
             if self.hidden.load(Relaxed) {
                 continue;
             }
+            let mut list = self.recognise(list);
             let target = app.settings().target;
             // Смотрим на текст без кодов: в `[name]` и `{b}` переводить нечего
             let engine = self.game.engine.key();
