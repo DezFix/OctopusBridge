@@ -1138,6 +1138,7 @@ Windows не умеет читать этот язык: его нужно доб
 Не удалось открыть архив | Could not open the archive
 В игре нет папки data. | The game has no data folder.
 Не удалось прочитать данные игры: возможно, они зашифрованы. | The game data could not be read: it may be encrypted.
+В игре нет js/plugins.js, а её страница устроена необычно: подключить перевод некуда. | The game has no js/plugins.js and its page is unusual, so there is nowhere to connect the translation.
 В js/plugins.js нет списка плагинов, файл не тронут. | js/plugins.js has no plugin list, the file was left untouched.
 В файле не найден текст истории. | The file has no story text.
 Событие собрано неверно, файл игры не изменён. | The event is put together incorrectly, the game file was not changed.

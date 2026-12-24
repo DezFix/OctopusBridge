@@ -220,7 +220,7 @@ fn service(out: &mut Out, name: &str, v: &Value) {
 
 /// Настройки включённых плагинов: пункты меню, подписи, сообщения.
 fn plugins(out: &mut Out, root: &Path) {
-    let Some(list) = list_path(root).ok().and_then(|p| files::read_text(&p).ok()).and_then(|t| parse_list(&t)) else { return };
+    let Some(list) = list_path(root).and_then(|p| files::read_text(&p).ok()).and_then(|t| parse_list(&t)) else { return };
     for p in list.iter().filter(|p| p["status"] == true) {
         leaves(out, &p["parameters"], "", "Плагины");
         // Надписи, вписанные прямо в код плагина: берём только то, что он рисует
@@ -336,13 +336,8 @@ fn commands(out: &mut Out, list: &Value, place: &str) {
     }
 }
 
-fn list_path(root: &Path) -> Res<PathBuf> {
-    let p = base(root).join("js/plugins.js");
-    if p.is_file() {
-        Ok(p)
-    } else {
-        Err("В игре нет js/plugins.js, подключить перевод некуда.".into())
-    }
+fn list_path(root: &Path) -> Option<PathBuf> {
+    Some(base(root).join("js/plugins.js")).filter(|p| p.is_file())
 }
 
 /// Список плагинов. Нужен только для чтения надписей: сам файл не переписываем.
@@ -362,33 +357,75 @@ const CLOSE: &str = "/*OctopusBridge end*/";
 /// Дописываем в конец `plugins.js` свой кусок и ничего больше не трогаем:
 /// при откате файл возвращается байт в байт. Заодно выключаем плагины
 /// старой версии программы, иначе они переводили бы игру вместе с нами.
-fn edit_list(root: &Path, on: bool) -> Res<()> {
-    let p = list_path(root)?;
-    let mut t = std::fs::read(&p).map_err(|e| files::err("Не удалось прочитать", &p, e))?;
+fn edit_list(p: &Path, on: bool) -> Res<()> {
+    let mut t = std::fs::read(p).map_err(|e| files::err("Не удалось прочитать", p, e))?;
     let was = t.clone();
-    let find = |t: &[u8], s: &str| t.windows(s.len()).position(|w| w == s.as_bytes());
     if find(&t, "{\"name\":\"OctopusBridge\"").is_some() {
         // Первая сборка вписывала плагин в сам список, берём оригинал из копии
-        t = files::read_backup(&p)?;
+        t = files::read_backup(p)?;
     }
-    if let (Some(a), Some(b)) = (find(&t, OPEN), find(&t, CLOSE)) {
-        if a < b {
-            t.drain(a..b + CLOSE.len());
-        }
-    }
+    cut(&mut t, OPEN, CLOSE);
     if on {
         if find(&t, "$plugins").is_none() {
             return Err("В js/plugins.js нет списка плагинов, файл не тронут.".into());
         }
-        files::backup_once(&p)?;
+        files::backup_once(p)?;
         let add = format!(
             "{OPEN};$plugins.forEach(function(p){{if(p.name==='octopus_ob'||p.name==='ob_runtime')p.status=false;}});\
              $plugins.push({{name:'{PLUGIN}',status:true,description:'',parameters:{{}}}});{CLOSE}"
         );
         t.extend(add.as_bytes());
     }
-    if t == was { Ok(()) } else { files::atomic_write(&p, &t) }
+    if t == was { Ok(()) } else { files::atomic_write(p, &t) }
 }
+
+fn find(t: &[u8], s: &str) -> Option<usize> {
+    t.windows(s.len()).position(|w| w == s.as_bytes())
+}
+
+/// Убрать свой кусок вместе с метками.
+fn cut(t: &mut Vec<u8>, open: &str, close: &str) {
+    if let (Some(a), Some(b)) = (find(t, open), find(t, close)) {
+        if a < b {
+            t.drain(a..b + close.len());
+        }
+    }
+}
+
+const PAGE_OPEN: &str = "<!--OctopusBridge-->";
+const PAGE_CLOSE: &str = "<!--OctopusBridge end-->";
+
+/// Авторы MV иногда склеивают все плагины в один файл, и списка в игре нет.
+/// Тогда нас подключает сама страница, сразу после `main.js`: движок уже
+/// загружен, а игра начнётся только по готовности страницы. У MZ движок
+/// загружает сам `main.js`, там такой способ сработал бы слишком рано.
+fn edit_page(p: &Path, on: bool) -> Res<()> {
+    let mut t = std::fs::read(p).map_err(|e| files::err("Не удалось прочитать", p, e))?;
+    let was = t.clone();
+    cut(&mut t, PAGE_OPEN, PAGE_CLOSE);
+    if on {
+        static R: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
+        let r = R.get_or_init(|| {
+            regex::bytes::Regex::new(r#"(?is-u)<!--.*?-->|<script\b[^>]*\bsrc\s*=\s*["']?(?:\./)?js/(rpg_core|main)\.js\b[^>]*>\s*</script\s*>"#).unwrap()
+        });
+        let mut core = false;
+        let mut at = None;
+        for c in r.captures_iter(&t) {
+            match c.get(1).map(|m| m.as_bytes().eq_ignore_ascii_case(b"main")) {
+                Some(true) if core => at = Some(c.get(0).unwrap().end()),
+                Some(false) => core = true,
+                _ => {}
+            }
+        }
+        let at = at.ok_or(NOWHERE)?;
+        files::backup_once(p)?;
+        let add = format!("{PAGE_OPEN}<script type=\"text/javascript\" src=\"js/plugins/{PLUGIN}.js\"></script>{PAGE_CLOSE}");
+        t.splice(at..at, add.into_bytes());
+    }
+    if t == was { Ok(()) } else { files::atomic_write(p, &t) }
+}
+
+const NOWHERE: &str = "В игре нет js/plugins.js, а её страница устроена необычно: подключить перевод некуда.";
 
 /// Поставить плагин. `link`: адрес моста, если игру запускает программа.
 pub fn install(root: &Path, dict: &serde_json::Map<String, Value>, link: Option<&str>, target: &str, from: Option<&str>) -> Res<()> {
@@ -398,17 +435,39 @@ pub fn install(root: &Path, dict: &serde_json::Map<String, Value>, link: Option<
         .replacen("__LINK__", &serde_json::to_string(&link).unwrap(), 1)
         .replacen("__LANG__", &format!("\"{target}\""), 1)
         .replacen("__DICT__", &script_json(dict), 1);
+    let hook = base(root).join("js/plugins").join(format!("{PLUGIN}.js"));
+    let page = base(root).join("index.html");
+    if list_path(root).is_none() && !page.is_file() {
+        return Err(NOWHERE.into());
+    }
     // Сначала сам плагин, потом запись о нём: иначе игра упадёт на недостающем файле
-    list_path(root)?;
-    files::atomic_write(&base(root).join("js/plugins").join(format!("{PLUGIN}.js")), js.as_bytes())?;
-    edit_list(root, true)
+    files::atomic_write(&hook, js.as_bytes())?;
+    match list_path(root) {
+        Some(p) => edit_list(&p, true),
+        None => edit_page(&page, true).inspect_err(|_| drop_hook(&hook)),
+    }
 }
 
 pub fn uninstall(root: &Path) -> Res<()> {
-    edit_list(root, false)?;
-    files::remove(&base(root).join("js/plugins").join(format!("{PLUGIN}.js")))?;
-    files::drop_backup(&list_path(root)?);
+    let page = base(root).join("index.html");
+    let list = list_path(root);
+    if let Some(p) = &list {
+        edit_list(p, false)?;
+    }
+    if page.is_file() {
+        edit_page(&page, false)?;
+    }
+    let hook = base(root).join("js/plugins").join(format!("{PLUGIN}.js"));
+    files::remove(&hook)?;
+    drop_hook(&hook);
+    list.iter().chain([&page]).for_each(|p| files::drop_backup(p));
     Ok(())
+}
+
+/// Папку `plugins` могли создать мы сами. Непустую система удалить не даст.
+fn drop_hook(hook: &Path) {
+    let _ = std::fs::remove_file(hook);
+    let _ = hook.parent().map(std::fs::remove_dir);
 }
 
 /// JSON, безопасный внутри скрипта: старые движки спотыкаются об U+2028.

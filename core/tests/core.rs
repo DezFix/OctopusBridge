@@ -148,6 +148,38 @@ fn rpgmaker_full_cycle() {
 }
 
 #[test]
+fn rpgmaker_glued_plugins() {
+    // Автор склеил плагины в один файл: списка нет, их подключает сама страница
+    let d = tempfile::tempdir().unwrap();
+    rpg(d.path(), "www/");
+    fs::remove_file(d.path().join("www/js/plugins.js")).unwrap();
+    let page = "<title>\u{80cc}\u{666f}</title>\r\n<body>\r\n<script type=\"text/javascript\" src=\"js/rpg_core.js\"></script>\r\n<script type=\"text/javascript\" src=\"js/Glued.js\"></script>\r\n<script type=\"text/javascript\" src=\"js/main.js\"></script>\r\n</body>";
+    put(d.path(), "www/index.html", page);
+    let before = snap(d.path());
+    let dict = serde_json::Map::new();
+    for link in [Some("http://127.0.0.1:1/rpc/x"), None] {
+        rpgm::install(d.path(), &dict, link, "ru", None).unwrap();
+    }
+    let t = fs::read_to_string(d.path().join("www/index.html")).unwrap();
+    let at = |s: &str| t.find(s).unwrap();
+    assert_eq!(t.matches("js/plugins/OctopusBridge.js").count(), 1);
+    // Как и обычные плагины: движок уже готов, игра ещё не началась
+    assert!(at("js/main.js") < at("js/plugins/OctopusBridge.js") && at("js/plugins/OctopusBridge.js") < at("</body>"));
+    assert!(d.path().join("www/js/plugins/OctopusBridge.js").is_file());
+    rpgm::uninstall(d.path()).unwrap();
+    assert_eq!(before, snap(d.path()));
+    assert!(!d.path().join("www/js/plugins").exists());
+    rpgm::uninstall(d.path()).unwrap();
+    // main.js в комментарии или не подключён вовсе: честный отказ, файлы целы
+    for bad in ["<body><!-- <script src=\"js/main.js\"></script> --></body>", "<body></body>"] {
+        put(d.path(), "www/index.html", bad);
+        let before = snap(d.path());
+        assert!(rpgm::install(d.path(), &dict, None, "ru", None).is_err());
+        assert_eq!(before, snap(d.path()));
+    }
+}
+
+#[test]
 fn rpgmaker_broken_plugin_list_is_untouched() {
     let d = tempfile::tempdir().unwrap();
     rpg(d.path(), "");

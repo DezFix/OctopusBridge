@@ -4,6 +4,11 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [8.0.0-alpha.5.1] - 2026-12-24
+
+### Fixed
+- **RPG Maker MV: games without `js/plugins.js`.** Some authors glue all plugins into one file, and the program answered that there was nowhere to connect the translation. Now it connects through the page of the game, `index.html`, and restores it completely when removed.
+
 ## [8.0.0-alpha.5] - 2026-12-24
 
 ### Added
