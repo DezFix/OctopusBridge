@@ -23,6 +23,8 @@ pub enum Engine {
     /// RPG Maker XP, VX и VX Ace.
     #[serde(rename = "rgss")]
     Rgss,
+    #[serde(rename = "unity")]
+    Unity,
 }
 
 impl Engine {
@@ -35,6 +37,7 @@ impl Engine {
             Engine::Tyrano => "tyrano",
             Engine::Wolf => "wolf",
             Engine::Rgss => "rgss",
+            Engine::Unity => "unity",
         }
     }
 }
@@ -75,7 +78,7 @@ pub fn detect(path: &Path) -> Res<Game> {
             _ => {}
         }
     }
-    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Twine.".into()))
+    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine.".into()))
 }
 
 fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
@@ -108,6 +111,16 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
     if crate::wolf::is_game(d) {
         let start = exe(d, picked).ok_or("В папке игры Wolf RPG нет exe.")?;
         return game(Engine::Wolf, "Wolf RPG Editor".into(), start, crate::wolf::title(d).unwrap_or_else(|| folder_name(d)));
+    }
+    if let Some(data) = crate::unity::data_dir(d, picked) {
+        // Имя папки с данными всегда совпадает с именем exe: рядом бывают и другие программы
+        let own = d.join(data.file_name().unwrap_or_default().to_string_lossy().replace("_Data", ".exe"));
+        let start = Some(own).filter(|p| p.is_file()).or_else(|| exe(d, picked)).ok_or("В папке игры на Unity нет exe.")?;
+        if let Some(e) = crate::unity::blocked(d, &data) {
+            return Err(e.into());
+        }
+        let label = crate::unity::version(&data).map_or("Unity".into(), |v| format!("Unity {v}"));
+        return game(Engine::Unity, label, start, crate::unity::title(&data).unwrap_or_else(|| folder_name(d)));
     }
     if let Some(start) = exe(d, picked) {
         if let Some(site) = crate::tyrano::find(d, Some(&start)) {

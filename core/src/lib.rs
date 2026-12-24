@@ -26,6 +26,7 @@ mod smaz;
 pub mod translate;
 pub mod twine;
 pub mod tyrano;
+pub mod unity;
 pub mod update;
 pub mod wolf;
 pub mod words;
@@ -69,5 +70,6 @@ pub fn extract(game: &detect::Game, from: Option<&str>) -> Res<Vec<Found>> {
         detect::Engine::Tyrano => tyrano::extract(game),
         detect::Engine::Wolf => wolf::extract(game),
         detect::Engine::Rgss => rgss::extract(game),
+        detect::Engine::Unity => unity::extract(game),
     }
 }

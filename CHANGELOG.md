@@ -4,6 +4,12 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [Unreleased]
+
+### Added
+- **Unity, first version.** Live translation and cheats for games whose code is in the `Managed` folder, Unity 2020.2 and newer. The plugin is our own, without BepInEx or XUnity; the game loads it itself, and it is removed completely with one button. Text is read from scenes, assets, bundles, loose files and the game code. Cheats: speed, pause, restarting and switching scenes, numbers, text and switches from the game code. Values are signed with the name of their owner, the player comes first and has a filter of its own, lists and tables are included. Games built with IL2CPP (`GameAssembly.dll`) and older Unity versions are not supported yet, the program says so. **Checked on one real game so far (Unity 2021.3).** One faulty label no longer leaves the whole game untranslated, and the Cheats tab shows the error of the plugin.
+- **Remove deleted games.** If games from the list are no longer on the disk, "My games" shows a button that removes them all at once. Games on a disconnected drive stay.
+
 ## [8.0.0-alpha.3.1] - 2026-12-23
 
 ### Fixed

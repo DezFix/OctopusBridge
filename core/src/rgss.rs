@@ -534,7 +534,7 @@ fn literals(t: &str, mut f: impl FnMut(&str)) {
 
 // ── Подключение ──
 
-fn live(root: &Path) -> PathBuf {
+pub(crate) fn live(root: &Path) -> PathBuf {
     root.join(project::DIR).join("live")
 }
 
@@ -577,11 +577,20 @@ fn line(src: &str, tr: &str) -> String {
 pub fn install(game: &Game, dict: &Map<String, Value>, linked: bool, target: &str) -> Res<()> {
     let root = &game.root;
     let dir = live(root);
+    let cyrillic = matches!(target, "ru" | "uk" | "be" | "bg" | "sr") as u8;
+    words(root, dict, linked, &[("cyrillic", &cyrillic.to_string())])?;
+    files::atomic_write(&dir.join("hook.rb"), HOOK.replace("\r\n", "\n").as_bytes())?;
+    put(root)
+}
+
+/// Словарь и настройки для скрипта, который общается с программой через файлы.
+pub(crate) fn words(root: &Path, dict: &Map<String, Value>, linked: bool, settings: &[(&str, &str)]) -> Res<()> {
+    let dir = live(root);
     // Прошлая игра могла оборваться на полуслове: старые вопросы и ответы не нужны
     for n in ["ask.json", "ask.json.tmp", "answer.txt", "error.txt", "link.txt"] {
         files::remove(&dir.join(n))?;
     }
-    let mut t = format!("S\tcyrillic\t{}\n", matches!(target, "ru" | "uk" | "be" | "bg" | "sr") as u8);
+    let mut t: String = settings.iter().map(|(k, v)| format!("S\t{}\t{}\n", esc(k), esc(v))).collect();
     // Точные переводы идут последними и перебивают догадки
     let mut all: Vec<(String, String)> = dict.iter().filter_map(|(a, b)| Some((a, b.as_str()?))).flat_map(|(a, b)| alike(a, b)).collect();
     let exact: std::collections::HashSet<String> = dict.keys().map(|k| k.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
@@ -591,8 +600,7 @@ pub fn install(game: &Game, dict: &Map<String, Value>, linked: bool, target: &st
     if linked {
         files::atomic_write(&dir.join("link.txt"), b"1")?;
     }
-    files::atomic_write(&dir.join("hook.rb"), HOOK.replace("\r\n", "\n").as_bytes())?;
-    put(root)
+    Ok(())
 }
 
 /// Вставить загрузчик в скрипты игры, если его там ещё нет.
@@ -660,6 +668,10 @@ fn uninstall_scripts(root: &Path) -> Res<()> {
 
 pub fn uninstall(root: &Path) -> Res<()> {
     uninstall_scripts(root)?;
+    drop_words(root)
+}
+
+pub(crate) fn drop_words(root: &Path) -> Res<()> {
     let dir = live(root);
     for p in files::walk(&dir) {
         files::remove(&p)?;

@@ -16,6 +16,8 @@ encoding_rs = "0.8.44"
 # Обновление программы: порядок версий и контрольная сумма. Обе уже стоят у tauri
 semver = "1"
 sha2 = "0.11"
+# Часть архивов Unity сжата LZMA
+lzma-rs = "0.3"
 
 [dev-dependencies]
 tempfile = "3"

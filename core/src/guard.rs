@@ -256,7 +256,7 @@ fn disk(s: &mut Scan, game: &Game) {
         let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
         let e = files::ext(&p);
         // Папка lib у Ren'Py это сам движок: десятки его программ и библиотек
-        let engine = game.engine == Engine::Renpy && rel.starts_with("lib/");
+        let engine = game.engine == Engine::Renpy && rel.starts_with("lib/") || game.engine == Engine::Unity && (rel.contains("_Data/Managed/") || rel.starts_with("MonoBleedingEdge/") || name == "unityplayer.dll");
         match e.as_str() {
             _ if script(&e) => s.mark("script", &rel, 0, String::new()),
             "exe" => {
@@ -368,6 +368,8 @@ pub fn check(game: &Game) -> Report {
                 }
             }
         }
+        // Код на C# скомпилирован, читать его мы не умеем: так и говорим
+        Engine::Unity => s.r.unread += files::walk(root).iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Assembly-"))).count(),
         // Скриптов у Wolf RPG нет, проверять можно только файлы
         Engine::Wolf => {
             for (name, p) in wolf::packs(root) {

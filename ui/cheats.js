@@ -6,6 +6,7 @@ const CHEATS = {
   godot: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Сцены`]],
   twine: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Места`]],
   tyrano: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Метки`]],
+  unity: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Сцены`]],
   rgss: [['main', tx`Основное`], ['party', tx`Отряд`], ['items', tx`Предметы`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`]]
 };
 const PARAMS = [tx`Макс. HP`, tx`Макс. MP`, tx`Атака`, tx`Защита`, tx`Маг. атака`, tx`Маг. защита`, tx`Ловкость`, tx`Удача`];
@@ -53,6 +54,9 @@ function mainCheats(m, bar) {
     <section class="wide"><h2>${tx`Состояние`}</h2><p class="mist s">${tx`Движок Godot ${esc(m.info[0])}. Надписей на экране и рядом: ${num(m.info[1])}, из них переведено: ${num(m.info[2])}. В словаре строк: ${num(m.info[3])}.`}</p></section></div></div>`);
   if (game.engine === 'tyrano') return paint('m' + JSON.stringify(m), `<div class="view"><div class="bar">${bar}</div><div class="cols"><section><h2>${tx`Чтение`}</h2>${check('skip', tx`Листать диалоги автоматически`, m.skip)}${check('instant', tx`Показывать текст сразу целиком`, m.instant)}</section>
     <section><h2>${tx`Сцена`}</h2><p class="s" style="overflow-wrap:anywhere">${esc(m.scene || tx`Не загружена`)}</p></section></div></div>`);
+  if (game.engine === 'unity') return paint('m' + JSON.stringify(m), `<div class="view"><div class="bar">${bar}</div><div class="cols"><section><h2>${tx`Время`}</h2><label class="f">${tx`Скорость игры: ×${+m.speed.toFixed(2)}`}<input type="range" min="0.25" max="8" step="0.25" data-op="speed" value="${m.speed}"></label>${check('pause', tx`Остановить игру`, m.paused)}</section>
+    <section><h2>${tx`Сцена`}</h2><p class="s" style="overflow-wrap:anywhere">${esc(m.scene || tx`Не загружена`)}</p><div class="row">${cmdBtn('restart', tx`Начать сцену заново`, {}, !m.scene)}</div></section>
+    <section class="wide"><h2>${tx`Состояние`}</h2><p class="mist s">${tx`Надписей показано: ${num(m.info[0])}, из них переведено: ${num(m.info[1])}. В словаре строк: ${num(m.info[2])}.`}</p>${m.error ? `<p class="warn s">${tx`Плагин споткнулся в этой игре: ${esc(m.error)}. Часть надписей могла остаться без перевода.`}</p>` : ''}</section></div></div>`);
   if (game.engine === 'rgss') return oldMaker(m, bar);
   const o = m.on, key = 'm' + JSON.stringify([o, m.speed, m.noclip, m.battle, m.goldFrozen, m.map, m.screens]);
   const slide = (id, name, v, a, b, attr) => `<label class="f">${name}<input type="range" min="${a}" max="${b}" ${attr}="${id}" value="${v}"></label>`;
@@ -93,10 +97,10 @@ function moved(list) {
   }
   return list;
 }
-function values(list, bar) {
+function values(list, bar, live) {
   const flags = cheat === 'flags', rpg = ['rpgmaker', 'rgss'].includes(game.engine);
-  sheetOf('v' + cheat, `${bar}${search(flags ? tx`Название или номер` : tx`Название, номер или значение`)}${chooser([['', tx`Все`], ['moved', tx`Недавно менялись`], ['named', tx`С названием`], ['frozen', tx`Замороженные`], ...(flags ? [['on', tx`Включённые`]] : [])], kindOf)}<span class="mist s n" id="count"></span>`);
-  let show = moved(list).filter(x => match(x.name, x.value, rpg ? x.id.slice(1) : '') && ({ moved: x.at, named: x.name, frozen: x.frozen, on: x.value === true }[kindOf] ?? true));
+  sheetOf('v' + cheat, `${bar}${search(flags ? tx`Название или номер` : tx`Название, номер или значение`)}${chooser([['', tx`Все`], ...(game.engine === 'unity' ? [['player', tx`Игрок`]] : []), ['moved', tx`Недавно менялись`], ...(game.engine === 'unity' ? [] : [['named', tx`С названием`]]), ['frozen', tx`Замороженные`], ...(flags ? [['on', tx`Включённые`]] : [])], kindOf)}<span class="mist s n" id="count"></span>`);
+  let show = moved(list).filter(x => match(x.name, x.value, typeof x.value === 'number' ? Math.round(x.value) : '', rpg ? x.id.slice(1) : '') && ({ player: x.player, moved: x.at, named: x.name, frozen: x.frozen, on: x.value === true }[kindOf] ?? true));
   if (kindOf === 'moved') show.sort((a, b) => b.at - a.at);
   const set = (x, value) => send({ op: 'set', id: x.id, value: typeof x.value === 'number' ? +value : value });
   const val = flags ? { t: tx`Включён`, w: '80px', k: 'value', check: true, set } : { t: tx`Значение`, w: 'minmax(120px,260px)', k: 'value', cls: 'val', set };
@@ -109,7 +113,7 @@ function values(list, bar) {
       ...(flags ? [[x.value ? tx`Выключить` : tx`Включить`, () => set(x, !x.value)]] : typeof x.value === 'number' ? [[tx`Обнулить`, () => set(x, 0)], [tx`Прибавить 100`, () => set(x, x.value + 100)], [tx`Удвоить`, () => set(x, x.value * 2)]] : []),
       ...(x.name ? [[tx`Копировать название`, () => copy(x.name)]] : [])]
   });
-  $('#count').textContent = tx`${num(show.length)} из ${num(list.length)}`;
+  $('#count').textContent = tx`${num(show.length)} из ${num(list.length)}` + (live.cut ? tx`, в игре есть ещё` : '');
 }
 const BAGS = { i: tx`Предмет`, w: tx`Оружие`, a: tx`Броня` };
 function items(list, bar) {
@@ -160,6 +164,6 @@ function rooms(list, bar) {
   sheetOf('rooms', `${bar}${renpy ? '' : cmdBtn('back', tx`Шаг назад`) + cmdBtn('forward', tx`Шаг вперёд`) + cmdBtn('refresh', tx`Обновить страницу`)}${search(renpy && game.engine !== 'tyrano' ? tx`Найти сцену` : tx`Найти место`)}<span class="mist s n" id="count"></span>`);
   const show = list.filter(n => match(n)).map((name, i) => ({ id: name, name, i: list.indexOf(name) + 1 }));
   const go = async x => { if (!rooms.told && !await ask(tx`Перейти?`, tx`Игра может не ждать вас там без нужных предметов и событий. Сначала сохранитесь.`, tx`Перейти`)) return; rooms.told = true; send({ op: 'goto', id: x.name }); };
-  grid($('#g'), 'rooms', [{ t: NO, w: '58px', num: true, k: 'i', cls: 'mist' }, { t: game.engine === 'godot' ? tx`Файл сцены` : game.engine === 'tyrano' ? tx`Метка в открытом файле сценария` : renpy ? tx`Сцена в порядке автора` : tx`Место в истории`, k: 'name' }], show, { open: go, menu: x => [[tx`Перейти сюда`, () => go(x)]] });
+  grid($('#g'), 'rooms', [{ t: NO, w: '58px', num: true, k: 'i', cls: 'mist' }, { t: game.engine === 'godot' ? tx`Файл сцены` : game.engine === 'unity' ? tx`Сцена` : game.engine === 'tyrano' ? tx`Метка в открытом файле сценария` : renpy ? tx`Сцена в порядке автора` : tx`Место в истории`, k: 'name' }], show, { open: go, menu: x => [[tx`Перейти сюда`, () => go(x)]] });
   $('#count').textContent = tx`${num(show.length)}. Двойной щелчок переходит`;
 }

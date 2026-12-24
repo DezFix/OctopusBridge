@@ -13,6 +13,7 @@ fn codes(engine: &str) -> &'static Regex {
     static GODOT: OnceLock<Regex> = OnceLock::new();
     static TWINE: OnceLock<Regex> = OnceLock::new();
     static WOLF: OnceLock<Regex> = OnceLock::new();
+    static UNITY: OnceLock<Regex> = OnceLock::new();
     match engine {
         // [[ и {{ это обычные скобки, [имя!t] подстановка, {b} тег, %(имя)s старый формат
         "renpy" => re(&RENPY, r"\[\[|\{\{|\[[^\[\]\n]+(?:\[[^\[\]\n]*\][^\[\]\n]*)*\]|\{[^{}\n]*\}|%\([A-Za-z_]\w*\)[sdf]|%%|\\?\n"),
@@ -21,6 +22,8 @@ fn codes(engine: &str) -> &'static Regex {
         "wolf" => re(&WOLF, r"^@-?\d+\s*?\n|\n|\\[A-Za-z]+\[(?:[^\[\]]|\[[^\]]*\])*\]|\\[A-Za-z]|\\[^A-Za-z\s]|<[CRL]>|%\d+|\b(?:HP|MP|SP|EXP)\b"),
         // [b] и [url=...] разметка, %s и {name} подстановка
         "godot" => re(&GODOT, r"%%|%[+0-]*\d*(?:\.\d+)?[sdfcxXov]|\{[^{}\n]*\}|\[/?[A-Za-z_][^\[\]\n]*\]|\n"),
+        // <b> и <color=#fff> разметка, {0} и {name} подстановка
+        "unity" => re(&UNITY, r"\n|</?[A-Za-z#][^<>\n]{0,80}>|\{[^{}\n]{0,40}\}|%\d+"),
         _ => re(&TWINE, r"%\d+"),
     }
 }

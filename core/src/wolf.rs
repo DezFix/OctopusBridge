@@ -531,7 +531,7 @@ fn table_rule(path: &str) -> Option<regex::Regex> {
     regex::Regex::new(&out).ok().filter(|_| !path.is_empty())
 }
 
-fn unlz4(s: &[u8], size: usize) -> Option<Vec<u8>> {
+pub(crate) fn unlz4(s: &[u8], size: usize) -> Option<Vec<u8>> {
     if size > 1 << 30 {
         return None;
     }

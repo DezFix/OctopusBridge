@@ -6,7 +6,7 @@ use ob_core::project::{Project, Stats, Status};
 use ob_core::translate::{self, Config, Provider};
 use ob_core::assets::{self, Assets};
 use ob_core::lang::{self, Own};
-use ob_core::{files, font, godot, guard, launch, mask, renpy, rgss, rpgm, twine, tyrano, wolf, world, Found};
+use ob_core::{files, font, godot, guard, launch, mask, renpy, rgss, rpgm, twine, tyrano, unity, wolf, world, Found};
 use crate::sensors;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -126,6 +126,11 @@ pub fn set_ai_key(url: &str, k: &str) -> Out<()> {
     }
 }
 
+/// Игра удалена. Если не видно всего диска, его просто отключили, и игра на месте.
+fn gone(start: &Path) -> bool {
+    !start.exists() && start.ancestors().last().is_some_and(Path::exists)
+}
+
 impl App {
     pub fn new(config: PathBuf, local: PathBuf) -> Out<Arc<Self>> {
         let file = config.join("settings.json");
@@ -191,7 +196,7 @@ impl App {
         list.iter()
             .map(|i| {
                 json!({"id": i.game.start, "name": i.title.as_ref().unwrap_or(&i.game.name), "label": i.game.label, "engine": i.game.engine,
-                       "stats": i.stats, "missing": !i.game.start.is_file()})
+                       "stats": i.stats, "missing": !i.game.start.is_file(), "gone": gone(&i.game.start)})
             })
             .collect()
     }
@@ -216,6 +221,12 @@ impl App {
         }
         self.open.lock().unwrap().remove(id);
         self.change(|s| s.games.retain(|i| i.game.start != Path::new(id)))
+    }
+
+    /// Убрать из списка все игры, которых больше нет на диске.
+    pub fn clean(&self) -> Out<()> {
+        self.open.lock().unwrap().retain(|id, g| g.busy.load(Relaxed) || g.live().is_some() || !gone(Path::new(id)));
+        self.change(|s| s.games.retain(|i| !gone(&i.game.start)))
     }
 
     pub fn open(self: &Arc<Self>, id: &str) -> Out<Arc<Open>> {
@@ -724,6 +735,7 @@ impl Open {
             Engine::Tyrano => tyrano::installed(&self.game),
             Engine::Wolf => wolf::installed(&self.game.root),
             Engine::Rgss => rgss::installed(&self.game.root),
+            Engine::Unity => unity::installed(&self.game),
             Engine::Twine => false,
         }
     }
@@ -768,6 +780,11 @@ impl Open {
                 rgss::install(&self.game, &dict, token.is_some(), &lang)
             }
             Engine::Rgss => rgss::uninstall(root),
+            Engine::Unity if keep => {
+                let lang = self.project.lock().unwrap().target.clone();
+                unity::install(&self.game, &dict, token.is_some(), &lang, self.font().as_deref())
+            }
+            Engine::Unity => unity::uninstall(&self.game),
         }
     }
 
@@ -792,7 +809,7 @@ impl Open {
         self.hidden.store(!on, Relaxed);
         let token = self.live.lock().unwrap().as_ref().map(|l| l.token.clone());
         // Файлы этих игр заняты, пока они запущены: перевод обновится после выхода
-        let busy = token.is_some() && matches!(self.game.engine, Engine::Tyrano | Engine::Wolf | Engine::Rgss);
+        let busy = token.is_some() && matches!(self.game.engine, Engine::Tyrano | Engine::Wolf | Engine::Rgss | Engine::Unity);
         if !busy {
             self.install(token.as_deref())?;
         }
@@ -850,19 +867,20 @@ impl Open {
             match self.game.engine {
                 Engine::Wolf => launch::windowed(root)?,
                 Engine::Godot => drop(cmd.arg("--windowed")),
+                Engine::Unity => drop(cmd.args(["-screen-fullscreen", "0"])),
                 _ => drop(cmd.env(launch::WINDOWED, "1")),
             }
         }
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("Игра не запустилась: {e}"))?;
-        if self.game.engine == Engine::Rgss {
+        if matches!(self.game.engine, Engine::Rgss | Engine::Unity) {
             if let Some(s) = self.live() {
                 let (g, root) = (self.clone(), self.game.root.clone());
                 std::thread::spawn(move || rgss::listen(root, s.clone(), || g.live().is_some_and(|l| Arc::ptr_eq(&l, &s))));
             }
         }
-        if matches!(self.game.engine, Engine::Godot | Engine::Tyrano | Engine::Rgss) {
+        if matches!(self.game.engine, Engine::Godot | Engine::Tyrano | Engine::Rgss | Engine::Unity) {
             // Скрипт для этих движков работает не в каждой игре: говорим об этом прямо
             let (g, session) = (self.clone(), self.live());
             std::thread::spawn(move || {
@@ -878,6 +896,7 @@ impl Open {
                         *g.error.lock().unwrap() = Some(match g.game.engine {
                             Engine::Tyrano => tyrano::trouble(&g.game),
                             Engine::Rgss => rgss::trouble(&g.game.root),
+                            Engine::Unity => unity::trouble(&g.game.root),
                             _ => godot::trouble(&g.game.root),
                         });
                         told = true;
@@ -1014,5 +1033,20 @@ impl Open {
         let t = files::read_text(&self.saves_dir().join(format!("{name}.json")))?;
         let data: Map<String, Value> = serde_json::from_str(&t).map_err(|_| "Копия повреждена.")?;
         self.cheat(json!({"op": "restore", "data": data}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_deleted_games_are_gone() {
+        let here = std::env::current_exe().unwrap();
+        assert!(!gone(&here));
+        assert!(gone(&here.with_file_name("no such game.exe")));
+        // Флешку вынули: игры на ней не удалены
+        let free = (b'A'..=b'Z').map(|c| PathBuf::from(format!("{}:\\", c as char))).find(|p| !p.exists()).unwrap();
+        assert!(!gone(&free.join("Game").join("game.exe")));
     }
 }

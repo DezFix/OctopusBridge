@@ -205,7 +205,7 @@ Windows пока не умеет читать картинки ни на одн�
 Открыть папку игры | Open the game folder
 Игру можно бросить прямо в это окно | You can drop a game right into this window
 Перетащите сюда игру | Drop a game here
-Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Twine: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Twine: the engine is detected for you.
+Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine: the engine is detected for you.
 Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет. | Wolf RPG does not show the program what happens in the game. The translation is written into its files, the originals are kept next to them and come back with one button. There are no cheats and no live translation here.
 Метки | Labels
 Метка в открытом файле сценария | Label in the open script file
@@ -415,6 +415,14 @@ Wolf RPG не показывает программе, что происходи
 Автор прячет здесь окна, меню и экраны отладки. Не каждая панель покажет что-то полезное. | This is where the author hides windows, menus and debug screens. Not every panel shows something useful.
 Сейчас в игре скрытых панелей нет. | There are no hidden panels in the game right now.
 Скрыть открытые | Hide the open ones
+Убрать | Remove
+Игрок | Player
+, в игре есть ещё | , the game has more
+Убрать удалённые: {0} | Remove deleted: {0}
+Убрать удалённые игры из списка? | Remove deleted games from the list?
+Их файлов на диске уже нет: {0}. Остальные игры останутся в списке. | Their files are no longer on the disk: {0}. The other games stay in the list.
+Плагин споткнулся в этой игре: {0}. Часть надписей могла остаться без перевода. | The plugin hit an error in this game: {0}. Some labels may have stayed untranslated.
+Надписей показано: {0}, из них переведено: {1}. В словаре строк: {2}. | Labels shown: {0}, translated: {1}. Lines in the dictionary: {2}.
 Движок Godot {0}. Надписей на экране и рядом: {1}, из них переведено: {2}. В словаре строк: {3}. | Godot {0} engine. Labels on and near the screen: {1}, translated: {2}. Lines in the dictionary: {3}.
 Деньги и опыт | Money and experience
 Деньги | Money
@@ -1041,7 +1049,16 @@ Google, второй адрес | Google, second address
 Нет доступа | Access denied
 Это не игра на Twine: в файле нет её истории. | This is not a Twine game: the file has no story in it.
 Папка не найдена: {0} | Folder not found: {0}
-Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Twine. | Engine not recognized. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot and Twine are supported.
+Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine. | Engine not recognized. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity and Twine are supported.
+В папке игры на Unity нет exe. | There is no exe in the Unity game folder.
+Эта игра на Unity собрана способом IL2CPP. Такие сборки пока не поддерживаются. | This Unity game is built with IL2CPP. Such builds are not supported yet.
+Эта игра сделана на старой версии Unity. Пока поддерживаются версии от 2020.2. | This game uses an old Unity version. Versions 2020.2 and newer are supported for now.
+Не найдена папка данных игры на Unity. | The data folder of the Unity game was not found.
+Файлы игры не читаются. Скорее всего, автор их зашифровал. | The game files cannot be read. Most likely the author encrypted them.
+Эта сборка программы сделана без плагина для Unity. | This build of the program has no Unity plugin.
+Плагин перевода не запустился в этой игре: {0}. | The translation plugin did not start in this game: {0}.
+непонятное содержимое | unknown contents
+Код игры | Game code
 В папке игры Ren'Py нет exe. | The Ren'Py game folder has no exe.
 В папке игры RPG Maker нет exe. | The RPG Maker game folder has no exe.
 В папке игры Wolf RPG нет exe. | The Wolf RPG game folder has no exe.

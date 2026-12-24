@@ -37,6 +37,11 @@ fn forget(app: A, id: String) -> Out<()> {
 }
 
 #[tauri::command(async)]
+fn clean(app: A) -> Out<()> {
+    app.clean()
+}
+
+#[tauri::command(async)]
 fn open(app: A, id: String) -> Out<Value> {
     let g = app.open(&id)?;
     Ok(json!({"name": g.game.name, "label": g.game.label, "engine": g.game.engine.key(), "root": g.game.root}))
@@ -335,7 +340,7 @@ fn main_only(commands: impl Fn(Invoke<tauri::Wry>) -> bool) -> impl Fn(Invoke<ta
 
 fn main() {
     let commands = main_only(tauri::generate_handler![
-        library, add, forget, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, play, cheat,
+        library, add, forget, clean, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, play, cheat,
         set_shown, set_mouse, ready_words, words_load, words_save, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
         places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
         ocr_langs, ocr_setup, ocr, phrases, picture_save, guard, sensor_setup,

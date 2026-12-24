@@ -4,7 +4,7 @@
 
 <h1 align="center">OctopusBridge</h1>
 
-<p align="center"><b>Translation and cheats for single-player Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot and Twine games</b></p>
+<p align="center"><b>Translation and cheats for single-player Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity and Twine games</b></p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="GPL-3.0"></a>
@@ -43,6 +43,7 @@
 | RPG Maker XP, VX and VX Ace | not yet |
 | TyranoScript, TyranoBuilder, AjinSyoujyo | not yet |
 | Wolf RPG Editor | one game so far, version 2.23 |
+| Unity 2020.2 and newer, C# builds | one game so far, version 2021.3 |
 
 "Not yet" means the engine works on made-up games in tests, and nobody has checked a real one.
 
@@ -51,8 +52,9 @@
 - **RPG Maker XP, VX, VX Ace:** live translation and cheats. There is no map tab for them. One small loader is added to the game scripts and removed on request.
 - **TyranoScript:** live translation and cheats, also when the game is packed in `app.asar`, `package.nw` or its own exe. Recent Electron builds may forbid outside files, then the program says it could not connect.
 - **Wolf RPG:** the translation is written into the game files, the originals are kept and come back with one button. There are no cheats and no live translation. The mouse can be turned on for messages and choices. Games protected by the author (Wolf RPG Pro) are not supported.
+- **Unity:** live translation and cheats for games with a `Managed` folder. Our own plugin is added to the game and removed on request.
 
-**Planned, not supported yet:** Unity. For now it is only in the old version 7.36.
+**Planned, not supported yet:** Unity games built with IL2CPP (`GameAssembly.dll`) and Unity older than 2020.2.
 
 **Safety**
 

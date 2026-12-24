@@ -12,7 +12,8 @@ differs, this file wins.
 
 **OctopusBridge** is a Windows program written in Rust and Tauri 2. It provides
 translation and cheats for single-player games on Ren'Py, RPG Maker (XP to MZ),
-Wolf RPG, TyranoScript, Godot 3/4 and Twine. Planned: Unity.
+Wolf RPG, TyranoScript, Godot 3/4, Unity (C# builds, 2020.2+) and Twine.
+Planned: Unity IL2CPP and older Unity versions.
 
 - GPL-3.0 license, public GitHub repository: `DezFix/OctopusBridge`.
 - The development branch is `main`. The branch `archive/octopus-8` is a frozen snapshot
@@ -24,23 +25,24 @@ Wolf RPG, TyranoScript, Godot 3/4 and Twine. Planned: Unity.
 
 ## 1. Hard bans (breaking them breaks the project)
 
-1. **Stay out of the game process.** No Frida injection, no reading or writing of
-   memory, no hooks in the address space, no Cheat Engine style memory scans.
-   This is NOT a technical limit but the owner's decision: live intervention
-   looks fine in a demo and breaks a real game in real use.
-   ONLY these are allowed:
-   - game files on disk and the game's settings in the registry (PlayerPrefs);
-   - game saves (JSON in LocalLow and in the game folder);
-   - local HTTP/CDP channels that **the game itself** opens
-     (used for RPG Maker / Ren'Py / Godot / Twine).
+1. **Honest and legal methods only.** On 2026-12-24 the owner lifted the old ban on
+   working inside the game process: the result matters, not the way to it.
+   What stays:
+   - only single-player games. No bypassing of copy protection, anti-cheat or encryption
+     that the author put there on purpose;
+   - no viruses, miners, hidden network traffic or collection of data;
+   - our own code goes into games, not other people's plugins (no BepInEx, no XUnity);
+   - everything added to a game is removed completely with one button;
+   - a hook loaded by the game itself is better than blind memory search:
+     searching memory for values broke real games in 7.x.
 2. **Do not read or print text from games** in a report, log or test. Diagnostics
    rely on numbers (`entries`, `candidates`, `objects`, `fonts`) and structural
    signs (asset names, `m_FontNames`, lengths). If a sample line is needed,
    make up a synthetic one.
-3. **Stay within the disk**: what the game writes to files or the registry we edit
-   safely (backup + check + rollback). What it keeps only in process memory is
-   **not ours**. The UI must honestly say that a value is unavailable
-   instead of staying silent.
+3. **Safe edits**: what the game writes to files or the registry we edit safely
+   (backup + check + rollback). Values of a running game are changed only through our hook
+   inside it, by the author's own names. If a value cannot be reached, the UI must
+   honestly say so instead of staying silent.
 4. **Do not commit** without an explicit request from the owner.
 5. **Do not break other engines.** A Twine fix must not break RPG Maker or Ren'Py:
    run the whole test set after every change (section 4).
@@ -108,6 +110,7 @@ node core/tests/hooks.mjs
 node core/tests/ui.mjs
 python core/tests/test_renpy_hook.py
 python core/tests/test_godot_hook.py
+# The Unity plugin (core/hooks/unity) is built and tested by cargo itself
 ruby core/tests/test_rgss_hook.rb   # needs Ruby; CI always runs it
 
 # Build, from the app folder -> target\release\octopusbridge.exe
