@@ -33,6 +33,7 @@ async function castSet(x, v) {
   castView();
 }
 async function castAgain(x) {
+  if (!await payOk(true, x.name)) return;
   const n = await run('translate_again', { id, who: x.name });
   if (n !== undefined) toast(n ? tx`Переводим заново: ${num(n)}` : tx`Машинного перевода у этих реплик нет`);
 }

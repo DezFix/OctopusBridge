@@ -250,3 +250,156 @@ pub fn scripts(list: &[(i64, Vec<u8>, Vec<u8>)], utf8: bool) -> Vec<u8> {
     }
     out
 }
+
+// ── Правка на месте ──
+
+/// Значение и место, где оно записано. По местам меняем одно число, а остальной файл
+/// остаётся прежним до байта: наш разбор знает не всё, что умеет хранить Ruby.
+#[derive(Debug)]
+pub enum Kind {
+    Nil,
+    Bool(bool),
+    Int(i64),
+    Text(Vec<u8>),
+    /// Элементы и место, где записано их число.
+    List(Vec<usize>, (usize, usize)),
+    /// Пары и место, где записано их число.
+    Map(Vec<(usize, usize)>, (usize, usize)),
+    Obj(String, Vec<(String, usize)>),
+    Other,
+}
+
+#[derive(Debug)]
+pub struct Spot {
+    pub kind: Kind,
+    pub at: (usize, usize),
+}
+
+/// Все значения файла. В сохранениях XP и VX записей несколько подряд.
+pub fn spots(d: &[u8]) -> Option<Vec<Spot>> {
+    let mut all = vec![];
+    let mut i = 0;
+    while i < d.len() {
+        if d.get(i..i + 2) != Some(&[4, 8]) {
+            return None;
+        }
+        let mut m = Marks { c: Cur { d, i: i + 2, syms: vec![], objs: vec![], deep: 0 }, objs: vec![], all: &mut all };
+        m.val()?;
+        i = m.c.i;
+    }
+    (!all.is_empty()).then_some(all)
+}
+
+pub fn int(n: i64) -> Vec<u8> {
+    let mut v = vec![];
+    put_int(&mut v, n);
+    v
+}
+
+struct Marks<'a, 'b> {
+    c: Cur<'a>,
+    /// Объекты этой записи по порядку: на них бывают ссылки.
+    objs: Vec<usize>,
+    all: &'b mut Vec<Spot>,
+}
+
+impl Marks<'_, '_> {
+    fn vars(&mut self) -> Option<Vec<(String, usize)>> {
+        let n = self.c.len()?;
+        (0..n).map(|_| Some((self.c.sym()?.trim_start_matches('@').to_string(), self.val()?))).collect()
+    }
+
+    fn val(&mut self) -> Option<usize> {
+        self.c.deep += 1;
+        if self.c.deep > 2000 {
+            return None;
+        }
+        let me = self.all.len();
+        let start = self.c.i;
+        self.all.push(Spot { kind: Kind::Other, at: (start, start) });
+        let tag = self.c.byte()?;
+        if !matches!(tag, b'0' | b'T' | b'F' | b'i' | b':' | b';' | b'@' | b'I' | b'e' | b'C') {
+            self.objs.push(me);
+        }
+        let mut link = None;
+        let kind = match tag {
+            b'0' => Kind::Nil,
+            b'T' => Kind::Bool(true),
+            b'F' => Kind::Bool(false),
+            b'i' => Kind::Int(self.c.int()?),
+            b':' | b';' => {
+                self.c.i -= 1;
+                self.c.sym()?;
+                Kind::Other
+            }
+            b'@' => {
+                let i = self.c.len()?;
+                link = Some(*self.objs.get(i)?);
+                Kind::Other
+            }
+            b'I' => {
+                link = Some(self.val()?);
+                self.vars()?;
+                Kind::Other
+            }
+            b'e' | b'C' => {
+                self.c.sym()?;
+                link = Some(self.val()?);
+                Kind::Other
+            }
+            b'"' => Kind::Text(self.c.bytes()?),
+            b'f' | b'c' | b'm' | b'M' => {
+                self.c.bytes()?;
+                Kind::Other
+            }
+            b'/' => {
+                self.c.bytes()?;
+                self.c.byte()?;
+                Kind::Other
+            }
+            b'l' => {
+                self.c.byte()?;
+                let n = self.c.len()? * 2;
+                self.c.i += n;
+                Kind::Other
+            }
+            b'[' => {
+                let from = self.c.i;
+                let n = self.c.len()?;
+                let count = (from, self.c.i);
+                Kind::List((0..n).map(|_| self.val()).collect::<Option<_>>()?, count)
+            }
+            b'{' | b'}' => {
+                let from = self.c.i;
+                let n = self.c.len()?;
+                let count = (from, self.c.i);
+                let v = (0..n).map(|_| Some((self.val()?, self.val()?))).collect::<Option<_>>()?;
+                if tag == b'}' {
+                    self.val()?;
+                }
+                Kind::Map(v, count)
+            }
+            b'o' | b'S' => {
+                let c = self.c.sym()?;
+                Kind::Obj(c, self.vars()?)
+            }
+            b'u' => {
+                self.c.sym()?;
+                self.c.bytes()?;
+                Kind::Other
+            }
+            b'U' | b'd' => {
+                self.c.sym()?;
+                self.val()?;
+                Kind::Other
+            }
+            _ => return None,
+        };
+        if self.c.i > self.c.d.len() {
+            return None;
+        }
+        self.c.deep -= 1;
+        self.all[me] = Spot { kind, at: (start, self.c.i) };
+        Some(link.unwrap_or(me))
+    }
+}

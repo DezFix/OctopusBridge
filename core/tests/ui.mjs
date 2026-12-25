@@ -69,13 +69,12 @@ for (const [name, dict] of [['EN', en.EN], ['TOLD', en.TOLD]])
   }
 
 // Всё, что говорит программа: русские строки из Rust, кроме проверок и пояснений
+// Разбираем по-настоящему: счёт кавычек сбивали пояснения, символы и сырые строки
+const strings = src => [...src.matchAll(/\/\/.*|\/\*[^]*?\*\/|b?'(?:\\(?:u\{\w+\}|x\w\w|.)|[^\\'])'|\br(#*)"([^]*?)"\1|"((?:[^"\\]|\\[^])*)"/gu)].map(m => m[2] ?? m[3]).filter(Boolean);
 const quiet = [/^.$/, /^Жя/, /xX/, /^подождать$/, /^Не удалось запустить программу$/, /^вот перевод$/];
 for (const dir of ['core/src/', 'app/src/'])
   for (const f of readdirSync(new URL(dir, root)).filter(f => f.endsWith('.rs'))) {
-    const s = read(dir + f).split(/#\[cfg\(test\)\]\nmod /)[0].split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')
-      // Кавычка-символ сбивает счёт строк, и часть сообщений проверка раньше не видела
-      .replace(/'\\?"'/g, "' '");
-    for (const [, raw] of s.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+    for (const raw of strings(read(dir + f).split(/#\[cfg\(test\)\]\r?\nmod /)[0])) {
       if (!RU.test(raw) || quiet.some(r => r.test(raw))) continue;
       const t = raw.replace(/\\"/g, '"').replace(/\{[^}]*\}/g, 'X');
       // Дополнения через запятую приходят вместе с названием

@@ -26,12 +26,17 @@ OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScri
 
 - **Translation before you play.** Text is collected from the game files. What appears only at run time is translated while you play.
 - **Game text is not rewritten.** The translation is stored in the `ob_translation` folder next to the game. The exceptions are Wolf RPG and RPG Maker 2000/2003: there the originals are kept and come back with one button.
-- **Free translators.** Google, Yandex and Bing are switched automatically. Any OpenAI-compatible service can be connected if you want.
+- **Free translators.** Google, Yandex and Bing are switched automatically. DeepL or any OpenAI-compatible service can be connected with your own key, and the price is shown first.
 - **AI that knows the characters.** Tell it who is who, how they speak and what the game is about.
 - **Translation memory.** A line translated in one game is not translated again in another.
 - **Suspicious lines.** The program finds untranslated, repeated and broken translations and redoes them.
-- **Table and glossary.** Correct any line and keep names the same everywhere.
+- **Table and glossary.** Correct any line, replace in all of them, and keep names the same everywhere. The program finds names itself.
+- **Sharing.** Give the translation to others as one file, or edit it in Excel.
 - **Cheats.** Money, items, variables, scenes, speed and more, depending on the engine.
+- **Save editor.** For RPG Maker 2000 to MZ.
+- **Japanese games without symbols.** An old game gets Windows in its own language, and the rest of the computer is not affected.
+- **Screen translation.** For games whose engine the program does not know.
+- **Why doesn't it work?** The program looks for the cause and offers a fix.
 - **Files and maps.** View and replace pictures, sound and fonts, edit events on RPG Maker maps.
 - **Text on pictures.** The program finds lettering, erases it and draws the translation. You confirm every picture.
 - **Check before launch.** You see whether the game can start other programs, go online or use the camera.

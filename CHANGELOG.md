@@ -13,7 +13,18 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 - **RPG Maker 2000 and 2003.** Translation before launch, with a full rollback. **Checked only on made-up games.**
 - **Kirikiri (KAG scripts).** Translation before launch as a separate archive, the files of the game are not changed. Encrypted games are refused. **Checked only on made-up games.**
 
+- **Windows language for one game.** Old games show symbols instead of letters when Windows is not in their language. The Overview tab of Wolf RPG, RPG Maker 2000 to VX Ace and Kirikiri games now has a choice of language. Only the game sees it, Windows and other programs stay as they are. **Not checked on real games yet.**
+- **Replace in the whole table.** Changes the translation in the lines shown by the search and filter, counts them first and can be undone. Lines that would lose game codes are left alone.
+- **Price before a paid translation.** For AI the program shows the approximate number of tokens and the sum, for DeepL the characters and what is left of the limit. OpenRouter reports prices itself, for other services you enter them.
+- **Sharing a translation.** One file without game files, or a table for Excel and CSV. Before loading you see what will change, and your own edits are replaced only if you allow it.
+- **DeepL** with your own key, free or paid. **Not checked with the real service yet.**
+- **Glossary of a game.** The program finds names and terms in the game, suggests a translation, and you select what to keep. These words work only in this game.
+- **Save editor** for RPG Maker 2000 to MZ: money, items, hero values, variables and switches. A backup is made before the first edit. **Not checked on real games yet.**
+- **"Why doesn't it work?"** The program looks for the cause itself, offers a button to fix it and makes a report for AI without game text and paths.
+- **Screen translation** for games whose engine the program does not know. Windows reads the text of the chosen window, the translation is shown over it. Nothing gets into the game.
+
 ### Fixed
+- Another 26 messages were shown in Russian in the English interface, and the test did not notice it.
 - Some messages about Ren'Py games were shown in Russian in the English interface.
 
 ### Changed

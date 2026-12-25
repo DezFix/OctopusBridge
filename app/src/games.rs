@@ -9,13 +9,17 @@ use ob_core::assets::{self, Assets};
 use ob_core::lang::{self, Own};
 use ob_core::tongues::{self, Tongues};
 use ob_core::video::Movie;
-use ob_core::{files, font, godot, guard, kirikiri, launch, mask, renpy, rgss, rm2k, rpgm, twine, tyrano, unity, wolf, world, Found};
+use ob_core::doctor::{self, Check};
+use ob_core::saves;
+use ob_core::share::{self, Pack, Plan};
+use ob_core::terms::{self, Term};
+use ob_core::{files, font, godot, guard, kirikiri, launch, locale, mask, renpy, rgss, rm2k, rpgm, twine, tyrano, unity, wolf, world, Found};
 use crate::sensors;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use std::sync::{mpsc, Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
@@ -41,6 +45,8 @@ pub struct Settings {
     pub updates: bool,
     /// Брать переводы из других игр.
     pub memory: bool,
+    /// Цена миллиона токенов в долларах, отправка и ответ. Ключ: сервер и модель.
+    pub ai_prices: HashMap<String, (f64, f64)>,
 }
 
 impl Default for Settings {
@@ -57,6 +63,7 @@ impl Default for Settings {
             windowed: true,
             updates: true,
             memory: true,
+            ai_prices: HashMap::new(),
         }
     }
 }
@@ -75,6 +82,9 @@ struct Item {
     /// Мышь в играх на Wolf RPG.
     #[serde(default)]
     mouse: bool,
+    /// Язык Windows, который увидит игра: пусто сам, `off` как есть, иначе код языка.
+    #[serde(default)]
+    locale: String,
 }
 
 /// Счётчики для главного меню, чтобы не читать файлы всех игр.
@@ -105,6 +115,9 @@ pub struct App {
 fn key_entry(url: &str) -> Out<keyring::Entry> {
     keyring::Entry::new("OctopusBridge", &format!("ai:{}", translate::host(url))).map_err(|e| e.to_string())
 }
+
+/// Под этим адресом лежит ключ DeepL: у платного и бесплатного он один.
+pub const DEEPL: &str = "https://api.deepl.com";
 
 /// Ключ именно этого сервиса: ключ от одного нельзя отправить другому.
 pub fn ai_key(url: &str) -> Option<String> {
@@ -198,6 +211,7 @@ impl App {
         let s = self.settings();
         Config {
             ai_key: if s.provider == Provider::Ai { ai_key(&s.ai_url).unwrap_or_default() } else { String::new() },
+            deepl_key: if s.provider == Provider::Deepl { ai_key(DEEPL).unwrap_or_default() } else { String::new() },
             provider: s.provider,
             source: s.source,
             target: s.target,
@@ -207,6 +221,14 @@ impl App {
             ready: s.ready_words,
             ..Default::default()
         }
+    }
+
+    /// Перевод строк, которые не относятся ни к одной игре в списке: надписи с экрана.
+    pub fn quick(&self, texts: &[String], source: &str, cancel: &AtomicBool) -> (Vec<(usize, String)>, Option<String>) {
+        let cfg = Config { source: source.into(), ..self.config() };
+        let got = Mutex::new(vec![]);
+        let e = translate::run("twine", texts, &[], &cfg, cancel, &|v| got.lock().unwrap().extend(v));
+        (got.into_inner().unwrap(), e)
     }
 
     pub fn library(&self) -> Value {
@@ -224,8 +246,8 @@ impl App {
         let id = game.start.display().to_string();
         self.change(|s| {
             let old = s.games.iter().position(|i| i.game.start == game.start).map(|p| s.games.remove(p));
-            let (stats, hidden, title, mouse) = old.map(|o| (o.stats, o.hidden, o.title, o.mouse)).unwrap_or_default();
-            s.games.insert(0, Item { game, title, stats, hidden, mouse });
+            let (stats, hidden, title, mouse, locale) = old.map(|o| (o.stats, o.hidden, o.title, o.mouse, o.locale)).unwrap_or_default();
+            s.games.insert(0, Item { game, title, stats, hidden, mouse, locale });
         })?;
         Ok(id)
     }
@@ -267,6 +289,9 @@ impl App {
             project: Mutex::new(project),
             hidden: AtomicBool::new(item.hidden),
             mouse: AtomicBool::new(item.mouse),
+            locale: Mutex::new(item.locale),
+            undo: Mutex::default(),
+            met: AtomicU8::new(NEVER),
             app: Arc::downgrade(self),
             live: Mutex::default(),
             error: Mutex::default(),
@@ -322,11 +347,74 @@ fn group(place: &str) -> &str {
     place.split(", ").next().unwrap_or(place)
 }
 
+/// Какие строки таблицы показаны: поиск, отбор и место.
+#[derive(Debug, Default, Deserialize)]
+pub struct Look {
+    query: String,
+    filter: String,
+    place: String,
+}
+
+impl Look {
+    fn at(&self, p: &Project, e: &Entry) -> bool {
+        let q = self.query.trim().to_lowercase();
+        let ok = match self.filter.as_str() {
+            "new" => matches!(e.status, Status::New | Status::Broken),
+            "done" => matches!(e.status, Status::Done | Status::Edited),
+            "edited" => e.status == Status::Edited,
+            "skip" => e.status == Status::Skip,
+            "bad" => p.flaw(e).is_some(),
+            _ => true,
+        };
+        ok && (self.place.is_empty() || group(&e.place) == self.place) && (q.is_empty() || e.src.to_lowercase().contains(&q) || e.tr.to_lowercase().contains(&q))
+    }
+}
+
+/// Насколько верим переводчику: платный не должен брать из памяти работу бесплатного.
+fn rank(p: Provider) -> u8 {
+    if matches!(p, Provider::Ai | Provider::Deepl) { memory::AI } else { memory::FREE }
+}
+
+/// Какой перевод из памяти годится для реплики героя `w`.
+fn least(cfg: &Config, w: &str) -> u8 {
+    // Перевод без карточки героя или указаний хуже нового: берём только правки человека
+    if cfg.provider == Provider::Ai && (!cfg.brief.is_empty() || cfg.people.iter().any(|p| p.name == w)) { memory::HUMAN } else { rank(cfg.provider) }
+}
+
+pub fn price_key(s: &Settings) -> String {
+    format!("{} {}", translate::host(&s.ai_url), s.ai_model)
+}
+
+const NO_LOCALE: &str = "Эта Windows не даёт сменить язык для одной игры. Игра запустится как обычно, вместо букв могут быть значки.";
+/// С этим словом программа не открывает окно, а только говорит, какую кодировку видит.
+pub const ASK_PAGE: &str = "--ob-code-page";
+
+/// Сработает ли смена языка на этой Windows. Проверяем на себе, а не на игре.
+fn locale_works() -> bool {
+    static OK: OnceLock<bool> = OnceLock::new();
+    *OK.get_or_init(|| {
+        let to = if locale::own() == 932 { 1251 } else { 932 };
+        let run = || -> Option<i32> { locale::spawn(std::process::Command::new(std::env::current_exe().ok()?).arg(ASK_PAGE), to).ok()?.wait().ok()?.code() };
+        run() == Some(to as i32)
+    })
+}
+
+fn windows_version() -> String {
+    let key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    sensors::text(key, "CurrentBuildNumber").unwrap_or_default()
+}
+
 fn translate_name(p: &Project, v: &mut Value) {
     if let Some(e) = v.as_str().and_then(|s| p.find(s.trim())).map(|i| &p.entries[i]).filter(|e| e.live()) {
         *v = e.tr.clone().into();
     }
 }
+
+/// Чем кончился последний запуск: игру не запускали, ждём, вышла на связь, промолчала.
+const NEVER: u8 = 0;
+const WAITS: u8 = 1;
+const MET: u8 = 2;
+const SILENT: u8 = 3;
 
 struct Live {
     token: String,
@@ -339,6 +427,10 @@ pub struct Open {
     project: Mutex<Project>,
     hidden: AtomicBool,
     mouse: AtomicBool,
+    locale: Mutex<String>,
+    /// Строки до последней замены.
+    undo: Mutex<Vec<Entry>>,
+    met: AtomicU8,
     app: Weak<App>,
     live: Mutex<Option<Live>>,
     error: Mutex<Option<String>>,
@@ -374,7 +466,7 @@ impl Open {
         json!({
             "title": title, "stale": stale, "service": translate::used(),
             "stats": stats, "busy": self.busy.load(Relaxed), "error": *self.error.lock().unwrap(),
-            "hidden": self.hidden.load(Relaxed), "mouse": self.mouse.load(Relaxed), "running": live.is_some(),
+            "hidden": self.hidden.load(Relaxed), "mouse": self.mouse.load(Relaxed), "locale": *self.locale.lock().unwrap(), "undo": self.undo.lock().unwrap().len(), "running": live.is_some(),
             "connected": live.as_ref().is_some_and(|s| s.connected()),
             "sensors": self.sensors(),
             "state": live.map(|s| s.state(want))
@@ -585,14 +677,13 @@ impl Open {
             let p = self.project.lock().unwrap();
             cfg.brief.clone_from(&p.brief);
             cfg.people.clone_from(&p.people);
+            cfg.glossary = share::glossary(&p.glossary, &cfg.glossary);
             ids.iter().map(|&i| (p.entries[i].src.clone(), p.entries[i].who.clone())).unzip()
         };
         cfg.again = again;
-        let rank = if cfg.provider == Provider::Ai { memory::AI } else { memory::FREE };
+        let rank = rank(cfg.provider);
         if on && !again {
-            // Перевод без карточки героя или указаний хуже нового: берём только правки человека
-            let least = |w: &str| if rank == memory::AI && (!cfg.brief.is_empty() || cfg.people.iter().any(|p| p.name == w)) { memory::HUMAN } else { rank };
-            let known: Vec<Option<String>> = app.memory(|m| texts.iter().zip(&who).map(|(t, w)| m.get(self.game.engine.key(), t, least(w))).collect());
+            let known: Vec<Option<String>> = app.memory(|m| texts.iter().zip(&who).map(|(t, w)| m.get(self.game.engine.key(), t, least(&cfg, w))).collect());
             let mut fresh = vec![];
             {
                 let mut p = self.project.lock().unwrap();
@@ -693,16 +784,277 @@ impl Open {
         Ok(())
     }
 
+    /// Подозрительные строки или машинные реплики одного героя.
+    fn again_ids(&self, who: Option<&str>) -> Vec<usize> {
+        let p = self.project.lock().unwrap();
+        let pick = |e: &Entry| e.status == Status::Done && who.map_or_else(|| p.flaw(e).is_some(), |w| e.who == w);
+        (0..p.entries.len()).filter(|&i| pick(&p.entries[i])).collect()
+    }
+
+    /// Во что обойдётся перевод. `again`: то же, что переведёт `translate_again`.
+    pub fn cost(&self, again: bool, who: Option<&str>) -> Out<Value> {
+        let app = self.app()?;
+        let mut cfg = app.config();
+        let ids = if again { self.again_ids(who) } else { self.project.lock().unwrap().pending() };
+        let (texts, names): (Vec<String>, Vec<String>) = {
+            let p = self.project.lock().unwrap();
+            cfg.brief.clone_from(&p.brief);
+            cfg.people.clone_from(&p.people);
+            cfg.glossary = share::glossary(&p.glossary, &cfg.glossary);
+            ids.iter().map(|&i| (p.entries[i].src.clone(), p.entries[i].who.clone())).unzip()
+        };
+        let s = app.settings();
+        // Готовое из памяти переводчику не уйдёт
+        let known: Vec<bool> = if s.memory && !again { app.memory(|m| texts.iter().zip(&names).map(|(t, w)| m.get(self.game.engine.key(), t, least(&cfg, w)).is_some()).collect()) } else { vec![false; texts.len()] };
+        let (texts, names): (Vec<String>, Vec<String>) = texts.into_iter().zip(names).zip(known).filter(|x| !x.1).map(|x| x.0).unzip();
+        let c = translate::cost(self.game.engine.key(), &texts, &names, &cfg);
+        let own = s.ai_prices.get(&price_key(&s)).copied();
+        let price = if s.provider == Provider::Ai { own.or_else(|| translate::price(&s.ai_url, &s.ai_model)) } else { None };
+        let usage = if s.provider == Provider::Deepl { translate::deepl_usage("", &cfg.deepl_key).ok() } else { None };
+        Ok(json!({"cost": c, "price": price, "usage": usage, "free": s.provider == Provider::Ai && translate::local(&s.ai_url)}))
+    }
+
+    // ── Замена ──
+
+    /// Заменить в переводе показанных строк. `dry`: только посчитать.
+    #[allow(clippy::too_many_arguments)]
+    pub fn replace(&self, look: &Look, what: &str, to: &str, case: bool, word: bool, dry: bool) -> Out<(usize, usize)> {
+        if !dry && self.busy.load(Relaxed) {
+            return Err("Сначала остановите перевод.".into());
+        }
+        let (old, left, pairs) = {
+            let mut p = self.project.lock().unwrap();
+            let ids: Vec<usize> = (0..p.entries.len()).filter(|&i| look.at(&p, &p.entries[i])).collect();
+            let (old, left) = p.replace(&ids, what, to, case, word, dry);
+            let pairs = if dry { vec![] } else { p.pairs(&old) };
+            (old, left, pairs)
+        };
+        let n = old.len();
+        if !dry && n > 0 {
+            *self.undo.lock().unwrap() = old;
+            self.edited(pairs)?;
+        }
+        Ok((n, left))
+    }
+
+    pub fn replace_undo(&self) -> Out<usize> {
+        let old = std::mem::take(&mut *self.undo.lock().unwrap());
+        let (n, pairs) = {
+            let mut p = self.project.lock().unwrap();
+            let pairs: Vec<_> = old.iter().map(|e| (e.src.clone(), e.tr.clone())).collect();
+            (p.put_back(old), pairs)
+        };
+        self.edited(pairs)?;
+        Ok(n)
+    }
+
+    /// Человек поправил строки: сохранить, запомнить и показать в игре.
+    fn edited(&self, pairs: Vec<(String, String)>) -> Out<()> {
+        self.save()?;
+        let app = self.app()?;
+        if app.settings().memory {
+            // Правка уже сохранена в самой игре, поэтому отказ памяти её не отменяет
+            let _ = app.memory(|m| {
+                pairs.iter().for_each(|(s, t)| m.put(s, t, memory::HUMAN));
+                m.flush()
+            });
+        }
+        self.publish(pairs);
+        self.apply_quietly()
+    }
+
+    // ── Обмен переводом ──
+
+    pub fn share_save(&self, to: &Path) -> Out<usize> {
+        let pack = share::pack(&self.project.lock().unwrap(), &self.game.name);
+        let n = pack.rows.iter().filter(|r| !r.tr.is_empty()).count();
+        if n == 0 {
+            return Err("Сохранять пока нечего: в игре нет готового перевода.".into());
+        }
+        share::save(to, &pack)?;
+        Ok(n)
+    }
+
+    /// `own`: заменять и правки человека. `dry`: только посчитать, что изменится.
+    pub fn share_load(&self, from: &Path, own: bool, dry: bool) -> Out<Plan> {
+        if !dry && self.busy.load(Relaxed) {
+            return Err("Сначала остановите перевод.".into());
+        }
+        let pack: Pack = share::load(from)?;
+        let (plan, pairs) = {
+            let mut p = self.project.lock().unwrap();
+            let plan = share::merge(&mut p, &pack, own, dry)?;
+            let pairs = if dry { vec![] } else { pack.rows.iter().filter_map(|r| p.find(&r.src)).map(|i| &p.entries[i]).filter(|e| e.live()).map(|e| (e.src.clone(), e.tr.clone())).collect() };
+            (plan, pairs)
+        };
+        if !dry {
+            // Чужой перевод в память не кладём: за его качество человек не ручался
+            self.save()?;
+            self.publish(pairs);
+            self.apply_quietly()?;
+        }
+        Ok(plan)
+    }
+
+    // ── Слова этой игры ──
+
+    pub fn terms(&self) -> Value {
+        let p = self.project.lock().unwrap();
+        let found: Vec<Term> = terms::find(&p);
+        json!({"own": p.glossary, "found": found})
+    }
+
+    pub fn set_terms(&self, list: Vec<(String, String)>) -> Out<()> {
+        self.project.lock().unwrap().glossary = list;
+        self.save()
+    }
+
+    // ── Файлы сохранений ──
+
+    pub fn slots(&self) -> Vec<saves::Slot> {
+        saves::list(&self.game)
+    }
+
+    pub fn slot(&self, slot: &str) -> Out<Vec<saves::Field>> {
+        let mut v = saves::open(&self.game, slot)?;
+        let p = self.project.lock().unwrap();
+        for f in &mut v {
+            // «12. Название» и «Имя, HP»: переводим только само название
+            let (no, rest) = f.name.split_once(". ").filter(|x| x.0.bytes().all(|b| b.is_ascii_digit())).map_or(("", f.name.as_str()), |(a, _)| f.name.split_at(a.len() + 2));
+            let (name, stat) = if f.id.starts_with("actor/") { rest.rfind(", ").map_or((rest, ""), |i| rest.split_at(i)) } else { (rest, "") };
+            if let Some(e) = p.find(name.trim()).map(|i| &p.entries[i]).filter(|e| e.live()) {
+                f.name = format!("{no}{}{stat}", e.tr);
+            }
+        }
+        Ok(v)
+    }
+
+    pub fn slot_set(&self, slot: &str, what: &str, old: &Value, new: &Value) -> Out<()> {
+        saves::set(&self.game, slot, what, old, new)
+    }
+
+    pub fn slot_restore(&self, slot: &str) -> Out<()> {
+        saves::restore(&self.game, slot)
+    }
+
+    // ── Почему не работает ──
+
+    /// Записать перевод в игру ещё раз.
+    pub fn reinstall(&self) -> Out<()> {
+        if self.live().is_some() {
+            return Err("Сначала закройте игру.".into());
+        }
+        self.install(None)
+    }
+
+    pub fn doctor(&self) -> Out<Value> {
+        let app = self.app()?;
+        let mut v = doctor::folder(&self.game);
+        let (stats, stale) = {
+            let p = self.project.lock().unwrap();
+            (p.stats(), p.stale())
+        };
+        let engine = self.game.engine;
+        let text = stats.total - stats.skipped;
+        v.push(match text {
+            0 => Check::new(2, "В файлах игры не нашлось текста. Возможно, автор его зашифровал.", Some("scan")),
+            _ if stale => Check::new(1, "Текст искала старая версия программы, новая найдёт больше.", Some("scan")),
+            n => Check::new(0, format!("Текст в игре найден, строк: {n}."), None),
+        });
+        if text > 0 && stats.done == 0 {
+            v.push(Check::new(2, "Игра ещё не переведена.", Some("translate")));
+        } else if stats.fresh > 0 {
+            v.push(Check::new(1, format!("Строк без перевода: {}.", stats.fresh), Some("translate")));
+        }
+        if stats.broken > 0 {
+            v.push(Check::new(1, format!("Строк с потерянными кодами: {}. В игру они не попадают.", stats.broken), Some("broken")));
+        }
+        if stats.done > 0 {
+            let hidden = self.hidden.load(Relaxed);
+            v.push(match engine {
+                _ if hidden => Check::new(2, "Перевод убран из игры.", Some("show")),
+                Engine::Twine => Check::new(0, "Перевод готов: программа подставит его сама.", None),
+                _ if self.installed() => Check::new(0, "Перевод записан в игру.", None),
+                _ => Check::new(2, "Перевода в игре нет: его могли стереть обновление игры или проверка файлов.", Some("install")),
+            });
+        }
+        if self.font().as_deref() == Some("off") {
+            v.push(Check::new(1, "Замена шрифта выключена: если букв языка перевода в игре нет, вместо них будут квадраты.", Some("font")));
+        }
+        if !engine.silent() {
+            v.push(match self.met.load(Relaxed) {
+                MET => Check::new(0, "В прошлый раз игра вышла на связь.", None),
+                SILENT => Check::new(2, self.trouble(), None),
+                WAITS => Check::new(1, "Игра запущена, но на связь ещё не вышла.", None),
+                _ => Check::new(1, "Игру ещё не запускали из программы. Перевод на ходу и читы работают, только если запустить её отсюда.", Some("play")),
+            });
+            let files = matches!(engine, Engine::Rgss | Engine::Unity | Engine::Twine);
+            if !files && std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], app.server.port).into(), Duration::from_secs(2)).is_err() {
+                v.push(Check::new(2, "Игра не сможет связаться с программой: связь внутри компьютера закрыта. Обычно это антивирус или брандмауэр.", None));
+            }
+        }
+        if let Some(page) = self.code_page() {
+            v.push(if locale_works() { Check::new(0, format!("Игра получит кодировку {page}, как в Windows на её языке."), None) } else { Check::new(1, NO_LOCALE, None) });
+        }
+        let last = self.error.lock().unwrap().clone().map(|e| doctor::hide(&e, &self.game.root));
+        v.sort_by_key(|c| std::cmp::Reverse(c.level));
+        // Только числа и устройство: ни текста игры, ни путей в отчёте нет
+        Ok(json!({"checks": v, "error": last, "facts": {
+            "version": env!("CARGO_PKG_VERSION"), "windows": windows_version(), "engine": self.game.label, "stats": stats, "provider": app.settings().provider,
+            "target": app.settings().target, "codepage": locale::own(), "locale": *self.locale.lock().unwrap(), "ascii": !launch::needs_alias(&self.game.root),
+            "others": doctor::others(&self.game.root), "met": self.met.load(Relaxed)
+        }}))
+    }
+
+    fn trouble(&self) -> String {
+        match self.game.engine {
+            Engine::Tyrano => tyrano::trouble(&self.game),
+            Engine::Rgss => rgss::trouble(&self.game.root),
+            Engine::Unity => unity::trouble(&self.game.root),
+            Engine::Godot => godot::trouble(&self.game.root),
+            _ => "Игра не вышла на связь. Возможно, она запускает другой exe: добавьте в программу его.".into(),
+        }
+    }
+
+    // ── Язык Windows для игры ──
+
+    pub fn set_locale(&self, to: &str) -> Out<()> {
+        if !matches!(to, "" | "off") && locale::page(to).is_none() {
+            return Err("Такого языка программа не знает.".into());
+        }
+        *self.locale.lock().unwrap() = to.into();
+        self.app()?.change(|s| {
+            if let Some(i) = s.games.iter_mut().find(|i| i.game.start == self.game.start) {
+                i.locale = to.into();
+            }
+        })
+    }
+
+    /// С какой кодировкой запускать игру. `None`: как обычно.
+    fn code_page(&self) -> Option<u32> {
+        let want = self.locale.lock().unwrap().clone();
+        let page = match want.as_str() {
+            "off" => None,
+            "" => match self.game.engine {
+                Engine::Rm2k => {
+                    let target = self.project.lock().unwrap().target.clone();
+                    rm2k::codepage(&self.game.root, (!self.shown_dict().is_empty()).then_some(target.as_str()))
+                }
+                // Имена файлов и меню такие игры читают в кодировке японской Windows
+                Engine::Kirikiri => self.project.lock().unwrap().entries.iter().any(|e| e.src.chars().any(|c| matches!(c as u32, 0x3041..=0x30fa))).then_some(932),
+                _ => None,
+            },
+            l => locale::page(l),
+        };
+        page.filter(|p| *p != locale::own())
+    }
+
     /// Прежний перевод остаётся в игре, пока не готов новый. Правки человека не трогаем.
     pub fn translate_again(self: &Arc<Self>, who: Option<&str>) -> Out<usize> {
         if self.busy.load(Relaxed) {
             return Err("Сначала остановите перевод.".into());
         }
-        let ids: Vec<usize> = {
-            let p = self.project.lock().unwrap();
-            let pick = |e: &Entry| e.status == Status::Done && who.map_or_else(|| p.flaw(e).is_some(), |w| e.who == w);
-            (0..p.entries.len()).filter(|&i| pick(&p.entries[i])).collect()
-        };
+        let ids = self.again_ids(who);
         let n = ids.len();
         if n > 0 {
             self.start(move |g| {
@@ -747,21 +1099,12 @@ impl Open {
         self.apply_quietly()
     }
 
-    pub fn rows(&self, query: &str, filter: &str, place: &str, from: usize, count: usize) -> Value {
-        let q = query.trim().to_lowercase();
+    pub fn rows(&self, look: &Look, from: usize, count: usize) -> Value {
         let p = self.project.lock().unwrap();
         let mut total = 0;
         let mut rows = vec![];
         for (i, e) in p.entries.iter().enumerate() {
-            let ok = match filter {
-                "new" => matches!(e.status, Status::New | Status::Broken),
-                "done" => matches!(e.status, Status::Done | Status::Edited),
-                "edited" => e.status == Status::Edited,
-                "skip" => e.status == Status::Skip,
-                "bad" => p.flaw(e).is_some(),
-                _ => true,
-            };
-            if !ok || !(place.is_empty() || group(&e.place) == place) || !(q.is_empty() || e.src.to_lowercase().contains(&q) || e.tr.to_lowercase().contains(&q)) {
+            if !look.at(&p, e) {
                 continue;
             }
             if total >= from && rows.len() < count {
@@ -804,7 +1147,11 @@ impl Open {
             return Ok((out, None));
         }
         let mut cfg = self.app()?.config();
-        cfg.target = self.project.lock().unwrap().target.clone();
+        {
+            let p = self.project.lock().unwrap();
+            cfg.target.clone_from(&p.target);
+            cfg.glossary = share::glossary(&p.glossary, &cfg.glossary);
+        }
         let texts: Vec<String> = left.iter().map(|&i| list[i].clone()).collect();
         let got = Mutex::new(vec![]);
         // «twine»: на картинке кодов движка не бывает
@@ -912,17 +1259,7 @@ impl Open {
             let e = &p.entries[row];
             (st, e.live().then(|| (e.src.clone(), e.tr.clone())))
         };
-        self.save()?;
-        let app = self.app()?;
-        if let Some((s, t)) = pair.as_ref().filter(|_| app.settings().memory) {
-            // Правка уже сохранена в самой игре, поэтому отказ памяти её не отменяет
-            let _ = app.memory(|m| {
-                m.put(s, t, memory::HUMAN);
-                m.flush()
-            });
-        }
-        self.publish(pair.into_iter().collect());
-        self.apply_quietly()?;
+        self.edited(pair.into_iter().collect())?;
         Ok(st)
     }
 
@@ -1087,9 +1424,15 @@ impl Open {
                 _ => drop(cmd.env(launch::WINDOWED, "1")),
             }
         }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("Игра не запустилась: {e}"))?;
+        let page = self.code_page();
+        if page.is_some() && !locale_works() {
+            *self.error.lock().unwrap() = Some(NO_LOCALE.into());
+        }
+        let mut child = match page.filter(|_| locale_works()) {
+            Some(p) => locale::spawn(&mut cmd, p)?,
+            None => cmd.spawn().map_err(|e| format!("Игра не запустилась: {e}"))?,
+        };
+        self.met.store(WAITS, Relaxed);
         if matches!(self.game.engine, Engine::Rgss | Engine::Unity) {
             if let Some(s) = self.live() {
                 let (g, root) = (self.clone(), self.game.root.clone());
@@ -1106,16 +1449,14 @@ impl Open {
                 for sec in 0.. {
                     std::thread::sleep(Duration::from_secs(1));
                     if s.met() || !mine() {
+                        if s.met() {
+                            g.met.store(MET, Relaxed);
+                        }
                         break;
                     }
                     if sec == 25 {
-                        *g.error.lock().unwrap() = Some(match g.game.engine {
-                            Engine::Tyrano => tyrano::trouble(&g.game),
-                            Engine::Rgss => rgss::trouble(&g.game.root),
-                            Engine::Unity => unity::trouble(&g.game.root),
-                            Engine::Godot => godot::trouble(&g.game.root),
-                            _ => "Игра не вышла на связь. Возможно, она запускает другой exe: добавьте в программу его.".into(),
-                        });
+                        g.met.store(SILENT, Relaxed);
+                        *g.error.lock().unwrap() = Some(g.trouble());
                         told = true;
                     }
                 }

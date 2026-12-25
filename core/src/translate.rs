@@ -25,6 +25,8 @@ pub enum Provider {
     Google,
     Yandex,
     Bing,
+    /// Свой ключ человека, есть бесплатный лимит.
+    Deepl,
     Ai,
 }
 
@@ -36,6 +38,7 @@ pub struct Config {
     pub ai_url: String,
     pub ai_model: String,
     pub ai_key: String,
+    pub deepl_key: String,
     /// Имена и термины, которые всегда переводятся одинаково.
     pub glossary: Vec<(String, String)>,
     /// Пункты меню брать из готового набора, а не у переводчика.
@@ -83,7 +86,7 @@ fn chain(p: Provider) -> &'static [usize] {
         Provider::Google => &[0, 1],
         Provider::Yandex => &[2],
         Provider::Bing => &[3],
-        Provider::Ai => &[],
+        Provider::Deepl | Provider::Ai => &[],
     }
 }
 
@@ -114,17 +117,10 @@ fn net(service: &str, e: ureq::Error) -> String {
     }
 }
 
-/// Перевести строки. `done` вызывается по мере готовности: (номер, перевод).
-/// Возвращает последнюю ошибку, если часть строк перевести не удалось.
-pub fn run(
-    engine: &str,
-    texts: &[String],
-    // Кто говорит: по одному имени на строку. Пустой список: неизвестно
-    who: &[String],
-    cfg: &Config,
-    cancel: &AtomicBool,
-    done: &(dyn Fn(Vec<(usize, String)>) + Sync),
-) -> Option<String> {
+type Batches = (Vec<Masked>, Vec<Vec<usize>>, Vec<(usize, String)>);
+
+/// Спрятать коды и разложить строки по запросам. Третье: то, что переводчику не нужно.
+fn prepare(engine: &str, texts: &[String], cfg: &Config) -> Batches {
     let masked: Vec<Masked> = texts
         .iter()
         .map(|t| {
@@ -140,6 +136,8 @@ pub fn run(
     let (lines, chars) = match cfg.provider {
         Provider::Ai if local(&cfg.ai_url) => (12, 1500),
         Provider::Ai => (30, 3000),
+        // Больше пятидесяти строк DeepL за раз не берёт
+        Provider::Deepl => (50, CHARS),
         _ => (LINES, CHARS),
     };
     let mut ready = vec![];
@@ -163,6 +161,21 @@ pub fn run(
     if !cur.is_empty() {
         batches.push(cur);
     }
+    (masked, batches, ready)
+}
+
+/// Перевести строки. `done` вызывается по мере готовности: (номер, перевод).
+/// Возвращает последнюю ошибку, если часть строк перевести не удалось.
+pub fn run(
+    engine: &str,
+    texts: &[String],
+    // Кто говорит: по одному имени на строку. Пустой список: неизвестно
+    who: &[String],
+    cfg: &Config,
+    cancel: &AtomicBool,
+    done: &(dyn Fn(Vec<(usize, String)>) + Sync),
+) -> Option<String> {
+    let (masked, batches, ready) = prepare(engine, texts, cfg);
     if !ready.is_empty() {
         done(ready);
     }
@@ -171,7 +184,7 @@ pub fn run(
     // Сервис лежит: не мучаем его сотней одинаковых запросов.
     let fails = AtomicUsize::new(0);
     let workers = match cfg.provider {
-        Provider::Bing => 2,
+        Provider::Bing | Provider::Deepl => 2,
         // Своя видеокарта одна: параллельные запросы только мешают друг другу
         Provider::Ai if local(&cfg.ai_url) => 1,
         _ => WORKERS,
@@ -307,6 +320,10 @@ fn send(texts: &[&str], who: &[&str], cfg: &Config, except: &str) -> Res<Vec<Str
     if cfg.provider == Provider::Ai {
         *USED.lock().unwrap() = "ИИ";
         return ai(texts, who, cfg);
+    }
+    if cfg.provider == Provider::Deepl {
+        *USED.lock().unwrap() = "DeepL";
+        return deepl(DEEPL, texts, cfg);
     }
     let mut first = None;
     let mut order = chain(cfg.provider).to_vec();
@@ -482,6 +499,131 @@ fn bing(texts: &[&str], cfg: &Config) -> Res<Vec<String>> {
     })
 }
 
+/// Пусто: адрес зависит от вида ключа. Другой адрес нужен только проверкам.
+const DEEPL: &str = "";
+
+fn deepl_url(base: &str, key: &str) -> String {
+    match base {
+        "" if key.trim().ends_with(":fx") => "https://api-free.deepl.com".into(),
+        "" => "https://api.deepl.com".into(),
+        b => b.into(),
+    }
+}
+
+fn deepl_net(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(456, _) => "У DeepL кончился лимит на этот месяц.".into(),
+        ureq::Error::Status(400, _) => "DeepL не принял запрос: возможно, он не знает выбранный язык.".into(),
+        e => net("DeepL", e),
+    }
+}
+
+/// Официальный интерфейс DeepL. Метки `<x0/>` он понимает как теги и не теряет.
+pub fn deepl(base: &str, texts: &[&str], cfg: &Config) -> Res<Vec<String>> {
+    let key = cfg.deepl_key.trim();
+    if key.is_empty() {
+        return Err("Вставьте ключ DeepL в настройках.".into());
+    }
+    let to = match cfg.target.as_str() {
+        "en" => "EN-US".to_string(),
+        "pt" => "PT-BR".into(),
+        "zh-CN" => "ZH-HANS".into(),
+        t => t.to_uppercase(),
+    };
+    let mut body = json!({"text": texts, "target_lang": to, "tag_handling": "xml"});
+    if cfg.source != "auto" && !cfg.source.is_empty() {
+        body["source_lang"] = cfg.source.split('-').next().unwrap_or_default().to_uppercase().into();
+    }
+    let url = format!("{}/v2/translate", deepl_url(base, key));
+    let mut pause = 1;
+    let v: Value = loop {
+        match agent().post(&url).set("Authorization", &format!("DeepL-Auth-Key {key}")).timeout(Duration::from_secs(40)).send_json(&body) {
+            // Он сам просит в таком случае подождать и повторить
+            Err(ureq::Error::Status(429 | 529, _)) if pause < 8 => {
+                std::thread::sleep(Duration::from_secs(pause));
+                pause *= 2;
+            }
+            r => break r.map_err(deepl_net)?.into_json().map_err(|_| "DeepL прислал непонятный ответ.")?,
+        }
+    };
+    let list: Option<Vec<String>> = v["translations"].as_array().and_then(|a| a.iter().map(|x| x["text"].as_str().map(String::from)).collect());
+    list.filter(|l| l.len() == texts.len()).ok_or_else(|| "DeepL прислал непонятный ответ.".into())
+}
+
+/// Сколько знаков DeepL уже перевёл в этом месяце и сколько всего можно.
+pub fn deepl_usage(base: &str, key: &str) -> Res<(u64, u64)> {
+    let key = key.trim();
+    let v: Value = agent().get(&format!("{}/v2/usage", deepl_url(base, key))).set("Authorization", &format!("DeepL-Auth-Key {key}")).timeout(Duration::from_secs(15)).call().map_err(deepl_net)?.into_json().map_err(|_| "DeepL прислал непонятный ответ.")?;
+    v["character_count"].as_u64().zip(v["character_limit"].as_u64()).ok_or_else(|| "DeepL прислал непонятный ответ.".into())
+}
+
+// ── Во что обойдётся ──
+
+/// Что уйдёт переводчику. Для ИИ это токены, для DeepL знаки.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Cost {
+    pub lines: usize,
+    pub chars: usize,
+    pub input: usize,
+    pub output: usize,
+}
+
+/// Токены, которые ИИ посчитал сам с запуска программы: отправлено и получено.
+static SPENT: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+
+pub fn spent() -> (usize, usize) {
+    (SPENT[0].load(Ordering::Relaxed), SPENT[1].load(Ordering::Relaxed))
+}
+
+/// Примерно: у каждой модели свой счёт. Четыре латинские буквы или две с половиной
+/// других это один токен, иероглиф тоже один.
+fn tokens(s: &str) -> usize {
+    let (mut latin, mut other, mut east) = (0, 0, 0);
+    for c in s.chars() {
+        if c.is_ascii() { latin += 1 } else if mask::is_cjk(c) || matches!(c as u32, 0xac00..=0xd7a3) { east += 1 } else { other += 1 }
+    }
+    (latin * 5 + other * 8 + east * 20) / 20 + 1
+}
+
+/// Посчитать заранее, ничего не отправляя.
+pub fn cost(engine: &str, texts: &[String], who: &[String], cfg: &Config) -> Cost {
+    let (masked, batches, _) = prepare(engine, texts, cfg);
+    let mut c = Cost::default();
+    for ids in &batches {
+        let part: Vec<&str> = ids.iter().map(|&i| masked[i].text.as_str()).collect();
+        c.lines += ids.len();
+        c.chars += part.iter().map(|t| t.chars().count()).sum::<usize>();
+        if cfg.provider == Provider::Ai {
+            let names: Vec<&str> = ids.iter().map(|&i| who.get(i).map_or("", String::as_str)).collect();
+            let (system, user) = task(&part, &names, cfg);
+            c.input += tokens(&system) + tokens(&user);
+            // Русский текст длиннее английского на десятую часть, а из одного иероглифа выходит два-три знака
+            let east = matches!(cfg.target.as_str(), "ja" | "ko") || cfg.target.starts_with("zh");
+            let wide = matches!(cfg.target.as_str(), "ru" | "uk" | "be" | "kk");
+            c.output += part.iter().map(|t| {
+                let n: usize = t.chars().map(|c| if mask::is_cjk(c) { 24 } else { 11 }).sum();
+                n * if east { 5 } else if wide { 8 } else { 5 } / 200 + 3
+            }).sum::<usize>();
+        }
+    }
+    c
+}
+
+/// Цена миллиона токенов в долларах, если сервис её сообщает: отправка и ответ.
+pub fn price(url: &str, model: &str) -> Option<(f64, f64)> {
+    if host(url) != "openrouter.ai" {
+        return None;
+    }
+    let v: Value = agent().get(&format!("{}/models", url.trim().trim_end_matches('/'))).timeout(Duration::from_secs(15)).call().ok()?.into_json().ok()?;
+    price_in(&v, model)
+}
+
+fn price_in(v: &Value, model: &str) -> Option<(f64, f64)> {
+    let p = &v["data"].as_array()?.iter().find(|m| m["id"] == model)?["pricing"];
+    let one = |k: &str| p[k].as_str()?.parse::<f64>().ok().filter(|n| *n >= 0.0).map(|n| n * 1e6);
+    one("prompt").zip(one("completion"))
+}
+
 /// ИИ на этом компьютере или в домашней сети.
 pub fn local(url: &str) -> bool {
     let h = host(url);
@@ -550,11 +692,8 @@ fn about(p: &Person) -> String {
     format!("{} ({})", p.name, list.join(", "))
 }
 
-/// Любой сервис с интерфейсом OpenAI. `None`: ответ не разобрать.
-fn ai_once(texts: &[&str], who: &[&str], cfg: &Config) -> Res<Option<Vec<String>>> {
-    if cfg.ai_url.trim().is_empty() || cfg.ai_model.trim().is_empty() {
-        return Err("Выберите сервис и модель ИИ в настройках.".into());
-    }
+/// Задание для ИИ и сами строки.
+fn task(texts: &[&str], who: &[&str], cfg: &Config) -> (String, String) {
     // Весь словарь и всех героев слать незачем: только тех, кто есть в этих строках
     let all = mask::unescape(&texts.join("\n")).to_lowercase();
     let here = |s: &str| !s.trim().is_empty() && (who.contains(&s) || all.contains(&s.trim().to_lowercase()));
@@ -583,6 +722,15 @@ fn ai_once(texts: &[&str], who: &[&str], cfg: &Config) -> Res<Option<Vec<String>
         more,
         if terms.is_empty() { String::new() } else { format!(" Glossary: {}.", terms.join("; ")) }
     );
+    (system, json!(items).to_string())
+}
+
+/// Любой сервис с интерфейсом OpenAI. `None`: ответ не разобрать.
+fn ai_once(texts: &[&str], who: &[&str], cfg: &Config) -> Res<Option<Vec<String>>> {
+    if cfg.ai_url.trim().is_empty() || cfg.ai_model.trim().is_empty() {
+        return Err("Выберите сервис и модель ИИ в настройках.".into());
+    }
+    let (system, user) = task(texts, who, cfg);
     let url = format!("{}/chat/completions", cfg.ai_url.trim().trim_end_matches('/'));
     let mut req = agent().post(&url).timeout(Duration::from_secs(if local(&cfg.ai_url) { 600 } else { 120 }));
     if !cfg.ai_key.is_empty() {
@@ -591,11 +739,14 @@ fn ai_once(texts: &[&str], who: &[&str], cfg: &Config) -> Res<Option<Vec<String>
     let v: Value = req
         .send_json(json!({"model": cfg.ai_model, "messages": [
             {"role": "system", "content": system},
-            {"role": "user", "content": serde_json::to_string(&items).map_err(|e| e.to_string())?}
+            {"role": "user", "content": user}
         ]}))
         .map_err(|e| ai_net(&cfg.ai_url, e))?
         .into_json()
         .map_err(|_| "ИИ прислал непонятный ответ.")?;
+    for (k, n) in ["prompt_tokens", "completion_tokens"].iter().zip(&SPENT) {
+        n.fetch_add(v["usage"][k].as_u64().unwrap_or(0) as usize, Ordering::Relaxed);
+    }
     let c = v["choices"][0]["message"]["content"].as_str().ok_or("ИИ прислал пустой ответ.")?;
     // Рассуждающие модели сначала думают вслух
     let c = c.rsplit_once("</think>").map_or(c, |x| x.1);
@@ -620,6 +771,23 @@ mod tests {
         tired(3, "Bing просит подождать");
         assert!(wait(Provider::Bing) >= 119);
         assert!(untouched("ru", "Это 古い鍵") && !untouched("ja", "古い鍵") && !untouched("ru", "Старый ключ・"));
+    }
+
+    #[test]
+    fn cost_before_sending() {
+        let texts: Vec<String> = (0..60).map(|i| format!("The guard number {i} gives you a key and leaves the room.")).chain(["Save".into(), "...".into()]).collect();
+        let mut cfg = Config { provider: Provider::Ai, source: "auto".into(), target: "ru".into(), ready: true, ..Default::default() };
+        let c = cost("twine", &texts, &[], &cfg);
+        // «Save» есть в готовых словах, в многоточии переводить нечего
+        assert_eq!(c.lines, 60);
+        assert!((900..2500).contains(&c.input) && (900..2500).contains(&c.output), "{c:?}");
+        cfg.provider = Provider::Deepl;
+        let c = cost("twine", &texts, &[], &cfg);
+        assert!(c.input == 0 && c.chars > 3000 && c.chars < 4000, "{c:?}");
+        let v = json!({"data": [{"id": "a/b", "pricing": {"prompt": "0.0000005", "completion": "0.000002"}}, {"id": "auto", "pricing": {"prompt": "-1", "completion": "-1"}}]});
+        let (a, b) = price_in(&v, "a/b").unwrap();
+        assert!((a - 0.5).abs() < 1e-9 && (b - 2.0).abs() < 1e-9);
+        assert!(price_in(&v, "auto").is_none() && price_in(&v, "c").is_none());
     }
 
     /// Живая сеть: Google отдыхает, строки забирает следующий.

@@ -429,6 +429,20 @@ pub fn is_game(root: &Path) -> bool {
     root.join("RPG_RT.ldb").is_file() && root.join("RPG_RT.lmt").is_file()
 }
 
+/// Кодировка, в которой игра сейчас читает свои файлы. `target`: язык перевода, если он стоит.
+pub fn codepage(root: &Path, target: Option<&str>) -> Option<u32> {
+    let all = read_all(root).ok()?;
+    let enc = target.map_or(all.enc, |t| encoding_for(all.enc, all.foreign, t));
+    match enc.name() {
+        "Shift_JIS" => Some(932),
+        "GBK" | "gb18030" => Some(936),
+        "EUC-KR" => Some(949),
+        "Big5" => Some(950),
+        "windows-874" => Some(874),
+        n => n.strip_prefix("windows-")?.parse().ok(),
+    }
+}
+
 /// Кусок с боевыми командами есть только в файлах 2003.
 pub fn label(root: &Path) -> String {
     let new = original(&root.join("RPG_RT.ldb")).ok().is_some_and(|d| {
@@ -611,6 +625,218 @@ pub fn uninstall(root: &Path) -> Res<()> {
     }
     files::remove(&note_path(root))?;
     Ok(())
+}
+
+// ── Сохранения ──
+
+type Chunks = Vec<(u32, Vec<u8>)>;
+
+/// Куски до нуля или до конца. Второе: закрыты ли они нулём.
+fn chunks(c: &mut Cur) -> Bad<(Chunks, bool)> {
+    let mut v = vec![];
+    while !c.end() {
+        let id = c.num()?;
+        if id == 0 {
+            return Ok((v, true));
+        }
+        v.push((id, c.raw()?.to_vec()));
+    }
+    Ok((v, false))
+}
+
+fn glue(v: &Chunks, closed: bool, out: &mut Vec<u8>) {
+    for (id, d) in v {
+        num(out, *id);
+        raw(out, d);
+    }
+    if closed {
+        out.push(0);
+    }
+}
+
+fn get<'a>(v: &'a Chunks, id: u32) -> Option<&'a [u8]> {
+    v.iter().find(|x| x.0 == id).map(|x| &x.1[..])
+}
+
+/// Куски идут по возрастанию номеров: новый встаёт на своё место.
+fn put_chunk(v: &mut Chunks, id: u32, d: Vec<u8>) {
+    match v.binary_search_by_key(&id, |x| x.0) {
+        Ok(i) => v[i].1 = d,
+        Err(i) => v.insert(i, (id, d)),
+    }
+}
+
+/// Записи с номерами: герои, предметы.
+fn rows(d: &[u8]) -> Bad<Vec<(u32, Chunks)>> {
+    let mut c = Cur::new(d);
+    let n = c.num()?;
+    (0..n).map(|_| Ok((c.num()?, chunks(&mut c)?.0))).collect()
+}
+
+fn ber(v: u32) -> Vec<u8> {
+    let mut out = vec![];
+    num(&mut out, v);
+    out
+}
+
+const SYSTEM: u32 = 0x65;
+const ACTORS: u32 = 0x6c;
+const BAG: u32 = 0x6d;
+const GOLD: u32 = 0x15;
+const FIELDS: [(&str, u32); 3] = [("hp", 0x47), ("sp", 0x48), ("exp", 0x20)];
+
+/// Файл сохранения `SaveNN.lsd`, разложенный на куски.
+pub struct Parts {
+    list: Chunks,
+    tail: Vec<u8>,
+}
+
+impl Parts {
+    pub fn read(d: &[u8]) -> Option<Parts> {
+        let mut c = Cur::new(d);
+        if c.raw().ok()? != b"LcfSaveData" {
+            return None;
+        }
+        let (list, closed) = chunks(&mut c).ok()?;
+        let tail = [vec![0; closed as usize], d[c.p..].to_vec()].concat();
+        let p = Parts { list, tail };
+        // Собрали не то же самое: файл устроен иначе, чем мы думаем
+        let whole = p.chunk(SYSTEM).is_some() && p.actors_raw().is_some() && (p.bytes() == d);
+        whole.then_some(p)
+    }
+
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut out = vec![];
+        raw(&mut out, b"LcfSaveData");
+        glue(&self.list, false, &mut out);
+        out.extend(&self.tail);
+        out
+    }
+
+    fn chunk(&self, id: u32) -> Option<(Chunks, bool)> {
+        chunks(&mut Cur::new(get(&self.list, id)?)).ok()
+    }
+
+    fn change(&mut self, id: u32, f: impl FnOnce(&mut Chunks) -> Option<()>) -> Option<()> {
+        let (mut v, closed) = self.chunk(id)?;
+        f(&mut v)?;
+        let mut out = vec![];
+        glue(&v, closed, &mut out);
+        put_chunk(&mut self.list, id, out);
+        Some(())
+    }
+
+    fn actors_raw(&self) -> Option<Vec<(u32, Chunks)>> {
+        get(&self.list, ACTORS).map_or(Some(vec![]), |d| rows(d).ok())
+    }
+
+    pub fn gold(&self) -> u32 {
+        self.chunk(BAG).and_then(|c| Cur::new(get(&c.0, GOLD)?).num().ok()).unwrap_or(0)
+    }
+
+    pub fn actors(&self) -> Vec<(usize, &'static str, u32)> {
+        let all = self.actors_raw().unwrap_or_default();
+        // Нет куска или в нём −1: герой ещё со значениями из базы, показать нечего
+        all.iter().flat_map(|(i, c)| FIELDS.iter().filter_map(move |(k, id)| Some((*i as usize, *k, Cur::new(get(c, *id)?).num().ok().filter(|v| *v <= i32::MAX as u32)?)))).collect()
+    }
+
+    pub fn items(&self) -> Vec<(usize, u8)> {
+        let Some((c, _)) = self.chunk(BAG) else { return vec![] };
+        let ids = get(&c, 0x0c).unwrap_or_default().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
+        ids.zip(get(&c, 0x0d).unwrap_or_default().iter().copied()).collect()
+    }
+
+    pub fn vars(&self) -> Vec<i32> {
+        let Some((c, _)) = self.chunk(SYSTEM) else { return vec![] };
+        get(&c, 0x22).unwrap_or_default().chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect()
+    }
+
+    pub fn flags(&self) -> Vec<bool> {
+        let Some((c, _)) = self.chunk(SYSTEM) else { return vec![] };
+        get(&c, 0x20).unwrap_or_default().iter().map(|b| *b != 0).collect()
+    }
+
+    pub fn set(&mut self, kind: &str, i: usize, stat: Option<&str>, new: &Value) -> Option<()> {
+        let n = new.as_i64();
+        match kind {
+            "gold" => {
+                let v = u32::try_from(n?).ok().filter(|v| *v <= 999_999)?;
+                self.change(BAG, |c| Some(put_chunk(c, GOLD, ber(v))))
+            }
+            "actor" => {
+                let id = FIELDS.iter().find(|f| Some(f.0) == stat)?.1;
+                let v = u32::try_from(n?).ok().filter(|v| *v <= 9_999_999)?;
+                let mut all = self.actors_raw()?;
+                put_chunk(&mut all.iter_mut().find(|a| a.0 as usize == i)?.1, id, ber(v));
+                let mut out = ber(all.len() as u32);
+                for (id, c) in &all {
+                    num(&mut out, *id);
+                    glue(c, true, &mut out);
+                }
+                put_chunk(&mut self.list, ACTORS, out);
+                Some(())
+            }
+            "item" => {
+                let (id, count) = (u16::try_from(i).ok()?, u8::try_from(n?).ok().filter(|v| *v <= 99)?);
+                let mut all: Vec<(u16, u8, u8)> = {
+                    let (c, _) = self.chunk(BAG)?;
+                    let used = get(&c, 0x0e).unwrap_or_default().to_vec();
+                    self.items().into_iter().enumerate().map(|(k, (i, n))| (i as u16, n, used.get(k).copied().unwrap_or(0))).collect()
+                };
+                match all.iter().position(|x| x.0 == id) {
+                    Some(k) if count == 0 => drop(all.remove(k)),
+                    Some(k) => all[k].1 = count,
+                    None if count == 0 => {}
+                    None => {
+                        let k = all.iter().position(|x| x.0 > id).unwrap_or(all.len());
+                        all.insert(k, (id, count, 0));
+                    }
+                }
+                self.change(BAG, |c| {
+                    put_chunk(c, 0x0b, ber(all.len() as u32));
+                    put_chunk(c, 0x0c, all.iter().flat_map(|x| x.0.to_le_bytes()).collect());
+                    put_chunk(c, 0x0d, all.iter().map(|x| x.1).collect());
+                    put_chunk(c, 0x0e, all.iter().map(|x| x.2).collect());
+                    Some(())
+                })
+            }
+            "var" => {
+                let v = i32::try_from(n?).ok()?;
+                let mut all = self.vars();
+                all.resize(all.len().max(i), 0);
+                all[i.checked_sub(1)?] = v;
+                self.change(SYSTEM, |c| {
+                    put_chunk(c, 0x21, ber(all.len() as u32));
+                    put_chunk(c, 0x22, all.iter().flat_map(|x| x.to_le_bytes()).collect());
+                    Some(())
+                })
+            }
+            "flag" => {
+                let mut all: Vec<u8> = self.flags().into_iter().map(u8::from).collect();
+                all.resize(all.len().max(i), 0);
+                all[i.checked_sub(1)?] = new.as_bool()? as u8;
+                self.change(SYSTEM, |c| {
+                    put_chunk(c, 0x1f, ber(all.len() as u32));
+                    put_chunk(c, 0x20, all);
+                    Some(())
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Названия переменных, предметов и героев из базы игры.
+pub fn names(root: &Path) -> crate::saves::Names {
+    let Ok(all) = read_all(root) else { return Default::default() };
+    let Some((_, d)) = all.docs.iter().find(|x| files::ext(&x.0) == "ldb") else { return Default::default() };
+    let mut c = Cur::new(d);
+    let base = c.raw().and_then(|_| chunks(&mut c)).unwrap_or_default().0;
+    let list = |id: u32| {
+        let v = get(&base, id).and_then(|d| rows(d).ok()).unwrap_or_default();
+        crate::saves::pairs(v.iter().map(|(i, c)| (*i as usize, get(c, 1).map(|s| all.enc.decode_without_bom_handling(s).0.trim().to_string()))))
+    };
+    crate::saves::Names { vars: list(0x18), flags: list(0x17), items: list(0x0d), actors: list(0x0b), ..Default::default() }
 }
 
 #[cfg(test)]

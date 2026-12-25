@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use windows::core::HSTRING;
 use windows::Win32::Foundation::ERROR_SUCCESS;
-use windows::Win32::System::Registry::{RegCloseKey, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_QWORD};
+use windows::Win32::System::Registry::{RegCloseKey, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_QWORD, RRF_RT_REG_SZ};
 
 const LOG: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
 
@@ -33,6 +33,13 @@ fn exists(key: &str) -> bool {
         let _ = unsafe { RegCloseKey(h) };
     }
     ok
+}
+
+/// Строка из общих настроек Windows, например номер сборки.
+pub fn text(key: &str, name: &str) -> Option<String> {
+    let (mut b, mut size) = ([0u16; 128], 256u32);
+    let r = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut size)) };
+    (r == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&b).trim_end_matches('\0').to_string())
 }
 
 /// Спрашиваем только о программах этой игры, остальной журнал не читаем.

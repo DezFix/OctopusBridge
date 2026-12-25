@@ -131,6 +131,7 @@ function form(title, vals, fields, yes = tx`Готово`) {
   const v = structuredClone(vals), box = $('#form-f'), dlg = $('#form');
   const draw = () => {
     box.innerHTML = fields(v).map((f, i) => {
+      if (f.k === 'p') return `<p>${f.t}</p>`;
       const x = at(v, f.p), list = f.k === 'of' ? choices(f.kind) : f.list;
       if (f.k === 'b') return `<label class="chk"><input type="checkbox" data-i="${i}" ${x ? 'checked' : ''}>${f.t}</label>`;
       if (f.k === 'ta') return `<label class="f">${f.t}<textarea rows="${f.rows || 4}" data-i="${i}">${esc(x)}</textarea></label>`;
@@ -156,7 +157,7 @@ function form(title, vals, fields, yes = tx`Готово`) {
     $('#form-y').onclick = () => {
       box.querySelectorAll('[data-i]').forEach(read);
       // Пустое место в команде уронило бы игру, поэтому ставим разумное значение
-      fields(v).forEach(f => { if (at(v, f.p) === undefined || at(v, f.p) === null) setAt(v, f.p, f.k === 'b' ? false : f.k === 'n' ? 0 : f.k === 's' || f.k === 'ta' ? '' : (f.k === 'of' ? choices(f.kind) : f.list)[0]?.[0] ?? 1); });
+      fields(v).filter(f => f.k !== 'p').forEach(f => { if (at(v, f.p) === undefined || at(v, f.p) === null) setAt(v, f.p, f.k === 'b' ? false : f.k === 'n' ? 0 : f.k === 's' || f.k === 'ta' ? '' : (f.k === 'of' ? choices(f.kind) : f.list)[0]?.[0] ?? 1); });
       end(v);
     };
     $('#form-n').onclick = () => end(null);

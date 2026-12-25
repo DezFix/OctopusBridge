@@ -95,6 +95,8 @@ fn rm2k_latin() {
     assert_eq!(srcs(&g).iter().map(String::as_str).collect::<std::collections::HashSet<_>>(), ["Alex", "Old key", "New game", say, "Take it"].into());
     assert_eq!(all.iter().find(|f| f.src == "Take it").unwrap().place, "Карта 012, выбор");
     assert!(all.iter().any(|f| f.src == "Lv" && f.skip));
+    // Латинскую игру с русским переводом нужно запускать как русскую на любой Windows
+    assert_eq!((rm2k::codepage(r, None), rm2k::codepage(r, Some("ru"))), (Some(1252), Some(1251)));
     let was = snap(r);
     let long = "Я нашёл\\! за дверью старый ржавый ключ, и мне кажется, что он подходит к тому самому сундуку, который мы вчера видели в подвале старого дома на самом краю города, где уже давно никто не живёт, кроме сов и мышей";
     let tr = dict(json!({ say: long, "Alex": "Алекс", "Old key": "Старый ключ", "New game": "Новая игра", "Take it": "Взять" }));
@@ -126,6 +128,7 @@ fn rm2k_japanese() {
     let r = d.path();
     game(r, encoding_rs::SHIFT_JIS, ["アレックス", "古い鍵", "ニューゲーム", "\\N[1]は古い鍵を", "見つけた。", "はい"]);
     let g = detect(r).unwrap();
+    assert_eq!(rm2k::codepage(r, Some("ru")), Some(932));
     assert!(srcs(&g).contains(&"\\N[1]は古い鍵を\n見つけた。".to_string()));
     let was = snap(r);
     rm2k::install(&g, &dict(json!({ "はい": "Да, «ёж»" })), "ru").unwrap();

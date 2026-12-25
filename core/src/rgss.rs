@@ -274,6 +274,17 @@ pub fn title(root: &Path) -> Option<String> {
     ini(root, "Title")
 }
 
+/// Названия переменных, предметов и героев: нужны, чтобы показать сохранение.
+pub fn names(root: &Path) -> crate::saves::Names {
+    let Ok(site) = Site::open(root) else { return Default::default() };
+    let ext = ["rxdata", "rvdata", "rvdata2"][site.version as usize - 1];
+    let read = |n: &str| site.read(root, &format!("Data/{n}.{ext}")).ok().and_then(|d| marshal::load(&d)).unwrap_or(Val::Nil);
+    let rows = |n: &str| crate::saves::pairs(read(n).list().iter().map(|x| x.get("name").text()).enumerate());
+    let system = read("System");
+    let plain = |k: &str| crate::saves::pairs(system.get(k).list().iter().map(Val::text).enumerate());
+    crate::saves::Names { vars: plain("variables"), flags: plain("switches"), items: rows("Items"), weapons: rows("Weapons"), armors: rows("Armors"), actors: rows("Actors") }
+}
+
 pub fn packs(root: &Path) -> Vec<(String, Rgssad)> {
     pack_path(root).and_then(|p| Some((p.file_name()?.to_string_lossy().into_owned(), Rgssad::open(&p).ok()?))).into_iter().collect()
 }

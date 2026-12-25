@@ -32,7 +32,7 @@ async function updateCheck(b) {
   b.disabled = false;
   if (r === undefined) return;
   UP.found = r;
-  if (shape === 'settings' && !LEX.on) settings();
+  if (shape === 'settings' && !LEX.on && !CAST.on && !DOC.on && !SCR.on) settings();
   if (r) updateAsk(); else toast(tx`У вас самая новая версия`);
 }
 async function updateAsk() {

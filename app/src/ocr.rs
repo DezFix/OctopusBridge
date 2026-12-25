@@ -12,6 +12,17 @@ use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
 pub struct Word(String, f32, f32, f32, f32);
 pub type Line = Vec<Word>;
 
+impl Word {
+    pub fn parts(&self) -> (&str, f32, f32, f32, f32) {
+        (&self.0, self.1, self.2, self.3, self.4)
+    }
+
+    #[cfg(test)]
+    pub fn new(t: &str, x: f32, y: f32, w: f32, h: f32) -> Word {
+        Word(t.into(), x, y, w, h)
+    }
+}
+
 pub fn langs() -> Vec<(String, String)> {
     let list = || -> windows::core::Result<Vec<(String, String)>> {
         OcrEngine::AvailableRecognizerLanguages()?.into_iter().map(|l| Ok((l.LanguageTag()?.to_string(), l.DisplayName()?.to_string()))).collect()
@@ -19,6 +30,7 @@ pub fn langs() -> Vec<(String, String)> {
     list().unwrap_or_default()
 }
 
+/// Картинка PNG или BMP.
 pub fn read(png: &[u8], lang: &str) -> Result<Vec<Line>, String> {
     let run = || -> windows::core::Result<Option<Vec<Line>>> {
         let l = Language::CreateLanguage(&HSTRING::from(lang))?;

@@ -332,7 +332,6 @@ Wolf RPG не показывает программе, что происходи
 Перевести заново | Translate again
 Подозрительные | Suspicious
 Поддержка новая, на настоящих играх ещё не проверена. Перевод записывается в файлы игры, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет. | Support is new and not yet checked on real games. The translation is written into the game files, the originals are kept next to them and come back with one button. There are no cheats and no live translation here.
-Если вместо букв значки, запустите игру с нужным языком Windows: для японской это японский, даже после перевода. | If you see symbols instead of letters, start the game with the right Windows language: for a Japanese game it is Japanese, even after translation.
 Поддержка новая, на настоящих играх ещё не проверена. Перевод лежит в отдельном архиве рядом с игрой и убирается одной кнопкой. Меню движка, читы и перевод на ходу здесь недоступны. | Support is new and not yet checked on real games. The translation is a separate archive next to the game and one button removes it. Engine menus, cheats and live translation are not available here.
 Персонажи | Characters
 Не указан | Not set
@@ -946,7 +945,6 @@ Ctrl+щелчок в игре переносит героя | Ctrl+click in the 
 Вспышка | Flash
 Тряска | Shake
 Сила | Strength
-Пауза | Wait
 Кадры, 60 в секунде | Frames, 60 per second
 Показать картинку | Show a picture
 Точка | Origin
@@ -1078,6 +1076,128 @@ TP врага | Enemy TP
 Изменено | Changed
 Исправления | Fixed
 Убрано | Removed
+DeepL: свой ключ | DeepL: your own key
+Авто | Auto
+За миллион токенов, есть на сайте сервиса. По ней программа скажет сумму до перевода. | Per million tokens, see the service's website. The program uses it to tell you the total before translating.
+За миллион токенов. Можно не вписывать: OpenRouter сообщает цену сам. | Per million tokens. You can leave it empty: OpenRouter reports the price itself.
+Как в моей Windows | Same as my Windows
+Ключ DeepL | DeepL key
+Нужен ключ DeepL API. Бесплатный тоже подходит, у него есть лимит знаков в месяц. | You need a DeepL API key. A free one works too, with a monthly character limit.
+Нужен, если вместо букв значки. Меняется только для самой игры, Windows остаётся прежней. | Use it if you see symbols instead of letters. Only the game is affected, Windows stays as it is.
+Обмен | Share
+Перевести с экрана | Translate from the screen
+Почему не работает? | Why doesn't it work?
+Программа не знает движок игры? | Unknown game engine?
+С запуска потрачено токенов: {0} туда, {1} обратно. | Tokens used since start: {0} sent, {1} received.
+Цена ответа, $ | Output price, $
+Цена отправки, $ | Input price, $
+Язык Windows для этой игры | Windows language for this game
+Язык сменится при следующем запуске игры | The language will change the next time you start the game
+В пути к игре есть нелатинские буквы | The path to the game has non-Latin letters
+В пути к игре только латинские буквы | The path to the game has only Latin letters
+Включить «Авто» | Switch to Auto
+Если причина не нашлась, отдайте отчёт любому ИИ или автору программы. Текста игры, путей и ключей в нём нет. | If no cause was found, give the report to any AI or to the program's author. It has no game text, paths or keys.
+Записать перевод снова | Write the translation again
+Кодировка Windows: {0}, для игры выбрано: {1} | Windows code page: {0}, chosen for the game: {1}
+Мешает | Problem
+Может мешать | Possible
+Перевод записан в игру | The translation is in the game
+Переводчик отвечает. | The translator answers.
+Переводчик: {0}, язык перевода: {1} | Translator: {0}, target language: {1}
+Поискать текст | Search for text
+Помех не нашлось | No problems found
+Последнее сообщение программы: {0} | Last message of the program: {0}
+Причина нашлась | Found the cause
+Проверка ничего не меняет в игре | The check changes nothing in the game
+Проверяем переводчик | Checking the translator
+Проверяем | Checking
+Строк: {0}, готово: {1}, ждут: {2}, без кодов: {3}, служебных: {4} | Lines: {0}, done: {1}, waiting: {2}, missing codes: {3}, technical: {4}
+Хорошо | Good
+Я пользуюсь программой OctopusBridge, она переводит игры. Перевод или связь с игрой не работает. Ниже то, что программа проверила сама. Объясни простыми словами, в чём может быть причина и что попробовать по шагам. Если данных мало, напиши, что ещё посмотреть. | I use OctopusBridge, a program that translates games. The translation or the connection to the game does not work. Below is what the program checked by itself. Explain in simple words what the cause may be and what to try, step by step. If there is not enough data, tell me what else to look at.
+Явных помех нет, но есть что проверить | No clear problems, but some things to check
+F8 прячет и возвращает перевод. Игра должна быть в окне, а не на весь экран. Рукописные и очень мелкие буквы читаются плохо. | F8 hides the translation and brings it back. The game must run in a window, not full screen. Handwritten and very small letters are read poorly.
+Windows пока не умеет читать ни одного языка. | Windows cannot read any language yet.
+В игру ничего не попадает, её файлы не меняются | Nothing gets into the game and its files stay unchanged
+Вернитесь в игру: перевод появится над ней | Go back to the game: the translation will appear over it
+Для игр, движок которых программа не знает. Она читает текст с картинки и показывает перевод сверху. | For games whose engine the program does not know. It reads the text from the picture and shows the translation on top.
+Добавить язык в Windows | Add a language to Windows
+Запустите игру и выберите её окно | Start the game and choose its window
+Надписей на экране: {0} | Texts on screen: {0}
+Обновить список | Refresh the list
+Окно: {0}. Вернитесь в игру: перевод виден только над ней. | Window: {0}. Go back to the game: the translation is shown only over it.
+Окно | Window
+Окон не видно. | No windows found.
+Открытые окна | Open windows
+Перевод поверх игры | Translation over the game
+Перевод с экрана | Screen translation
+Перевод спрятан | The translation is hidden
+Переводить это окно | Translate this window
+Этот переводчик платный или с лимитом, а новые надписи уходят ему всё время. | This translator is paid or limited, and new texts are sent to it all the time.
+Язык текста в игре | Language of the game text
+Без кодов игры, пропустим: {0} | Missing game codes, will be skipped: {0}
+В этом месяце осталось {0}. | {0} left this month.
+В этом месяце осталось только {0}: на всё не хватит. | Only {0} left this month: not enough for everything.
+Возвращено строк: {0} | Lines restored: {0}
+Всё из этого файла в игре уже есть. | Everything from this file is already in the game.
+Загружать нечего | Nothing to load
+Загружено строк: {0} | Lines loaded: {0}
+Загрузить перевод из файла | Load a translation from a file
+Загрузить перевод? | Load the translation?
+Заменено строк: {0} | Lines replaced: {0}
+Заменить и мои правки: {0} | Replace my own edits too: {0}
+Заменить: {0} | Replace: {0}
+Заменят машинный перевод: {0} | Will replace machine translation: {0}
+Меняются строки, которые показаны в таблице | Only the lines shown in the table are changed
+На что | Replace with
+Не тронем, иначе пропадут коды игры: {0} | Left alone, or game codes would be lost: {0}
+Нет в этой игре: {0} | Not in this game: {0}
+Новых переводов: {0} | New translations: {0}
+Отменить замену | Undo the replacement
+Перевести примерно за {0}? | Translate for about {0}?
+Перевести через DeepL? | Translate with DeepL?
+Перевести через ИИ? | Translate with AI?
+Перевести? Эта модель бесплатная | Translate? This model is free
+Перевести | Translate
+Перевод или таблица | Translation or table
+Понятно | OK
+С учётом регистра | Match case
+Сохранено строк: {0}. Файлов игры внутри нет. | Lines saved: {0}. There are no game files inside.
+Сохранить перевод в файл | Save the translation to a file
+Строк: {0}, токенов примерно {1} туда и {2} обратно. | Lines: {0}, about {1} tokens sent and {2} received.
+Таблица CSV | CSV table
+Таблица Excel | Excel table
+Только целые слова | Whole words only
+Уйдёт знаков: {0}, строк: {1}. | Characters to send: {0}, lines: {1}.
+Файл OctopusBridge | OctopusBridge file
+Цену модели можно вписать в настройках, тогда программа посчитает сумму. | You can enter the model's price in the settings, and the program will count the total.
+Что заменить в переводе | Find in the translation
+Это оценка: модели, которые рассуждают, тратят в несколько раз больше. | This is an estimate: reasoning models use several times more.
+меньше цента | less than a cent
+Вернуть сохранение, как его записала игра? | Restore the save as the game wrote it?
+Вернуть, как записала игра | Restore the game's version
+Все ваши правки в этом файле пропадут. | All your edits in this file will be lost.
+Выберите сохранение. | Choose a save.
+Герои и деньги | Heroes and money
+Правка записывается в файл. Чтобы увидеть её, загрузите это сохранение в игре. Перед первой правкой программа делает копию. | Edits are written to the file. To see them, load this save in the game. The program makes a backup before the first edit.
+Сохранение возвращено | The save is restored
+Сохранений не нашлось. Сохранитесь в игре, и файл появится здесь. | No saves found. Save in the game and the file will appear here.
+Сюда нужно число | A number is needed here
+Такого в этом сохранении нет. | There is nothing like that in this save.
+Читаем сохранение. | Reading the save.
+Что это | What it is
+Говорит в игре | Speaks in the game
+Действуют только в этой игре и важнее общих | Used only in this game, before the common words
+Для всех игр | For all games
+Добавить отмеченные: {0} | Add selected: {0}
+Название в файлах | Name in the files
+Найденные в игре | Found in the game
+Новых имён и названий не нашлось. | No new names or titles found.
+Откуда | Source
+Предложить перевод | Suggest translations
+Проверьте перевод и отметьте имена: дальше они будут переводиться одинаково | Check the translation and select the names: from now on they will always be translated the same way
+Сначала впишите перевод | Enter a translation first
+Часто в репликах | Often in dialogue
+Этой игры | This game
 `.split('\n').slice(1, -1).map(l => l.split(' | ')));
 
 /* Что приходит из программы: места строк в файле перевода и сообщения об ошибках. */
@@ -1197,7 +1317,6 @@ Windows не умеет читать этот язык: его нужно доб
 файл слишком короткий | the file is too short
 неизвестная версия или ключ автора | unknown version or the author's own key
 незнакомый формат | unknown format
-файл обрывается | the file ends too early
 незнакомое устройство файла | unknown file structure
 файл защищён автором | the file is protected by the author
 сжатие повреждено | the compressed data is damaged
@@ -1259,6 +1378,74 @@ Windows не умеет читать этот язык: его нужно доб
 Скачанный файл не совпал с выложенным. Программа не изменена. | The downloaded file does not match the published one. The program was not changed.
 файл не найден | the file was not found
 Не удалось заменить | Could not replace
+В прошлый раз игра вышла на связь. | The game connected last time.
+В файлах игры не нашлось текста. Возможно, автор его зашифровал. | No text was found in the game files. The author may have encrypted it.
+Замена шрифта выключена: если букв языка перевода в игре нет, вместо них будут квадраты. | Font replacement is off: if the game lacks the letters of your language, you will see squares.
+Игра ещё не переведена. | The game is not translated yet.
+Игра запущена, но на связь ещё не вышла. | The game is running but has not connected yet.
+Игра не сможет связаться с программой: связь внутри компьютера закрыта. Обычно это антивирус или брандмауэр. | The game cannot reach the program: connections inside this computer are blocked. Usually it is an antivirus or a firewall.
+Игра получит кодировку {0}, как в Windows на её языке. | The game will get code page {0}, as in Windows in its own language.
+Игру ещё не запускали из программы. Перевод на ходу и читы работают, только если запустить её отсюда. | The game has not been started from the program yet. Live translation and cheats only work if you start it from here.
+Перевод готов: программа подставит его сама. | The translation is ready: the program will show it by itself.
+Перевод записан в игру. | The translation is in the game.
+Перевод убран из игры. | The translation is removed from the game.
+Перевода в игре нет: его могли стереть обновление игры или проверка файлов. | The translation is not in the game: a game update or a file check may have erased it.
+Сохранять пока нечего: в игре нет готового перевода. | Nothing to save yet: the game has no finished translation.
+Строк без перевода: {0}. | Lines without translation: {0}.
+Строк с потерянными кодами: {0}. В игру они не попадают. | Lines with lost codes: {0}. They do not get into the game.
+Такого языка программа не знает. | The program does not know this language.
+Текст в игре найден, строк: {0}. | Text found in the game, lines: {0}.
+Текст искала старая версия программы, новая найдёт больше. | The text was searched by an old version of the program, the new one will find more.
+Эта Windows не даёт сменить язык для одной игры. Игра запустится как обычно, вместо букв могут быть значки. | This Windows does not allow changing the language for one game. The game will start as usual and may show symbols instead of letters.
+Окно игры закрыто. | The game window is closed.
+Окно перевода не открылось: {0} | The translation window did not open: {0}
+Этого окна уже нет. Обновите список. | This window is gone. Refresh the list.
+В игре уже стоит другая программа: {0}. Вместе они могут мешать друг другу. | Another program is already installed in the game: {0}. They may get in each other's way.
+В папку игры можно записывать. | The game folder is writable.
+В папку игры нельзя записывать. Переложите игру в другую папку, например на рабочий стол. | The game folder is not writable. Move the game to another folder, for example to the desktop.
+Игра открыта прямо из архива. Распакуйте её в обычную папку и добавьте оттуда. | The game was opened straight from an archive. Unpack it to a normal folder and add it from there.
+Windows не дала сменить язык для игры. | Windows did not let the program change the language for the game.
+В этой Windows нет нужной кодировки, игра с другим языком не запустится. | This Windows lacks the needed code page, the game cannot start with another language.
+Сменить язык для игры можно только в Windows. | The language for a game can only be changed in Windows.
+В этом сохранении не видно ни денег, ни переменных. | No money or variables can be seen in this save.
+Игра уже записала это сохранение заново. Откройте его ещё раз. | The game has already written this save again. Open it once more.
+Игра уже записала это сохранение заново: возвращать старое поверх него нельзя. | The game has already written this save again: the old one cannot be put over it.
+Сохранение не читается: оно повреждено или автор его зашифровал. | The save cannot be read: it is damaged or encrypted by the author.
+Сюда нужно значение того же вида: число вместо числа. | The value must be of the same kind: a number for a number.
+Такого значения в сохранении нет. | There is no such value in the save.
+Такого сохранения уже нет. | This save is gone.
+Такое значение в сохранение не поместится. | This value does not fit into the save.
+В таблице нет перевода. Оригинал должен стоять в первом столбце, перевод во втором. | The table has no translation. The original must be in the first column and the translation in the second.
+Таблица не читается. Сохраните её в Excel ещё раз, в формате xlsx. | The table cannot be read. Save it in Excel again, in the xlsx format.
+Это не файл перевода OctopusBridge. | This is not an OctopusBridge translation file.
+Этот перевод на другой язык: {0}. | This translation is for another language: {0}.
+Архив не найден. | The archive was not found.
+Выбранный файл пустой. | The chosen file is empty.
+Заменять можно картинки, звук, видео и шрифты. | Only pictures, sound, video and fonts can be replaced.
+Картинка сжата для видеокарты, открыть её программа не умеет. | The picture is compressed for the graphics card, the program cannot open it.
+Недопустимое имя файла. | Invalid file name.
+Такой звук программа открыть не умеет. | The program cannot open this kind of sound.
+Файл зашифрован, а ключа в игре нет. | The file is encrypted and the game has no key.
+Файлы Godot лежат в одном архиве, менять их программа не умеет. | Godot files are all in one archive, the program cannot change them.
+Игра запустилась, но не подключила скрипт перевода. Пришлите это сообщение автору программы и укажите версию Godot из списка игр. | The game started but did not load the translation script. Send this message to the program's author with the Godot version from the game list.
+Игра не прочитала override.cfg, поэтому перевод и читы не подключились. Так бывает, если игра запускает другой exe: добавьте в программу его. | The game did not read override.cfg, so the translation and cheats did not connect. This happens when the game starts another exe: add that one to the program.
+Скрипт в игре работает, но не может связаться с программой. Проверьте, не мешает ли антивирус или брандмауэр. | The script in the game works but cannot reach the program. Check whether an antivirus or a firewall is blocking it.
+Сообщения | Messages
+Bing изменил страницу переводчика. | Bing has changed its translator page.
+Bing отказался переводить, попробуйте позже. | Bing refused to translate, try again later.
+DeepL не принял запрос: возможно, он не знает выбранный язык. | DeepL did not accept the request: it may not know the chosen language.
+Вставьте ключ DeepL в настройках. | Paste the DeepL key in the settings.
+Выберите сервис и модель ИИ в настройках. | Choose an AI service and model in the settings.
+ИИ на этом компьютере не отвечает. Запустите его и загрузите модель. | The AI on this computer does not answer. Start it and load a model.
+ИИ не нашёл такую модель. Выберите её из списка в настройках. | The AI service has no such model. Choose one from the list in the settings.
+ИИ ответил не по форме. Попробуйте другую модель. | The AI answered in the wrong format. Try another model.
+ИИ прислал пустой ответ. | The AI sent an empty answer.
+У DeepL кончился лимит на этот месяц. | The DeepL limit for this month is used up.
+В архиве игры испорчен package.json. | The game archive has a damaged package.json.
+В игре не найдены сценарии TyranoScript. | No TyranoScript scenarios were found in the game.
+Игра собрана новым способом, подключить к ней перевод программа пока не умеет. | The game is built in a new way, the program cannot connect a translation to it yet.
+Не найден главный скрипт игры. | The main script of the game was not found.
+Не удалось прочитать сценарии игры. | Could not read the game scenarios.
 `.split('\n').slice(1, -1).map(l => l.split(' | ')));
 
 const fill = (s, v) => s.replace(/\{(\d)\}/g, (_, n) => v[n]);

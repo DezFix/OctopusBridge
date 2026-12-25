@@ -5,10 +5,13 @@ mod clip;
 mod games;
 mod ocr;
 mod page;
+mod screen;
 mod sensors;
 mod update;
 
-use games::{App, Settings};
+use games::{App, Look, Settings};
+use ob_core::{saves::{Field, Slot}, share::Plan};
+use screen::Screen;
 use ob_core::project::{Person, Status};
 use ob_core::translate::{self, Provider};
 use serde_json::{json, Value};
@@ -86,8 +89,104 @@ fn cancel(app: A, id: String) -> Out<()> {
 }
 
 #[tauri::command(async)]
-fn rows(app: A, id: String, query: String, filter: String, place: String, from: usize, count: usize) -> Out<Value> {
-    Ok(app.open(&id)?.rows(&query, &filter, &place, from, count))
+fn rows(app: A, id: String, look: Look, from: usize, count: usize) -> Out<Value> {
+    Ok(app.open(&id)?.rows(&look, from, count))
+}
+
+/// Замена в показанных строках: сколько изменится и сколько потеряло бы коды игры.
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
+fn replace(app: A, id: String, look: Look, what: String, to: String, case: bool, word: bool, dry: bool) -> Out<(usize, usize)> {
+    app.open(&id)?.replace(&look, &what, &to, case, word, dry)
+}
+
+#[tauri::command(async)]
+fn replace_undo(app: A, id: String) -> Out<usize> {
+    app.open(&id)?.replace_undo()
+}
+
+/// Сколько уйдёт платному переводчику и сколько это примерно стоит.
+#[tauri::command(async)]
+fn cost(app: A, id: String, again: bool, who: Option<String>) -> Out<Value> {
+    app.open(&id)?.cost(again, who.as_deref())
+}
+
+#[tauri::command(async)]
+fn share_save(app: A, id: String, path: PathBuf) -> Out<usize> {
+    app.open(&id)?.share_save(&path)
+}
+
+#[tauri::command(async)]
+fn share_load(app: A, id: String, path: PathBuf, own: bool, dry: bool) -> Out<Plan> {
+    app.open(&id)?.share_load(&path, own, dry)
+}
+
+/// Слова этой игры и те, что программа нашла в тексте.
+#[tauri::command(async)]
+fn terms(app: A, id: String) -> Out<Value> {
+    Ok(app.open(&id)?.terms())
+}
+
+#[tauri::command(async)]
+fn set_terms(app: A, id: String, list: Vec<(String, String)>) -> Out<()> {
+    app.open(&id)?.set_terms(list)
+}
+
+/// Файлы сохранений игры.
+#[tauri::command(async)]
+fn slots(app: A, id: String) -> Out<Vec<Slot>> {
+    Ok(app.open(&id)?.slots())
+}
+
+#[tauri::command(async)]
+fn slot(app: A, id: String, slot: String) -> Out<Vec<Field>> {
+    app.open(&id)?.slot(&slot)
+}
+
+#[tauri::command(async)]
+fn slot_set(app: A, id: String, slot: String, what: String, old: Value, new: Value) -> Out<()> {
+    app.open(&id)?.slot_set(&slot, &what, &old, &new)
+}
+
+#[tauri::command(async)]
+fn slot_restore(app: A, id: String, slot: String) -> Out<()> {
+    app.open(&id)?.slot_restore(&slot)
+}
+
+#[tauri::command(async)]
+fn doctor(app: A, id: String) -> Out<Value> {
+    app.open(&id)?.doctor()
+}
+
+#[tauri::command(async)]
+fn reinstall(app: A, id: String) -> Out<()> {
+    app.open(&id)?.reinstall()
+}
+
+#[tauri::command(async)]
+fn set_locale(app: A, id: String, to: String) -> Out<()> {
+    app.open(&id)?.set_locale(&to)
+}
+
+/// Окна, которые можно переводить с экрана.
+#[tauri::command(async)]
+fn screen_windows() -> Vec<screen::Window> {
+    screen::windows()
+}
+
+#[tauri::command(async)]
+fn screen_start(app: A, screen: State<Screen>, handle: tauri::AppHandle, window: isize, lang: String) -> Out<()> {
+    screen.start(&handle, app.inner().clone(), window, lang)
+}
+
+#[tauri::command(async)]
+fn screen_stop(screen: State<Screen>) {
+    screen.stop()
+}
+
+#[tauri::command(async)]
+fn screen_state(screen: State<Screen>) -> screen::State {
+    screen.state()
 }
 
 #[tauri::command(async)]
@@ -338,6 +437,8 @@ fn settings(app: A) -> Value {
     let mut v = serde_json::to_value(app.settings()).unwrap_or_default();
     // Сам ключ интерфейсу не отдаём, только есть он или нет
     v["has_key"] = games::ai_key(&app.settings().ai_url).is_some().into();
+    v["has_deepl"] = games::ai_key(games::DEEPL).is_some().into();
+    v["spent"] = json!(translate::spent());
     v
 }
 
@@ -347,8 +448,9 @@ fn set_settings(app: A, value: Settings) -> Out<()> {
 }
 
 #[tauri::command(async)]
-fn set_key(app: A, key: String) -> Out<()> {
-    games::set_ai_key(&app.settings().ai_url, key.trim())
+fn set_key(app: A, key: String, deepl: bool) -> Out<()> {
+    let url = if deepl { games::DEEPL.to_string() } else { app.settings().ai_url };
+    games::set_ai_key(&url, key.trim())
 }
 
 #[tauri::command(async)]
@@ -384,11 +486,17 @@ fn main_only(commands: impl Fn(Invoke<tauri::Wry>) -> bool) -> impl Fn(Invoke<ta
 }
 
 fn main() {
+    // Проверка смены языка: программа запускает сама себя и смотрит, что вышло
+    if std::env::args().nth(1).as_deref() == Some(games::ASK_PAGE) {
+        std::process::exit(ob_core::locale::own() as i32);
+    }
     let commands = main_only(tauri::generate_handler![
         library, add, forget, clean, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, translate_again, cast, set_person, set_brief, memory_size, memory_clear, play, cheat,
         set_shown, set_mouse, ready_words, words_load, words_save, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
         places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
         ocr_langs, ocr_setup, ocr, phrases, picture_save, movie, file_open, guard, sensor_setup,
+        replace, replace_undo, cost, share_save, share_load, terms, set_terms, slots, slot, slot_set, slot_restore, doctor, reinstall, set_locale,
+        screen_windows, screen_start, screen_stop, screen_state,
         update::update_check, update::update_ready, update::update_install, update::update_stop
     ]);
     tauri::Builder::default()
@@ -398,6 +506,7 @@ fn main() {
             let app_state = App::new(app.path().app_config_dir()?, app.path().app_local_data_dir()?)?;
             app.manage(app_state);
             app.manage(update::Updater::new()?);
+            app.manage(Screen::default());
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("obgame", |ctx, req, answer| {
@@ -414,6 +523,7 @@ fn main() {
         .on_window_event(|w, e| {
             if matches!(e, tauri::WindowEvent::Destroyed) {
                 if w.label() == "main" {
+                    screen::close(w.app_handle());
                     w.app_handle().exit(0);
                 } else {
                     w.state::<Arc<App>>().window_closed(w.label());

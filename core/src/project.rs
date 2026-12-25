@@ -85,6 +85,9 @@ pub struct Project {
     pub brief: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people: Vec<Person>,
+    /// Слова только этой игры. Важнее общего словаря.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub glossary: Vec<(String, String)>,
     pub entries: Vec<Entry>,
     #[serde(skip)]
     index: HashMap<String, usize>,
@@ -139,7 +142,7 @@ impl Project {
     }
 
     pub fn new(engine: &str, target: &str) -> Self {
-        Project { version: SCAN, engine: engine.into(), target: target.into(), from: None, font: None, spoken: None, brief: String::new(), people: vec![], entries: vec![], index: HashMap::new(), alike: HashMap::new() }
+        Project { version: SCAN, engine: engine.into(), target: target.into(), from: None, font: None, spoken: None, brief: String::new(), people: vec![], glossary: vec![], entries: vec![], index: HashMap::new(), alike: HashMap::new() }
     }
 
     /// Файла нет: пустой проект. Файл повреждён: ошибка, а не тихая потеря правок.
@@ -302,6 +305,58 @@ impl Project {
         };
         e.tr = tr;
         Ok(e.status)
+    }
+
+    /// Замена в переводах. Меняет только строки из `ids`, где есть `what`. Строки, которые
+    /// потеряли бы коды игры, не трогает. Возвращает прежние записи и число пропущенных.
+    pub fn replace(&mut self, ids: &[usize], what: &str, to: &str, case: bool, word: bool, dry: bool) -> (Vec<Entry>, usize) {
+        let (mut old, mut left) = (vec![], 0);
+        if what.is_empty() {
+            return (old, left);
+        }
+        let mut rx = regex::escape(what);
+        let letter = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        if word {
+            // Граница слова рядом со знаком препинания не сработала бы никогда
+            rx = format!("{}{rx}{}", if letter(what.chars().next()) { r"\b" } else { "" }, if letter(what.chars().last()) { r"\b" } else { "" });
+        }
+        let Ok(rx) = regex::RegexBuilder::new(&rx).case_insensitive(!case).build() else { return (old, left) };
+        for &i in ids {
+            let Some(e) = self.entries.get_mut(i).filter(|e| e.live()) else { continue };
+            // Не шаблон: `$1` в новом тексте это просто знак доллара и цифра
+            let new = rx.replace_all(&e.tr, regex::NoExpand(to)).into_owned();
+            if new == e.tr {
+                continue;
+            }
+            if new.trim().is_empty() || !mask::same_codes(&self.engine, &e.src, &new) {
+                left += 1;
+                continue;
+            }
+            old.push(e.clone());
+            if !dry {
+                e.tr = new;
+                e.status = Status::Edited;
+            }
+        }
+        (old, left)
+    }
+
+    /// Нынешний перевод этих же строк.
+    pub fn pairs(&self, list: &[Entry]) -> Vec<(String, String)> {
+        list.iter().filter_map(|o| self.find(&o.src)).map(|i| (self.entries[i].src.clone(), self.entries[i].tr.clone())).collect()
+    }
+
+    /// Вернуть записи, какими они были. Строки, которых уже нет, пропускаем.
+    pub fn put_back(&mut self, old: Vec<Entry>) -> usize {
+        let mut n = 0;
+        for o in old {
+            if let Some(i) = self.find(&o.src) {
+                self.entries[i].tr = o.tr;
+                self.entries[i].status = o.status;
+                n += 1;
+            }
+        }
+        n
     }
 
     /// Кто сколько говорит. Герои с карточкой остаются в списке, даже если реплик нет.

@@ -34,6 +34,44 @@ fn u32_at(b: &[u8], i: usize) -> u64 {
     b.get(i..i + 4).map_or(0, |x| u32::from_le_bytes(x.try_into().unwrap()) as u64)
 }
 
+/// Собрать новый архив: так устроены таблицы Excel.
+pub fn write(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let (mut out, mut list) = (vec![], vec![]);
+    for (name, data) in files {
+        let mut crc = flate2::Crc::new();
+        crc.update(data);
+        let mut z = flate2::write::DeflateEncoder::new(vec![], flate2::Compression::default());
+        // В память запись не срывается
+        let _ = z.write_all(data);
+        let packed = z.finish().unwrap_or_default();
+        let at = out.len() as u32;
+        let mut h = vec![20, 0, 0, 0, 8, 0, 0, 0, 0x21, 0];
+        h.extend(crc.sum().to_le_bytes());
+        h.extend((packed.len() as u32).to_le_bytes());
+        h.extend((data.len() as u32).to_le_bytes());
+        h.extend((name.len() as u16).to_le_bytes());
+        h.extend([0, 0]);
+        out.extend(b"PK\x03\x04");
+        out.extend(&h);
+        out.extend(name.as_bytes());
+        out.extend(packed);
+        list.extend(b"PK\x01\x02\x14\0");
+        list.extend(&h);
+        list.extend([0; 10]);
+        list.extend(at.to_le_bytes());
+        list.extend(name.as_bytes());
+    }
+    let (at, size, n) = (out.len() as u32, list.len() as u32, (files.len() as u16).to_le_bytes());
+    out.extend(list);
+    out.extend(b"PK\x05\x06\0\0\0\0");
+    out.extend(n);
+    out.extend(n);
+    out.extend(size.to_le_bytes());
+    out.extend(at.to_le_bytes());
+    out.extend([0, 0]);
+    out
+}
+
 impl Zip {
     /// `None`: в файле нет архива.
     pub fn open(path: &Path) -> Option<Self> {
