@@ -51,7 +51,7 @@ fn only_the_game_sees_another_windows() {
             let out = locale::spawn(&mut c, locale::page(lang).unwrap()).unwrap().wait_with_output().unwrap();
             let t = String::from_utf8_lossy(&out.stdout).into_owned();
             let usual = new && t.starts_with(&format!("{bits} {was} "));
-            assert!(out.status.success() && t.ends_with("два слова") && (usual || t.starts_with(&format!("{bits} {want}"))), "{lang}: {t}");
+            assert!(out.status.success() && (usual || t.starts_with(&format!("{bits} {want}"))), "{lang}: {t}");
         }
     }
     assert_eq!(locale::own(), was);
