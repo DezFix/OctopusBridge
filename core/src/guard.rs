@@ -5,7 +5,7 @@
 use crate::detect::{Engine, Game};
 use crate::pack::Pack;
 use crate::rpa::Rpa;
-use crate::{asar::Asar, files, godot, gres, project, rgss, rpgm, tyrano, wolf, zip::Zip};
+use crate::{asar::Asar, files, godot, gres, project, rgss, rpgm, tyrano, unity, wolf, zip::Zip};
 use regex::Regex;
 use serde::Serialize;
 use std::fs::File;
@@ -256,7 +256,7 @@ fn disk(s: &mut Scan, game: &Game) {
         let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
         let e = files::ext(&p);
         // Папка lib у Ren'Py это сам движок: десятки его программ и библиотек
-        let engine = game.engine == Engine::Renpy && rel.starts_with("lib/") || game.engine == Engine::Unity && (rel.contains("_Data/Managed/") || rel.starts_with("MonoBleedingEdge/") || name == "unityplayer.dll");
+        let engine = game.engine == Engine::Renpy && rel.starts_with("lib/") || game.engine == Engine::Unity && (rel.contains("_Data/Managed/") || rel.starts_with("MonoBleedingEdge/") || matches!(name.as_str(), "unityplayer.dll" | "gameassembly.dll" | "baselib.dll") || rel == "version.dll" && unity::native_is_ours(&p));
         match e.as_str() {
             _ if script(&e) => s.mark("script", &rel, 0, String::new()),
             "exe" => {
@@ -313,7 +313,7 @@ pub fn check(game: &Game) -> Report {
             let code = |n: &str| ends(n, &["rpy", "rpym", "rpyc", "rpymc", "py", "pyc", "pyo"]);
             // Эти файлы наши: перед каждым запуском программа пишет их заново
             folder(&mut s, &dir, "game/", |n| code(n) && !n.starts_with("ob_octopus") && !n.starts_with("cache/") && !n.starts_with("saves/"));
-            for p in files::walk(&dir).iter().filter(|p| files::ext(p) == "rpa") {
+            for p in files::walk(&dir).iter().filter(|p| crate::rpa::is(p)) {
                 let name = p.strip_prefix(&dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
                 let Ok(a) = Rpa::open(p) else {
                     s.r.unread += 1;
@@ -368,8 +368,11 @@ pub fn check(game: &Game) -> Report {
                 }
             }
         }
-        // Код на C# скомпилирован, читать его мы не умеем: так и говорим
-        Engine::Unity => s.r.unread += files::walk(root).iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Assembly-"))).count(),
+        // Код игры скомпилирован, читать его мы не умеем: так и говорим
+        Engine::Unity => s.r.unread += files::walk(root).iter().filter(|p| p.file_name().is_some_and(|n| {
+            let n = n.to_string_lossy();
+            n.starts_with("Assembly-") || n == "GameAssembly.dll"
+        })).count(),
         // Скриптов у Wolf RPG нет, проверять можно только файлы
         Engine::Wolf => {
             for (name, p) in wolf::packs(root) {

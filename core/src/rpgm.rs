@@ -398,7 +398,7 @@ const PAGE_CLOSE: &str = "<!--OctopusBridge end-->";
 /// Авторы MV иногда склеивают все плагины в один файл, и списка в игре нет.
 /// Тогда нас подключает сама страница, сразу после `main.js`: движок уже
 /// загружен, а игра начнётся только по готовности страницы. У MZ движок
-/// загружает сам `main.js`, там такой способ сработал бы слишком рано.
+/// загружает сам `main.js`, поэтому встаём последними в его же очередь.
 fn edit_page(p: &Path, on: bool) -> Res<()> {
     let mut t = std::fs::read(p).map_err(|e| files::err("Не удалось прочитать", p, e))?;
     let was = t.clone();
@@ -408,7 +408,8 @@ fn edit_page(p: &Path, on: bool) -> Res<()> {
         let r = R.get_or_init(|| {
             regex::bytes::Regex::new(r#"(?is-u)<!--.*?-->|<script\b[^>]*\bsrc\s*=\s*["']?(?:\./)?js/(rpg_core|main)\.js\b[^>]*>\s*</script\s*>"#).unwrap()
         });
-        let mut core = false;
+        let mz = p.with_file_name("js").join("rmmz_core.js").is_file();
+        let mut core = mz;
         let mut at = None;
         for c in r.captures_iter(&t) {
             match c.get(1).map(|m| m.as_bytes().eq_ignore_ascii_case(b"main")) {
@@ -419,10 +420,34 @@ fn edit_page(p: &Path, on: bool) -> Res<()> {
         }
         let at = at.ok_or(NOWHERE)?;
         files::backup_once(p)?;
-        let add = format!("{PAGE_OPEN}<script type=\"text/javascript\" src=\"js/plugins/{PLUGIN}.js\"></script>{PAGE_CLOSE}");
+        let tag = if mz {
+            format!("<script>(function(){{var s=document.createElement('script');s.src='js/plugins/{PLUGIN}.js';s.async=false;(document.body||document.head).appendChild(s);}})();</script>")
+        } else {
+            format!("<script type=\"text/javascript\" src=\"js/plugins/{PLUGIN}.js\"></script>")
+        };
+        let add = format!("{PAGE_OPEN}{tag}{PAGE_CLOSE}");
         t.splice(at..at, add.into_bytes());
     }
     if t == was { Ok(()) } else { files::atomic_write(p, &t) }
+}
+
+/// Страница игры. Её имя записано в `package.json`, обычно это `index.html`.
+fn page_path(root: &Path) -> PathBuf {
+    let base = base(root);
+    let own = [root, &base].iter().find_map(|d| {
+        let v: Value = serde_json::from_str(&files::read_text(&d.join("package.json")).ok()?).ok()?;
+        let main = v["main"].as_str()?.split(['?', '#']).next()?.trim_start_matches("./");
+        let p = d.join(main);
+        (matches!(files::ext(&p).as_str(), "html" | "htm") && p.is_file() && p.parent() == Some(&base)).then_some(p)
+    });
+    own.unwrap_or_else(|| base.join("index.html"))
+}
+
+/// Загружает ли игра `plugins.js`: он мог остаться от автора без дела.
+fn list_used(page: &Path) -> bool {
+    let Ok(t) = files::read_text(page) else { return true };
+    let main = files::read_text(&page.with_file_name("js").join("main.js")).unwrap_or_default();
+    rx!(r"(?s)<!--.*?-->").replace_all(&t, "").contains("plugins.js") || main.contains("plugins.js")
 }
 
 const NOWHERE: &str = "В игре нет js/plugins.js, а её страница устроена необычно: подключить перевод некуда.";
@@ -436,20 +461,25 @@ pub fn install(root: &Path, dict: &serde_json::Map<String, Value>, link: Option<
         .replacen("__LANG__", &format!("\"{target}\""), 1)
         .replacen("__DICT__", &script_json(dict), 1);
     let hook = base(root).join("js/plugins").join(format!("{PLUGIN}.js"));
-    let page = base(root).join("index.html");
-    if list_path(root).is_none() && !page.is_file() {
+    let page = page_path(root);
+    let list = list_path(root);
+    if list.is_none() && !page.is_file() {
         return Err(NOWHERE.into());
     }
+    let good = |p: &PathBuf| list_used(&page) && std::fs::read(p).is_ok_and(|t| find(&t, "$plugins").is_some());
     // Сначала сам плагин, потом запись о нём: иначе игра упадёт на недостающем файле
     files::atomic_write(&hook, js.as_bytes())?;
-    match list_path(root) {
-        Some(p) => edit_list(&p, true),
-        None => edit_page(&page, true).inspect_err(|_| drop_hook(&hook)),
-    }
+    let done = match &list {
+        Some(p) if good(p) || !page.is_file() => edit_list(p, true),
+        // Необычную страницу не поняли: остаётся обычный способ
+        Some(p) => edit_page(&page, true).or_else(|_| edit_list(p, true)),
+        None => edit_page(&page, true),
+    };
+    done.inspect_err(|_| drop_hook(&hook))
 }
 
 pub fn uninstall(root: &Path) -> Res<()> {
-    let page = base(root).join("index.html");
+    let page = page_path(root);
     let list = list_path(root);
     if let Some(p) = &list {
         edit_list(p, false)?;

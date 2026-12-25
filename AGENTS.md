@@ -12,8 +12,8 @@ differs, this file wins.
 
 **OctopusBridge** is a Windows program written in Rust and Tauri 2. It provides
 translation and cheats for single-player games on Ren'Py, RPG Maker (XP to MZ),
-Wolf RPG, TyranoScript, Godot 3/4, Unity (C# builds, 2020.2+) and Twine.
-Planned: Unity IL2CPP and older Unity versions.
+Wolf RPG, TyranoScript, Godot 3/4, Unity (C# builds, 2020.2+; IL2CPP experimentally) and Twine.
+Planned: older Unity versions.
 
 - GPL-3.0 license, public GitHub repository: `DezFix/OctopusBridge`.
 - The development branch is `main`. The branch `archive/octopus-8` is a frozen snapshot
@@ -110,7 +110,7 @@ node core/tests/hooks.mjs
 node core/tests/ui.mjs
 python core/tests/test_renpy_hook.py
 python core/tests/test_godot_hook.py
-# The Unity plugin (core/hooks/unity) is built and tested by cargo itself
+# The Unity plugins (core/hooks/unity and core/hooks/il2cpp) are built and tested by cargo itself
 ruby core/tests/test_rgss_hook.rb   # needs Ruby; CI always runs it
 
 # Build, from the app folder -> target\release\octopusbridge.exe

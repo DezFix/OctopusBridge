@@ -119,7 +119,7 @@ impl Assets {
                 let d = game.root.join("game");
                 let packs = files::walk(&d)
                     .into_iter()
-                    .filter(|p| files::ext(p) == "rpa")
+                    .filter(|p| crate::rpa::is(p))
                     // Архив с защитой автора пропускаем: остальные файлы всё равно покажем
                     .filter_map(|p| Some((p.strip_prefix(&d).ok()?.to_string_lossy().replace('\\', "/"), Pack::Rpa(Rpa::open(&p).ok()?))))
                     .collect();

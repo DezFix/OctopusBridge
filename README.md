@@ -18,7 +18,7 @@
 
 OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity and Twine. It works for free and without keys, and the translation can be corrected by hand. While the game runs, you can change money, items and other values.
 
-> **Version 8 is an early alpha**, rewritten from scratch in Rust. The old Python version (7.36) is still on the [releases page](https://github.com/DezFix/OctopusBridge/releases).
+> **Version 8 is a beta**, rewritten from scratch in Rust. The old Python version (7.36) is still on the [releases page](https://github.com/DezFix/OctopusBridge/releases).
 
 ![Overview of a game](docs/screenshots/overview-en.png)
 
@@ -47,6 +47,7 @@ OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScri
 | TyranoScript, TyranoBuilder, AjinSyoujyo | Not yet |
 | Wolf RPG Editor | One game so far, version 2.23 |
 | Unity 2020.2 and newer, C# builds | One game so far, version 2021.3 |
+| Unity IL2CPP, 64-bit | Not yet, experimental |
 
 "Not yet" means that the engine works in tests on made-up games. What works in each engine is described in the [guide](docs/GUIDE.md#engines).
 
@@ -69,7 +70,8 @@ The program opens in the language of Windows. You can change it in **Settings â†
 ## Limitations
 
 - **Keep a copy of your saves** and change only games you are allowed to change.
-- **Not supported:** Unity games built with IL2CPP, Unity older than 2020.2 and Wolf RPG Pro.
+- **Experimental:** Unity games built with IL2CPP (64-bit). Written from the documentation and checked only on a made-up game.
+- **Not supported:** Unity older than 2020.2 (except IL2CPP builds) and Wolf RPG Pro.
 - **The check before launch is not an antivirus.** It can miss well hidden code.
 - **Lettering on a busy background** may leave a smudge.
 

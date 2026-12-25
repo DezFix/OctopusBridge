@@ -185,4 +185,8 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
   const bmp = toBmp(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255]), 1, 2);
   assert.deepEqual([bmp.length, ...bmp.slice(54)], [62, 6, 5, 4, 0, 3, 2, 1, 0]);
 }
+// Одна строка, которую переводчик не осилил, не должна прятать кнопку «Играть»
+const playable = vm.runInNewContext(`(${read('ui/app.js').match(/const playable = (.*);\n/)[1]})`);
+for (const [s, want] of [[[24549, 24548, 0, 1], true], [[100, 100, 0, 0], true], [[100, 40, 60, 0], false], [[100, 0, 100, 0], false], [[0, 0, 0, 0], false], [[5, 0, 0, 0], true]])
+  assert.equal(playable({ total: s[0], done: s[1], fresh: s[2], broken: s[3] }), want, s.join());
 console.log('ui ok');

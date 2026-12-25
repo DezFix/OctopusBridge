@@ -28,6 +28,7 @@ const EN = new Map(`
 Тайский | Thai
 {0}, бразильский | {0}, Brazilian
 Открыть в плеере | Open in a player
+Доперевести строки: {0} | Translate remaining lines: {0}
 Открываем видео. | Opening the video.
 Место в ролике | Position in the clip
 Пауза | Pause
@@ -220,6 +221,7 @@ Windows пока не умеет читать картинки ни на одн�
 Игру можно бросить прямо в это окно | You can drop a game right into this window
 Перетащите сюда игру | Drop a game here
 Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine: the engine is detected for you.
+Сборка IL2CPP: поддержка пробная, на настоящих играх ещё не проверена. | An IL2CPP build: support is experimental and not yet checked on real games.
 Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет. | Wolf RPG does not show the program what happens in the game. The translation is written into its files, the originals are kept next to them and come back with one button. There are no cheats and no live translation here.
 Метки | Labels
 Метка в открытом файле сценария | Label in the open script file
@@ -1065,7 +1067,10 @@ Google, второй адрес | Google, second address
 Папка не найдена: {0} | Folder not found: {0}
 Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine. | Engine not recognized. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity and Twine are supported.
 В папке игры на Unity нет exe. | There is no exe in the Unity game folder.
-Эта игра на Unity собрана способом IL2CPP. Такие сборки пока не поддерживаются. | This Unity game is built with IL2CPP. Such builds are not supported yet.
+В этой игре стоит защита от вмешательства (античит). Такие игры не поддерживаются. | This game has protection against tampering (anti-cheat). Such games are not supported.
+Эта игра на Unity IL2CPP 32-битная. Пока поддерживаются только 64-битные. | This Unity IL2CPP game is 32-bit. Only 64-bit games are supported for now.
+Рядом с игрой уже лежит чужой version.dll, обычно это загрузчик модов. Уберите его, чтобы подключить перевод. | There is already someone else's version.dll next to the game, usually a mod loader. Remove it to connect the translation.
+Игра не вышла на связь. Поддержка Unity IL2CPP пробная и подходит не каждой игре. | The game did not answer. Support for Unity IL2CPP is experimental and does not suit every game.
 Эта игра сделана на старой версии Unity. Пока поддерживаются версии от 2020.2. | This game uses an old Unity version. Versions 2020.2 and newer are supported for now.
 Не найдена папка данных игры на Unity. | The data folder of the Unity game was not found.
 Файлы игры не читаются. Скорее всего, автор их зашифровал. | The game files cannot be read. Most likely the author encrypted them.

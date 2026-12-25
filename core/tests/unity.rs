@@ -1,10 +1,16 @@
 //! Unity на выдуманной игре: чтение файлов, установка плагина и его работа.
 
 use ob_core::detect::{detect, Engine, Game};
-use ob_core::{extract, unity};
+use ob_core::bridge::Session;
+use ob_core::{extract, rgss, unity};
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+#[allow(dead_code)]
+#[path = "../hooks/il2cpp/words.rs"]
+mod words;
 
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("ob_unity_{}_{name}", std::process::id()));
@@ -162,8 +168,14 @@ fn finds_the_game_and_says_why_not() {
     assert!(g.start.ends_with("Test.exe"));
     fs::remove_file(data.join("ScriptingAssemblies.json")).unwrap();
     assert!(detect(&d).unwrap_err().contains("2020.2"));
-    fs::write(d.join("GameAssembly.dll"), "x").unwrap();
-    assert!(detect(&d).unwrap_err().contains("IL2CPP"));
+    // В сборке IL2CPP этих списков нет, она подключается иначе
+    fs::write(d.join("GameAssembly.dll"), pe(0x8664)).unwrap();
+    assert_eq!(open(&d).label, "Unity 2021.3.5 IL2CPP");
+    fs::write(d.join("GameAssembly.dll"), pe(0x14c)).unwrap();
+    assert!(detect(&d).unwrap_err().contains("32"));
+    fs::write(d.join("GameAssembly.dll"), pe(0x8664)).unwrap();
+    fs::create_dir(d.join("EasyAntiCheat")).unwrap();
+    assert!(detect(&d).unwrap_err().contains("античит"));
     let _ = fs::remove_dir_all(d);
 }
 
@@ -259,5 +271,252 @@ fn plugin_works() {
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stdout));
     let r = Command::new(d.join("check.exe")).arg(&d).output().unwrap();
     assert!(r.status.success(), "{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
+    let _ = fs::remove_dir_all(d);
+}
+
+// ── IL2CPP ──
+
+/// Начало программы для Windows: по нему видно, 32 бита в ней или 64.
+fn pe(machine: u16) -> Vec<u8> {
+    let mut d = b"MZ".to_vec();
+    d.resize(64, 0);
+    d[60] = 64;
+    d.extend(b"PE\0\0");
+    d.extend(machine.to_le_bytes());
+    d
+}
+
+fn il2cpp(name: &str) -> (PathBuf, PathBuf) {
+    let (d, data) = game(name);
+    fs::remove_dir_all(data.join("Managed")).unwrap();
+    fs::remove_file(data.join("ScriptingAssemblies.json")).unwrap();
+    fs::write(d.join("GameAssembly.dll"), pe(0x8664)).unwrap();
+    fs::create_dir_all(data.join("il2cpp_data/Metadata")).unwrap();
+    (d, data)
+}
+
+/// `global-metadata.dat` со строками из кода. `counted`: рядом с каждым размером ещё и
+/// количество, `long`: в таблице есть длина строки.
+fn metadata(list: &[&str], counted: bool, long: bool) -> Vec<u8> {
+    let (mut table, mut text) = (vec![], vec![]);
+    for s in list {
+        if long {
+            table.push(s.len() as u32);
+        }
+        table.push(text.len() as u32);
+        text.extend(s.as_bytes());
+    }
+    let (size, at) = (table.len() as u32 * 4, 256);
+    let mut head = vec![0xFAB1_1BAFu32, 29, at, size];
+    if counted {
+        head.push(table.len() as u32);
+    }
+    head.extend([at + size, text.len() as u32]);
+    if counted {
+        head.push(text.len() as u32);
+    }
+    head.resize(64, 0);
+    head.extend(table);
+    head.iter().flat_map(|n| n.to_le_bytes()).chain(text).collect()
+}
+
+#[test]
+fn il2cpp_text_from_code() {
+    let (d, data) = il2cpp("meta");
+    fs::write(data.join("level0"), scene(&[(114, script("x", &["A line in the scene."]))], false)).unwrap();
+    let p = data.join("il2cpp_data/Metadata/global-metadata.dat");
+    let lines = ["Cannot open the file now", "", "Привет из кода игры", "村の人"];
+    for (counted, long) in [(false, true), (false, false), (true, false), (true, true)] {
+        fs::write(&p, metadata(&lines, counted, long)).unwrap();
+        let found = extract(&open(&d), None).unwrap();
+        let get = |s: &str| found.iter().find(|f| f.src == s).map(|f| f.skip);
+        assert_eq!((get(lines[0]), get(lines[2]), get(lines[3]), get("A line in the scene.")), (Some(true), Some(false), Some(false), Some(false)), "{counted} {long}");
+    }
+    // Зашифрованный или оборванный файл не мешает прочитать остальное
+    let whole = metadata(&lines, false, true);
+    for bad in [&b"zzzzzzzzzzzzzzzzzzzzzzzz"[..], &whole[..270], &whole[..10], &[]] {
+        fs::write(&p, bad).unwrap();
+        assert_eq!(extract(&open(&d), None).unwrap().len(), 1);
+    }
+    let _ = fs::remove_dir_all(d);
+}
+
+#[cfg(windows)]
+#[test]
+fn il2cpp_plugin_comes_and_goes() {
+    let (d, _) = il2cpp("native");
+    let g = open(&d);
+    let p = d.join("version.dll");
+    for _ in 0..2 {
+        unity::install(&g, &Map::new(), false, "ru", None).unwrap();
+        assert!(unity::installed(&g) && unity::native_is_ours(&p));
+        // Свою же библиотеку проверка игры подозрительной не считает
+        assert!(!guard_sees(&g, "version.dll"));
+    }
+    unity::uninstall(&g).unwrap();
+    assert!(!p.exists() && !unity::installed(&g) && !d.join("ob_translation/live").exists());
+    // Чужой загрузчик под тем же именем: не затираем и не удаляем
+    fs::write(&p, "someone else").unwrap();
+    assert!(unity::install(&g, &Map::new(), false, "ru", None).unwrap_err().contains("version.dll"));
+    unity::uninstall(&g).unwrap();
+    assert_eq!(fs::read(&p).unwrap(), b"someone else");
+    assert!(guard_sees(&g, "version.dll") && !guard_sees(&g, "GameAssembly.dll"));
+    let _ = fs::remove_dir_all(d);
+}
+
+/// Плагин целиком: выдуманная игра загружает его сама, а мы отвечаем ему как программа.
+#[cfg(windows)]
+fn il2cpp_run(bare: bool) {
+    use std::collections::HashMap;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/il2cpp");
+    let tools = temp(if bare { "il2cpp_bare" } else { "il2cpp_whole" });
+    let build = |file: &str, out: &str, kind: &str| {
+        let rustc = std::env::var_os("RUSTC").unwrap_or("rustc".into());
+        let r = Command::new(rustc).args(["--edition", "2021", "--target", "x86_64-pc-windows-msvc", "--crate-type", kind, "--crate-name", "made_up", "-o"]).arg(tools.join(out)).arg(src.join(file)).output().unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    };
+    build("engine.rs", "GameAssembly.dll", "cdylib");
+    build("game.rs", "Test.exe", "bin");
+    let (d, _) = il2cpp(if bare { "run_bare" } else { "run" });
+    for n in ["GameAssembly.dll", "Test.exe"] {
+        fs::copy(tools.join(n), d.join(n)).unwrap();
+    }
+    let g = open(&d);
+    let line = "Hello there, traveler";
+    let dict = json!({"Start the game": "Начать эту замечательную игру", "Day %1": "День %1", line: "Привет тебе, о путник"});
+    unity::install(&g, dict.as_object().unwrap(), true, "ru", None).unwrap();
+    let missed = Arc::new(Mutex::new(vec![]));
+    let m = missed.clone();
+    let s = Session::new(Box::new(move |l| m.lock().unwrap().extend(l)));
+    let mut child = Command::new(&g.start).current_dir(&d).args(bare.then_some("bare")).spawn().unwrap();
+    let screen = || -> HashMap<String, String> { fs::read_to_string(d.join("screen.txt")).unwrap_or_default().lines().filter_map(|l| l.split_once('=')).map(|(a, b)| (a.into(), b.into())).collect() };
+    let log = || fs::read_to_string(d.join("screen.txt")).unwrap_or_default().lines().filter_map(|l| l.strip_prefix("log=")).map(String::from).collect::<Vec<_>>();
+    let wait = |what: &str, ok: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        while !ok() {
+            let wrong = fs::read_to_string(d.join("wrong.txt")).unwrap_or_default();
+            let error = fs::read_to_string(d.join("ob_translation/live/error.txt")).unwrap_or_default();
+            if start.elapsed() > Duration::from_secs(20) || !wrong.is_empty() {
+                let _ = fs::write(d.join("stop.txt"), "");
+                panic!("{what} (bare {bare}): {wrong} {error} {:?} {}", screen(), s.state(""));
+            }
+            rgss::exchange(&d, &s);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let shows = |k: &str, v: &str| screen().get(k).is_some_and(|x| x == v);
+
+    // Перевод: пробелы автора, числа, печать по букве, шрифты
+    wait("кнопка", &|| shows("button", "  Начать эту замечательную игру "));
+    wait("число", &|| shows("day", "День 5"));
+    wait("реплика", &|| shows("typing", "Привет тебе, о путник"));
+    assert!(shows("button font", "Arial") && shows("button fit", "1 20 12"), "{:?}", screen());
+    let l = log();
+    assert!(l.contains(&"spare true".into()) && l.contains(&"background true".into()), "{l:?}");
+    assert!(l.iter().any(|x| x.starts_with("При") && x.chars().count() < 12), "по букве: {l:?}");
+    assert!(fs::read_to_string(d.join("version.txt")).unwrap().parse::<u32>().unwrap() > 0);
+
+    // Незнакомая строка уходит в программу, перевод приходит на ходу
+    wait("новая строка", &|| missed.lock().unwrap().contains(&"Unknown line %1".to_string()));
+    assert_eq!(missed.lock().unwrap().len(), 1, "{:?}", missed.lock().unwrap());
+    s.publish([("Unknown line %1".to_string(), "Незнакомая строка %1".to_string())]);
+    wait("ответ", &|| shows("fresh", "Незнакомая строка 12"));
+
+    // Значения
+    let var = |list: &str, id: &str| s.state(list)[list].as_array().and_then(|l| l.iter().find(|x| x["id"] == id).cloned()).unwrap_or(Value::Null);
+    wait("значения", &|| var("vars", "Hero.gold")["value"] == 100);
+    wait("переключатели", &|| var("flags", "Hero.alive")["value"] == true);
+    let v = |id: &str| var("vars", id);
+    assert_eq!((v("Hero.hp")["value"].clone(), v("Hero.nick")["value"].clone(), v("Hero.stats.Power")["value"].clone()), (json!(7.5), json!("Neo"), json!(9_000_000_000u64)));
+    assert_eq!((v("Hero.bag[1]")["value"].clone(), v("Hero.bag[2]"), v("Hero.slots[2]")["value"].clone()), (json!(22), Value::Null, json!(3)));
+    assert_eq!((v("GameState.score")["value"].clone(), v("GameState.MAX"), v("NeverUsed.secret")), (json!(1.5), Value::Null, Value::Null));
+    assert_eq!((v("Hero.gold")["player"].clone(), v("Hero.gold")["name"].clone()), (json!(true), json!("Bob · Hero.gold")));
+    for (id, x) in [("Hero.gold", json!(777)), ("Hero.hp", json!(99.5)), ("Hero.nick", json!("Ива")), ("Hero.stats.Power", json!(5)), ("Hero.bag[1]", json!(8)), ("GameState.score", json!(2.25)), ("Hero.tiny", json!(6)), ("Hero.alive", json!(false))] {
+        s.send(json!({"op": "set", "id": id, "value": x}));
+    }
+    wait("правка", &|| shows("alive", "0"));
+    let now = screen();
+    let want = [("gold", "777"), ("hp", "99.5"), ("nick", "Ива"), ("power", "5"), ("bag", "11 8 33"), ("score", "2.25"), ("tiny", "abcd00000006")];
+    for (k, x) in want {
+        assert_eq!(now[k], x, "{k}");
+    }
+    // Не помещается: значение остаётся прежним
+    s.send(json!({"op": "set", "id": "Hero.tiny", "value": 70000}));
+    s.send(json!({"op": "set", "id": "Hero.gold", "value": 5}));
+    wait("граница", &|| shows("gold", "5"));
+    assert!(shows("tiny", "abcd00000006"));
+
+    // Время и сцены
+    s.send(json!({"op": "speed", "value": 3}));
+    wait("скорость", &|| shows("time", "3"));
+    s.send(json!({"op": "pause", "value": true}));
+    wait("пауза", &|| shows("time", "0"));
+    s.send(json!({"op": "pause", "value": false}));
+    s.send(json!({"op": "speed", "value": 1}));
+    wait("обычная скорость", &|| shows("time", "1"));
+    wait("сцена", &|| s.state("main")["main"]["scene"] == "Town");
+    assert_eq!(s.state("main")["main"]["error"], "");
+    if !bare {
+        wait("список сцен", &|| s.state("rooms")["rooms"] == json!(["Town", "Forest"]));
+    }
+    s.send(json!({"op": "goto", "id": "Forest"}));
+    wait("переход", &|| shows("scene", "Forest"));
+    // Обход повторяется, а предметы не копятся
+    s.state("vars");
+    let held = screen()["handles"].parse::<usize>().unwrap();
+    let end = Instant::now() + Duration::from_secs(4);
+    wait("время", &|| Instant::now() > end);
+    assert!(screen()["handles"].parse::<usize>().unwrap() <= held + 5, "{held} {:?}", screen()["handles"]);
+
+    assert!(child.try_wait().unwrap().is_none(), "игра закрылась сама");
+    fs::write(d.join("stop.txt"), "").unwrap();
+    assert!(child.wait().unwrap().success());
+    assert!(!d.join("wrong.txt").exists());
+    unity::uninstall(&g).unwrap();
+    assert!(!d.join("version.dll").exists());
+    let _ = fs::remove_dir_all(d);
+    let _ = fs::remove_dir_all(tools);
+}
+
+#[cfg(windows)]
+#[test]
+fn il2cpp_plugin_works() {
+    il2cpp_run(false);
+}
+
+/// Автор вырезал из игры почти все методы: остаются встроенные функции движка.
+#[cfg(windows)]
+#[test]
+fn il2cpp_plugin_works_in_a_stripped_game() {
+    il2cpp_run(true);
+}
+
+fn guard_sees(g: &Game, name: &str) -> bool {
+    serde_json::to_string(&ob_core::guard::check(g)).unwrap().contains(name)
+}
+
+#[test]
+fn il2cpp_dictionary() {
+    let d = temp("words");
+    fs::write(d.join("dict.txt"), "S\tfont\tauto\nT\tA \\\\ B\tА \\\\ Б\nT\tLevel %1 of %2\tУровень %1 из %2\nT\tHello there friend\tПривет, <b>старый</b> друг\nT\tHelp me\tПомоги\n").unwrap();
+    let mut w = words::Words::load(&d).unwrap();
+    w.on = true;
+    assert_eq!((w.conf("font"), w.conf("none"), w.count()), ("auto", "", 4));
+    assert_eq!(w.find("\n A \\ B "), Some("\n А \\ Б ".into()));
+    assert_eq!(w.find("Level 12 of 3"), Some("Уровень 12 из 3".into()));
+    assert_eq!((w.find("Other"), w.find("  ")), (None, None));
+    // Начало общее для двух реплик: не гадаем. Дальше показываем такую же часть
+    assert_eq!((w.part("H"), w.part("Hel"), w.part("Hello z")), (None, None, None));
+    assert_eq!(w.part("Hello there friend").as_deref(), Some("Привет, <b>старый</b> друг"));
+    let p = w.part("Hello th").unwrap();
+    assert!(p.starts_with("Привет") && p.matches('<').count() == p.matches('>').count(), "{p}");
+    // Свой перевод, повторы и числа без букв в программу не уходят
+    for s in ["Помоги", "New 1", "New 2", "123", "New 1"] {
+        w.miss(s);
+    }
+    assert_eq!(w.missed, ["New %1"]);
+    assert!(words::Words::load(&d.join("none")).is_err());
     let _ = fs::remove_dir_all(d);
 }

@@ -3,7 +3,7 @@
 
 use crate::detect::Game;
 use crate::lang::{known, Own};
-use crate::rpa::Rpa;
+use crate::rpa::{self, Rpa};
 use crate::{files, mask, Found, Res};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -41,7 +41,7 @@ pub fn langs(game: &Game) -> Vec<Own> {
         }
     };
     for p in files::walk(&dir) {
-        if files::ext(&p) == "rpa" {
+        if rpa::is(&p) {
             Rpa::open(&p).iter().flat_map(|a| a.index.keys()).for_each(|n| add(n));
         } else {
             add(&p.strip_prefix(&dir).unwrap_or(&p).to_string_lossy().replace('\\', "/"));
@@ -63,7 +63,7 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
     let from = from.filter(|f| !f.is_empty());
     let mut scripts = Scripts::new();
     let mut ready = Scripts::new();
-    let mut locked = 0;
+    let (mut locked, mut broken) = (0, 0);
     let mut put = |rel: &str, data: Vec<u8>| {
         let low = rel.to_lowercase();
         if low.starts_with("ob_octopus") {
@@ -82,11 +82,15 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
         }
     };
     let all = files::walk(&dir);
-    for p in all.iter().filter(|p| files::ext(p) == "rpa") {
+    for p in all.iter().filter(|p| rpa::is(p)) {
         match Rpa::open(p) {
             Ok(a) => {
                 for n in a.index.keys().filter(|n| script(n)) {
-                    put(n, a.read(n)?);
+                    // Один испорченный файл не должен отнимать весь остальной текст
+                    match a.read(n) {
+                        Ok(d) => put(n, d),
+                        Err(_) => broken += 1,
+                    }
                 }
             }
             Err(_) => locked += 1,
@@ -103,7 +107,7 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
     let mut names: Vec<_> = scripts.keys().cloned().collect();
     names.sort();
     let mut out = vec![];
-    let mut failed = 0;
+    let mut failed = broken;
     for n in names {
         let (rpyc, rpy) = &scripts[&n];
         let got = rpyc.as_ref().and_then(|d| ob_renpy_rpyc::extract_rpyc_ids(d).ok());

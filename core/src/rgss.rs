@@ -205,6 +205,7 @@ fn revert(root: &Path) -> Res<()> {
     let Some(n) = note(root) else { return Ok(()) };
     let p = root.join(&n.pack);
     let io = |e: std::io::Error| files::err("Не удалось вернуть архив", &p, e);
+    let _open = files::unlock(&p);
     let mut f = OpenOptions::new().read(true).write(true).open(&p).map_err(io)?;
     let len = f.metadata().map_err(io)?.len();
     let same = |f: &mut File, at: u64, want: &[u8]| -> std::io::Result<bool> {
@@ -637,6 +638,7 @@ fn put(root: &Path) -> Res<()> {
     let n = Note { pack: pack.path.file_name().unwrap_or_default().to_string_lossy().into_owned(), len, full: len + tail.len() as u64, patches };
     files::atomic_write(&note_path(root), &serde_json::to_vec_pretty(&n).map_err(|e| e.to_string())?)?;
     let write = || -> std::io::Result<()> {
+        let _open = files::unlock(&pack.path);
         let mut f = OpenOptions::new().write(true).open(&pack.path)?;
         f.seek(SeekFrom::Start(len))?;
         f.write_all(&tail)?;

@@ -973,7 +973,7 @@ impl Open {
                 std::thread::spawn(move || rgss::listen(root, s.clone(), || g.live().is_some_and(|l| Arc::ptr_eq(&l, &s))));
             }
         }
-        if matches!(self.game.engine, Engine::Godot | Engine::Tyrano | Engine::Rgss | Engine::Unity) {
+        if !matches!(self.game.engine, Engine::Twine | Engine::Wolf) {
             // Скрипт для этих движков работает не в каждой игре: говорим об этом прямо
             let (g, session) = (self.clone(), self.live());
             std::thread::spawn(move || {
@@ -990,7 +990,8 @@ impl Open {
                             Engine::Tyrano => tyrano::trouble(&g.game),
                             Engine::Rgss => rgss::trouble(&g.game.root),
                             Engine::Unity => unity::trouble(&g.game.root),
-                            _ => godot::trouble(&g.game.root),
+                            Engine::Godot => godot::trouble(&g.game.root),
+                            _ => "Игра не вышла на связь. Возможно, она запускает другой exe: добавьте в программу его.".into(),
                         });
                         told = true;
                     }

@@ -1,8 +1,11 @@
-//! Unity со скриптами на C# (папка `Managed`).
+//! Unity: обычные сборки (папка `Managed`) и сборки IL2CPP (`GameAssembly.dll`).
 //!
 //! Текст игры только читаем: перевод подставляет наша библиотека внутри игры.
 //! Чужих загрузчиков нет. Начиная с Unity 2020.2 движок сам берёт список библиотек
 //! и методов для запуска из двух JSON рядом с данными, туда мы и вписываемся.
+//!
+//! В сборках IL2CPP библиотек C# нет. Там наш плагин лежит рядом с игрой под именем
+//! `version.dll`: Windows сама загружает его вместо системного, а он передаёт ей все вызовы.
 
 use crate::detect::Game;
 use crate::{files, mask, rgss, wolf, Found, Res};
@@ -15,6 +18,10 @@ use std::path::{Path, PathBuf};
 /// Собирается из `hooks/unity/OctopusBridge.cs` вместе с программой.
 const DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/OctopusBridge.dll"));
 const DLL_NAME: &str = "OctopusBridge.dll";
+/// Собирается из `hooks/il2cpp`.
+const NATIVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/native/version.dll"));
+const NATIVE_NAME: &str = "version.dll";
+const META: &str = "il2cpp_data/Metadata/global-metadata.dat";
 const LIBS: &str = "ScriptingAssemblies.json";
 const STARTS: &str = "RuntimeInitializeOnLoads.json";
 
@@ -51,10 +58,38 @@ pub fn title(data: &Path) -> Option<String> {
     files::read_text(&data.join("app.info")).ok()?.lines().nth(1).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// Код игры переведён в машинный, библиотек C# рядом нет.
+pub fn il2cpp(root: &Path) -> bool {
+    root.join("GameAssembly.dll").is_file()
+}
+
+/// Для какого процессора собрана программа или библиотека.
+fn machine(p: &Path) -> Option<u16> {
+    let mut f = File::open(p).ok()?;
+    let mut h = [0; 64];
+    f.read_exact(&mut h).ok()?;
+    f.seek(SeekFrom::Start(u32::from_le_bytes(h[60..].try_into().unwrap()) as u64)).ok()?;
+    let mut s = [0; 6];
+    f.read_exact(&mut s).ok()?;
+    (&h[..2] == b"MZ" && &s[..4] == b"PE\0\0").then(|| u16::from_le_bytes([s[4], s[5]]))
+}
+
+/// Наша ли это библиотека. Под тем же именем себя ставят и другие загрузчики.
+pub fn native_is_ours(p: &Path) -> bool {
+    std::fs::read(p).is_ok_and(|d| d.windows(18).any(|w| w == b"OctopusBridge.Step"))
+}
+
 /// Почему перевод в эту игру не подключить. `None`: можно.
 pub fn blocked(root: &Path, data: &Path) -> Option<&'static str> {
-    if !data.join("Managed").is_dir() || root.join("GameAssembly.dll").is_file() {
-        return Some("Эта игра на Unity собрана способом IL2CPP. Такие сборки пока не поддерживаются.");
+    if il2cpp(root) {
+        // Защиту от вмешательства не обходим: такие игры не трогаем совсем
+        if ["EasyAntiCheat", "BattlEye", "start_protected_game.exe"].iter().any(|n| root.join(n).exists()) {
+            return Some("В этой игре стоит защита от вмешательства (античит). Такие игры не поддерживаются.");
+        }
+        if machine(&root.join("GameAssembly.dll")) == Some(0x14c) {
+            return Some("Эта игра на Unity IL2CPP 32-битная. Пока поддерживаются только 64-битные.");
+        }
+        return None;
     }
     if !data.join(LIBS).is_file() || !data.join(STARTS).is_file() {
         return Some("Эта игра сделана на старой версии Unity. Пока поддерживаются версии от 2020.2.");
@@ -449,6 +484,34 @@ fn literals(d: &[u8]) -> Option<Vec<String>> {
     None
 }
 
+/// Строки в кавычках из `global-metadata.dat`. В начале файла стоят места таблицы строк
+/// и самих букв. Новые версии пишут рядом ещё и количество, а длину строки убрали,
+/// поэтому берём ту раскладку, в которой все числа сходятся.
+fn metadata(d: &[u8]) -> Option<Vec<String>> {
+    let at = |i: usize| Some(u32::from_le_bytes(d.get(i..i + 4)?.try_into().unwrap()) as usize);
+    // Другое начало значит, что автор файл зашифровал
+    if at(0)? != 0xFAB1_1BAF {
+        return None;
+    }
+    let read = |data: usize, long: bool| -> Option<Vec<String>> {
+        let (table, size, from, len) = (at(8)?, at(12)?, at(data)?, at(data + 4)?);
+        // Буквы всегда лежат после таблицы. Иначе это не то число
+        if from < table.checked_add(size)? {
+            return None;
+        }
+        let table = d.get(table..table + size)?;
+        let text = d.get(from..from.checked_add(len)?)?;
+        let n: Vec<usize> = table.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap()) as usize).collect();
+        let parts: Vec<(usize, usize)> = if long {
+            (n.len() % 2 == 0).then(|| n.chunks_exact(2).map(|c| (c[1], c[0])).collect())?
+        } else {
+            n.iter().enumerate().map(|(i, a)| Some((*a, n.get(i + 1).copied().unwrap_or(len).checked_sub(*a)?))).collect::<Option<_>>()?
+        };
+        parts.iter().map(|(a, n)| std::str::from_utf8(text.get(*a..a.checked_add(*n)?)?).ok().map(String::from)).collect()
+    };
+    [(16, true), (16, false), (20, false), (20, true)].into_iter().find_map(|(data, long)| read(data, long)).filter(|v| !v.is_empty())
+}
+
 pub fn extract(game: &Game) -> Res<Vec<Found>> {
     let data = dir(game)?;
     let mut out = Out { list: vec![], seen: HashSet::new() };
@@ -462,6 +525,16 @@ pub fn extract(game: &Game) -> Res<Vec<Found>> {
                 for s in std::fs::read(&p).ok().and_then(|d| literals(&d)).unwrap_or_default() {
                     if let Some(skip) = looks(&s) {
                         // Английские фразы в коде чаще всего сообщения об ошибках
+                        out.add(&s, "Код игры", skip || s.is_ascii());
+                    }
+                }
+            }
+            continue;
+        }
+        if rel.starts_with("il2cpp_data/") {
+            if rel == META {
+                for s in std::fs::read(&p).ok().and_then(|d| metadata(&d)).unwrap_or_default() {
+                    if let Some(skip) = looks(&s) {
                         out.add(&s, "Код игры", skip || s.is_ascii());
                     }
                 }
@@ -527,6 +600,9 @@ fn back(p: &Path) -> Res<()> {
 }
 
 pub fn installed(game: &Game) -> bool {
+    if il2cpp(&game.root) {
+        return native_is_ours(&game.root.join(NATIVE_NAME));
+    }
     dir(game).is_ok_and(|d| d.join("Managed").join(DLL_NAME).is_file())
 }
 
@@ -539,8 +615,19 @@ pub fn install(game: &Game, dict: &Map<String, Value>, linked: bool, target: &st
     if DLL.is_empty() {
         return Err("Эта сборка программы сделана без плагина для Unity.".into());
     }
+    let native = game.root.join(NATIVE_NAME);
+    let il2cpp = il2cpp(&game.root);
+    if il2cpp && native.exists() && !native_is_ours(&native) {
+        return Err("Рядом с игрой уже лежит чужой version.dll, обычно это загрузчик модов. Уберите его, чтобы подключить перевод.".into());
+    }
     let letters = crate::font::letters(target);
     rgss::words(&game.root, dict, linked, &[("letters", letters), ("font", font.unwrap_or("auto"))])?;
+    if il2cpp {
+        if std::fs::read(&native).ok().as_deref() != Some(NATIVE) {
+            files::atomic_write(&native, NATIVE)?;
+        }
+        return Ok(());
+    }
     let dll = data.join("Managed").join(DLL_NAME);
     if std::fs::read(&dll).ok().as_deref() != Some(DLL) {
         files::atomic_write(&dll, DLL)?;
@@ -568,6 +655,13 @@ pub fn install(game: &Game, dict: &Map<String, Value>, linked: bool, target: &st
 }
 
 pub fn uninstall(game: &Game) -> Res<()> {
+    let native = game.root.join(NATIVE_NAME);
+    if native_is_ours(&native) {
+        files::remove(&native)?;
+    }
+    if il2cpp(&game.root) {
+        return rgss::drop_words(&game.root);
+    }
     let data = dir(game)?;
     // Сначала списки: если библиотека исчезнет раньше, игра будет её искать
     for n in [STARTS, LIBS] {
@@ -580,6 +674,7 @@ pub fn uninstall(game: &Game) -> Res<()> {
 pub fn trouble(root: &Path) -> String {
     match files::read_text(&rgss::live(root).join("error.txt")) {
         Ok(t) => format!("Плагин перевода не запустился в этой игре: {}.", t.lines().next().unwrap_or("?")),
+        Err(_) if il2cpp(root) => "Игра не вышла на связь. Поддержка Unity IL2CPP пробная и подходит не каждой игре.".into(),
         Err(_) => "Игра не вышла на связь. Возможно, она запускает другой exe: добавьте в программу его.".into(),
     }
 }

@@ -119,7 +119,7 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
         if let Some(e) = crate::unity::blocked(d, &data) {
             return Err(e.into());
         }
-        let label = crate::unity::version(&data).map_or("Unity".into(), |v| format!("Unity {v}"));
+        let label = crate::unity::version(&data).map_or("Unity".into(), |v| format!("Unity {v}")) + if crate::unity::il2cpp(d) { " IL2CPP" } else { "" };
         return game(Engine::Unity, label, start, crate::unity::title(&data).unwrap_or_else(|| folder_name(d)));
     }
     if let Some(start) = exe(d, picked) {
@@ -136,11 +136,13 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
     if d.join("resources/app.asar").is_file() || d.join("package.nw").is_file() {
         return Err("Файлы игры упакованы в один архив. Такие игры пока не поддерживаются.".into());
     }
-    let mut html: Vec<_> = fs::read_dir(d)
-        .map(|r| r.flatten().map(|e| e.path()).filter(|p| matches!(files::ext(p).as_str(), "html" | "htm")).collect())
-        .unwrap_or_default();
-    html.sort();
-    Ok(html.iter().find_map(|p| twine(p)))
+    // Рядом с exe страница лежит в папке приложения
+    Ok(["", "www", "app", "package.nw", "resources/app", "resources/app/www"].iter().find_map(|sub| {
+        let d = if sub.is_empty() { d.to_path_buf() } else { d.join(sub) };
+        let mut html: Vec<_> = fs::read_dir(d).ok()?.flatten().map(|e| e.path()).filter(|p| matches!(files::ext(p).as_str(), "html" | "htm")).collect();
+        html.sort();
+        html.iter().find_map(|p| twine(p))
+    }))
 }
 
 fn folder_name(d: &Path) -> String {

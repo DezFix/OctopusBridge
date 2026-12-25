@@ -14,6 +14,18 @@ pub struct Rpa {
     pub index: BTreeMap<String, (u64, u64, Vec<u8>)>,
 }
 
+/// Архив узнаём и по содержимому: некоторые авторы дают ему своё расширение.
+pub fn is(p: &Path) -> bool {
+    let ext = crate::files::ext(p);
+    if ext == "rpa" {
+        return true;
+    }
+    // Обычные файлы игры не открываем: их бывают десятки тысяч
+    const KNOWN: &[&str] = &["rpy", "rpyc", "rpym", "rpymc", "rpyb", "py", "pyc", "pyo", "png", "jpg", "jpeg", "webp", "avif", "gif", "svg", "ogg", "opus", "mp3", "wav", "flac", "webm", "mp4", "mkv", "avi", "ogv", "mpg", "ttf", "otf", "ttc", "txt", "json", "save"];
+    let mut b = [0; 4];
+    !KNOWN.contains(&ext.as_str()) && File::open(p).and_then(|mut f| f.read_exact(&mut b)).is_ok() && &b == b"RPA-"
+}
+
 impl Rpa {
     pub fn open(path: &Path) -> Res<Self> {
         let bad = |e: &str| err("Не удалось открыть архив", path, e);

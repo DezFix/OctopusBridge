@@ -10,6 +10,32 @@ pub fn err(what: &str, path: &Path, e: impl std::fmt::Display) -> String {
 }
 
 /// Пишем во временный файл и подменяем: при сбое старый файл остаётся целым.
+/// Снимает с файла пометку «только для чтения», а в конце возвращает её.
+/// Игры с дисков и из старых архивов бывают такими целиком, и Windows
+/// не даёт ни дописать такой файл, ни заменить его.
+pub struct Unlocked(Option<PathBuf>);
+
+pub fn unlock(path: &Path) -> Unlocked {
+    let locked = fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().readonly());
+    Unlocked((locked && readonly(path, false)).then(|| path.to_path_buf()))
+}
+
+impl Drop for Unlocked {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0 {
+            readonly(p, true);
+        }
+    }
+}
+
+fn readonly(path: &Path, on: bool) -> bool {
+    fs::metadata(path).is_ok_and(|m| {
+        let mut p = m.permissions();
+        p.set_readonly(on);
+        fs::set_permissions(path, p).is_ok()
+    })
+}
+
 pub fn atomic_write(path: &Path, data: &[u8]) -> Res<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| err("Не удалось создать папку", dir, e))?;
@@ -25,6 +51,7 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Res<()> {
         if fs::read(&tmp)? != data {
             return Err(std::io::Error::other("файл записался с ошибкой"));
         }
+        let _open = unlock(path);
         fs::rename(&tmp, path)
     };
     write().map_err(|e| {

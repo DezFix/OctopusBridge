@@ -226,8 +226,10 @@ async function setFrom(code) {
   const r = await run('langs', { id: v });
   if (r && id === v) { Object.assign(G, r); overview.at = 0; shape = ''; tick(); }
 }
+/** Пора играть: переводчик всегда может не справиться с парой строк, из-за них игру не держим. */
+const playable = s => { const left = s.fresh + s.broken; return left ? left * 100 <= s.done : s.total > 0; };
 function overview() {
-  const s = st.stats, p = pct(s), left = s.fresh + s.broken, ready = !left && (s.done || s.total);
+  const s = st.stats, p = pct(s), left = s.fresh + s.broken, ready = playable(s), full = ready && !left;
   const key = 'home' + JSON.stringify([st.busy, st.busy || s, st.error, st.hidden, st.running, st.mouse, cfg.windowed, cfg.target, cfg.provider, G, guardLine()]);
   if (paint(key, `<div class="split"><div class="side pad">${oct(p)}<h1 id="pc" class="n"></h1><p class="s" id="cn"></p>
     ${st.error ? `<p class="note s">${esc(told(st.error))}</p>` : ''}
@@ -237,11 +239,12 @@ function overview() {
     ${st.busy ? `<button class="big" data-a="stop">${ic('stop')}${tx`Остановить перевод`}</button>` : ready ? `<button class="go big" data-a="play" ${st.running ? 'disabled' : ''}>${ic('play')}${tx`Играть`}</button>` : `<button class="go big" data-a="translate">${ic('text')}${s.done ? tx`Продолжить перевод` : tx`Перевести игру`}</button>`}
     ${['twine', 'rgss'].includes(game.engine) ? '' : `<label class="chk"><input type="checkbox" data-set="windowed" ${cfg.windowed ? 'checked' : ''}>${tx`Открывать игры в окне, а не на весь экран`}</label>`}${game.engine === 'wolf' ? `<label class="chk"><input type="checkbox" data-mouse ${st.mouse ? 'checked' : ''} ${st.running || st.busy ? 'disabled' : ''}>${tx`Мышь: листать текст и выбирать ответы`}</label>` : ''}
     ${game.engine === 'wolf' ? `<p class="mist s">${tx`Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет.`}</p>` : ''}
-    <div class="row">${s.done && !st.busy ? `<button data-a="translate">${tx`Поискать новый текст`}</button>` : ''}${game.engine === 'twine' ? (s.done ? `<button data-a="export">${tx`Сохранить отдельной игрой`}</button>` : '') : s.done ? `<button data-a="${st.hidden ? 'show' : 'hide'}">${st.hidden ? tx`Вернуть перевод в игру` : tx`Убрать перевод из игры`}</button>` : ''}<button data-a="reveal">${ic('files')}${tx`Папка игры`}</button></div>${guardLine()}</div>
+    ${game.engine === 'unity' && game.label.endsWith('IL2CPP') ? `<p class="mist s">${tx`Сборка IL2CPP: поддержка пробная, на настоящих играх ещё не проверена.`}</p>` : ''}
+    <div class="row">${s.done && !st.busy ? `<button data-a="translate">${ready && left ? tx`Доперевести строки: ${num(left)}` : tx`Поискать новый текст`}</button>` : ''}${game.engine === 'twine' ? (s.done ? `<button data-a="export">${tx`Сохранить отдельной игрой`}</button>` : '') : s.done ? `<button data-a="${st.hidden ? 'show' : 'hide'}">${st.hidden ? tx`Вернуть перевод в игру` : tx`Убрать перевод из игры`}</button>` : ''}<button data-a="reveal">${ic('files')}${tx`Папка игры`}</button></div>${guardLine()}</div>
     <div class="pane grow"><div class="bar"><h2>${tx`Где в игре текст`}</h2><span class="mist s">${tx`Двойной щелчок открывает строки этого места`}</span><span class="grow"></span>${s.skipped ? `<button data-filter-open="skip">${tx`Служебные строки: ${num(s.skipped)}`}</button>` : ''}</div><div id="g"></div></div></div>`)) overview.at = 0;
   $('#main .oct').style.setProperty('--p', p);
-  $('#pc').textContent = st.busy ? tx`Переводим: ${p}%` : ready ? tx`Игра переведена` : s.done ? tx`Переведено ${p}%` : s.total ? tx`Ещё не переведена` : tx`Ищем текст`;
-  $('#cn').textContent = st.busy ? tx`${num(s.done)} из ${num(s.total - s.skipped)} строк. Уже можно играть: перевод появляется по ходу.` : ready ? tx`${num(s.done)} строк. Чего не было в файлах, переведётся по ходу игры.` : tx`${num(s.done)} из ${num(s.total - s.skipped)} строк готово.`;
+  $('#pc').textContent = st.busy ? tx`Переводим: ${p}%` : full ? tx`Игра переведена` : s.done ? tx`Переведено ${p}%` : s.total ? tx`Ещё не переведена` : tx`Ищем текст`;
+  $('#cn').textContent = st.busy ? tx`${num(s.done)} из ${num(s.total - s.skipped)} строк. Уже можно играть: перевод появляется по ходу.` : full ? tx`${num(s.done)} строк. Чего не было в файлах, переведётся по ходу игры.` : tx`${num(s.done)} из ${num(s.total - s.skipped)} строк готово.`;
   const list = list => list && $('#g') && tab === 'home' && grid($('#g'), 'places', [{ t: tx`Место`, k: 'name', w: 'minmax(0,1fr)' }, { t: tx`Строк`, w: '90px', num: true, k: 'n' }, { t: tx`Готово`, w: '90px', num: true, k: 'done' }, { t: tx`Перевод`, w: '180px', get: x => x.p, html: x => `${bar100(x.p)}<span class="n">${x.p}%</span>` }], list, { open: x => showPlace(x.id), menu: x => [[tx`Показать строки`, () => showPlace(x.id)]], empty: s.total ? tx`Текста нет.` : tx`Ищем текст в файлах игры.` });
   list(overview.of === id ? overview.list : []);
   // Большой список пересчитываем не чаще раза в две секунды и только если что-то изменилось

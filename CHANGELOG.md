@@ -4,6 +4,22 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [Unreleased]
+
+## [8.0.0-beta.1] - 2026-12-25
+
+### Added
+- **Unity IL2CPP, a trial version.** Live translation and cheats for 64-bit games that have a `GameAssembly.dll` file. **It is written from the documentation and checked only on a made-up game**, so it may not work in some real ones; the program then says so. The plugin is our own: the game loads it itself, the game's files are not changed, and one button removes it. Text is read from scenes, assets, bundles and the game code. Cheats: speed, pause, scenes, numbers, text and switches by the author's names; dictionaries (`Dictionary`) are not shown yet. Games with anti-cheat are not connected.
+
+### Fixed
+- **The "Play" button did not appear because of a single line.** The big button on the Overview tab waited until every line was translated. Now it changes to "Play" when no more than about 1% is left, and the rest is translated with a separate button.
+- **Read-only games, all engines.** Games from discs and old archives are often marked read-only, and Windows refused to change their files. The program now lifts the mark for the moment of writing and puts it back.
+- **RPG Maker MV and MZ: more unusual builds.** The translation connects when `plugins.js` is left in the folder but not used, when there is no plugin list in it, when the page is not called `index.html`, and in MZ games without `plugins.js`.
+- **Ren'Py:** one damaged file in an archive no longer stops the search for text, and archives with an extension of the author's own are found.
+- **TyranoScript:** games whose page has no `<head>` are connected too.
+- **Twine:** a game is found when its page lies in the folder of the application, such as `resources/app`.
+- **RPG Maker MV/MZ and Ren'Py:** if the game does not answer within 25 seconds after launch, the program says so. Before, it stayed silent.
+
 ## [8.0.0-alpha.5.1] - 2026-12-24
 
 ### Fixed

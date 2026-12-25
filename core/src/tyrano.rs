@@ -397,10 +397,14 @@ fn edit(p: &Path, on: bool, f: impl Fn(&mut Vec<u8>) -> Res<()>) -> Res<()> {
 }
 
 /// Место сразу после `<head>`: скрипт должен встать раньше движка.
-fn after_head(t: &[u8]) -> Res<usize> {
+fn after_head(t: &[u8]) -> usize {
     let low = t.to_ascii_lowercase();
-    let i = low.windows(5).position(|w| w == b"<head").ok_or("В странице игры нет раздела head, подключить перевод некуда.")?;
-    Ok(i + low[i..].iter().position(|b| *b == b'>').map_or(5, |k| k + 1))
+    // `<head>` в HTML можно не писать. Перед doctype вставать нельзя: страница откроется в старом режиме
+    let at = |tag: &str| {
+        let i = low.windows(tag.len() + 1).position(|w| w.starts_with(tag.as_bytes()) && !w[tag.len()].is_ascii_alphanumeric())?;
+        Some(i + low[i..].iter().position(|b| *b == b'>')? + 1)
+    };
+    at("<head").or_else(|| at("<html")).or_else(|| at("<!doctype")).unwrap_or(if low.starts_with(b"\xef\xbb\xbf") { 3 } else { 0 })
 }
 
 pub fn install(game: &Game, dict: &Map<String, Value>, link: Option<&str>, target: &str) -> Res<()> {
@@ -414,7 +418,7 @@ pub fn install(game: &Game, dict: &Map<String, Value>, link: Option<&str>, targe
         Kind::Folder(d) => {
             files::atomic_write(&d.join(JS), js.as_bytes())?;
             edit(&d.join("index.html"), true, |t| {
-                let i = after_head(t)?;
+                let i = after_head(t);
                 t.splice(i..i, TAG.bytes());
                 Ok(())
             })
@@ -462,7 +466,7 @@ pub fn install(game: &Game, dict: &Map<String, Value>, link: Option<&str>, targe
             let z = site.zip.as_ref().unwrap();
             let page = format!("{}index.html", site.prefix);
             let mut t = z.read(&page)?;
-            let i = after_head(&t)?;
+            let i = after_head(&t);
             t.splice(i..i, LOADER.bytes());
             z.copy_with(&to, &page, &t)?;
             files::atomic_write(&note, mark.as_bytes())

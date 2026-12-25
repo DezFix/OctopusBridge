@@ -180,6 +180,99 @@ fn rpgmaker_glued_plugins() {
 }
 
 #[test]
+fn rpgmaker_unusual_pages() {
+    let tag = |s: &str| format!("<script src=\"{s}\"></script>");
+    let cycle = |root: &Path, page: &str| {
+        let before = snap(root);
+        rpgm::install(root, &Default::default(), None, "ru", None).unwrap();
+        let t = fs::read_to_string(root.join(page)).unwrap();
+        assert!(root.join(page).with_file_name("js").join("plugins/OctopusBridge.js").is_file());
+        rpgm::uninstall(root).unwrap();
+        assert_eq!(before, snap(root));
+        t
+    };
+    // Список плагинов остался от автора, но страница его не загружает
+    let d = tempfile::tempdir().unwrap();
+    rpg(d.path(), "www/");
+    let page = tag("js/rpg_core.js") + &tag("js/Glued.js") + &tag("js/main.js");
+    put(d.path(), "www/index.html", &page);
+    assert!(cycle(d.path(), "www/index.html").contains("OctopusBridge.js"));
+    // Загружает: страницу не трогаем
+    put(d.path(), "www/index.html", tag("js/rpg_core.js") + &tag("js/plugins.js") + &tag("js/main.js"));
+    assert!(!cycle(d.path(), "www/index.html").contains("OctopusBridge.js"));
+    // Файл есть, а списка в нём нет
+    put(d.path(), "www/js/plugins.js", "eval('...')");
+    assert!(cycle(d.path(), "www/index.html").contains("OctopusBridge.js"));
+    // Главная страница названа иначе
+    fs::remove_file(d.path().join("www/index.html")).unwrap();
+    fs::remove_file(d.path().join("www/js/plugins.js")).unwrap();
+    put(d.path(), "package.json", r#"{"main":"www/start.html"}"#);
+    put(d.path(), "www/start.html", &page);
+    assert!(cycle(d.path(), "www/start.html").contains("OctopusBridge.js"));
+    // MZ загружает движок из main.js, поэтому нам нужно встать в ту же очередь
+    let d = tempfile::tempdir().unwrap();
+    rpg(d.path(), "");
+    fs::remove_file(d.path().join("js/plugins.js")).unwrap();
+    put(d.path(), "js/main.js", "const scriptUrls = [\"js/rmmz_core.js\", \"js/Glued.js\"];");
+    put(d.path(), "index.html", tag("js/main.js"));
+    let t = cycle(d.path(), "index.html");
+    assert!(t.contains("async=false") && t.find("js/main.js").unwrap() < t.find("async=false").unwrap());
+}
+
+#[test]
+fn read_only_game() {
+    // Игры с дисков и из старых архивов бывают целиком «только для чтения»
+    let d = tempfile::tempdir().unwrap();
+    rpg(d.path(), "www/");
+    let p = d.path().join("www/js/plugins.js");
+    let lock = |on: bool| {
+        let mut m = p.metadata().unwrap().permissions();
+        m.set_readonly(on);
+        fs::set_permissions(&p, m).unwrap();
+    };
+    lock(true);
+    let before = snap(d.path());
+    rpgm::install(d.path(), &Default::default(), None, "ru", None).unwrap();
+    assert!(fs::read_to_string(&p).unwrap().contains("OctopusBridge"));
+    rpgm::uninstall(d.path()).unwrap();
+    assert_eq!(before, snap(d.path()));
+    assert!(p.metadata().unwrap().permissions().readonly(), "пометка автора осталась");
+    lock(false);
+}
+
+#[test]
+fn twine_inside_app() {
+    for dir in ["resources/app", "www", "package.nw"] {
+        let d = tempfile::tempdir().unwrap();
+        put(d.path(), "Story.exe", "");
+        put(d.path(), &format!("{dir}/index.html"), "<html><head></head><tw-storydata name=\"Tale\" format=\"SugarCube\"><tw-passagedata name=\"A\">Hello there</tw-passagedata></tw-storydata></html>");
+        for p in [d.path().to_path_buf(), d.path().join("Story.exe")] {
+            let g = detect(&p).unwrap();
+            assert_eq!((g.engine, g.name.as_str()), (Engine::Twine, "Tale"), "{dir}");
+        }
+    }
+}
+
+#[test]
+fn renpy_odd_archives() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), "Game.exe", "");
+    fs::create_dir_all(d.path().join("renpy")).unwrap();
+    // Автор дал архиву своё расширение, а в другом архиве файл не читается
+    put(d.path(), "game/data.pak", rpa("a.rpy", b"label a:\n    \"Hello from the pack.\"\n"));
+    let mut cut = rpa("b.rpy", b"label b:\n    \"Lost.\"\n");
+    let at = cut.windows(8).position(|w| w == b"deadbeef").unwrap();
+    cut[at] = b'0';
+    put(d.path(), "game/cut.rpa", cut);
+    put(d.path(), "game/broken.rpa", "RPA-3.0 zzz");
+    put(d.path(), "game/c.rpy", "label c:\n    \"Hello from the file.\"\n");
+    let g = detect(d.path()).unwrap();
+    let v = extract(&g, None).unwrap();
+    let s = srcs(&v);
+    assert!(s.contains(&"Hello from the pack.") && s.contains(&"Hello from the file."));
+}
+
+#[test]
 fn rpgmaker_broken_plugin_list_is_untouched() {
     let d = tempfile::tempdir().unwrap();
     rpg(d.path(), "");

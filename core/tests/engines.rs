@@ -89,6 +89,22 @@ fn tyrano_folder() {
     assert_eq!(was, snap(&d));
 }
 
+#[test]
+fn tyrano_page_without_head() {
+    for (page, start) in [("<!DOCTYPE html>\n<html lang=\"ja\">\n<body></body></html>", "<!DOCTYPE html>\n<html lang=\"ja\"><script "), ("<!doctype html><body></body>", "<!doctype html><script "), ("<header></header>", "<script ")] {
+        let d = temp("ty_head");
+        put(&d, "Tale.exe", "MZ");
+        tyrano_files().iter().for_each(|(n, b)| put(&d, n, b));
+        put(&d, "index.html", page);
+        let g = detect(&d).unwrap();
+        tyrano::install(&g, &dict(json!({})), None, "ru").unwrap();
+        let t = fs::read_to_string(d.join("index.html")).unwrap();
+        assert!(t.starts_with(start), "{t}");
+        tyrano::uninstall(&g).unwrap();
+        assert_eq!(fs::read_to_string(d.join("index.html")).unwrap(), page);
+    }
+}
+
 fn asar(list: &[(String, Vec<u8>)]) -> Vec<u8> {
     let (mut tree, mut body) = (json!({"files": {}}), Vec::<u8>::new());
     for (n, b) in list {
@@ -970,6 +986,27 @@ fn rgss_full_cycle() {
             assert_eq!(was, snap(&d), "{label} {packed}");
         }
     }
+}
+
+#[test]
+fn rgss_read_only_archive() {
+    let d = temp("ace_locked");
+    put(&d, "Game.exe", "MZ");
+    put(&d, "Game.rgss3a", rgssad(&rgss_files("rvdata2"), 3));
+    let p = d.join("Game.rgss3a");
+    let lock = |on: bool| {
+        let mut m = p.metadata().unwrap().permissions();
+        m.set_readonly(on);
+        fs::set_permissions(&p, m).unwrap();
+    };
+    lock(true);
+    let was = snap(&d);
+    rgss::install(&detect(&d).unwrap(), &dict(json!({})), false, "ru").unwrap();
+    assert_ne!(was[&p], fs::read(&p).unwrap());
+    rgss::uninstall(&d).unwrap();
+    assert_eq!(was, snap(&d));
+    assert!(p.metadata().unwrap().permissions().readonly());
+    lock(false);
 }
 
 #[test]

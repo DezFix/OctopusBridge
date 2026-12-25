@@ -13,7 +13,7 @@ What works in each engine, how the program checks games and how to translate tex
 | RPG Maker XP, VX, VX Ace | Before launch and live | Yes | No map. A small loader is added to the game scripts |
 | TyranoScript | Before launch and live | Yes | Also works when the game is packed in `app.asar`, `package.nw` or its own exe |
 | Wolf RPG | Before launch only | No | The translation is written into the game files |
-| Unity | Before launch and live | Yes | Only games with a `Managed` folder. Our own plugin is added to the game |
+| Unity | Before launch and live | Yes | Our own plugin is added to the game. IL2CPP builds experimentally |
 
 Everything the program adds to a game can be removed from the same window.
 
@@ -21,7 +21,7 @@ Everything the program adds to a game can be removed from the same window.
 
 **Wolf RPG.** The original files are kept and come back with one button. The mouse can be turned on for messages and choices. Games protected by the author (Wolf RPG Pro) are not supported.
 
-**Unity.** Games built with IL2CPP have a `GameAssembly.dll` file. They and versions older than 2020.2 are planned but do not work yet.
+**Unity.** Ordinary builds older than 2020.2 do not work yet. Games built with IL2CPP have a `GameAssembly.dll` file. Their support is experimental: no real game has been checked yet. Our plugin lies next to the game as `version.dll`, the game loads it itself, and one button removes it. 32-bit games, games with anti-cheat and games with a mod loader under the same name are not connected.
 
 ## Safety
 
