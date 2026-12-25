@@ -22,6 +22,12 @@ class P {
   }
 }"#;
 
+/// Номер сборки из ответа `ver`: «Microsoft Windows [Version 10.0.26100.1]».
+fn build() -> u32 {
+    let t = Command::new("cmd").args(["/c", "ver"]).output().unwrap().stdout;
+    String::from_utf8_lossy(&t).split("10.0.").nth(1).and_then(|s| s.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).expect("номер сборки Windows")
+}
+
 #[test]
 fn only_the_game_sees_another_windows() {
     let d = std::env::temp_dir().join(format!("ob_locale_{}", std::process::id()));
@@ -29,6 +35,9 @@ fn only_the_game_sees_another_windows() {
     std::fs::write(d.join("p.cs"), CODE).unwrap();
     let csc = PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("Microsoft.NET/Framework64/v4.0.30319/csc.exe");
     let was = locale::own();
+    // Ядро 26100 (Windows 11 24H2, Server 2025) таблицы из PEB не берёт. Программа узнаёт это
+    // проверкой на себе и предупреждает, а игра обязана запуститься с обычным языком
+    let new = build() >= 26100;
     for bits in [64, 32] {
         let exe = d.join(format!("p{bits}.exe"));
         let kind = if bits == 64 { "x64" } else { "x86" };
@@ -41,7 +50,8 @@ fn only_the_game_sees_another_windows() {
             c.arg("два слова").current_dir(&dir).stdout(Stdio::piped());
             let out = locale::spawn(&mut c, locale::page(lang).unwrap()).unwrap().wait_with_output().unwrap();
             let t = String::from_utf8_lossy(&out.stdout).into_owned();
-            assert!(out.status.success() && t.starts_with(&format!("{bits} {want}")), "{lang}: {t}");
+            let usual = new && t.starts_with(&format!("{bits} {was} "));
+            assert!(out.status.success() && t.ends_with("два слова") && (usual || t.starts_with(&format!("{bits} {want}"))), "{lang}: {t}");
         }
     }
     assert_eq!(locale::own(), was);

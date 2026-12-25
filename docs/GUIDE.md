@@ -35,7 +35,7 @@ Old games expect Windows in their own language. On the Overview tab choose **Win
 
 - Only the game is affected. Windows, its settings and other programs stay as they are.
 - The window title may still show question marks. If the game starts another program, that one gets the usual language.
-- If Windows does not allow this, the game starts as usual and the program tells you.
+- If Windows does not allow this, the game starts as usual and the program tells you. This is so in the newest versions: Windows 11 24H2 (build 26100) and later.
 
 ## If something does not work
 
