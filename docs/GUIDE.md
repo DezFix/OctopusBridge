@@ -13,6 +13,8 @@ What works in each engine, how the program checks games and how to translate tex
 | RPG Maker XP, VX, VX Ace | Before launch and live | Yes | No map. A small loader is added to the game scripts |
 | TyranoScript | Before launch and live | Yes | Also works when the game is packed in `app.asar`, `package.nw` or its own exe |
 | Wolf RPG | Before launch only | No | The translation is written into the game files |
+| RPG Maker 2000, 2003 | Before launch only | No | The translation is written into the game files |
+| Kirikiri | Before launch only | No | The translation is a separate archive next to the game |
 | Unity | Before launch and live | Yes | Our own plugin is added to the game. IL2CPP builds experimentally |
 
 Everything the program adds to a game can be removed from the same window.
@@ -21,7 +23,17 @@ Everything the program adds to a game can be removed from the same window.
 
 **Wolf RPG.** The original files are kept and come back with one button. The mouse can be turned on for messages and choices. Games protected by the author (Wolf RPG Pro) are not supported.
 
+**RPG Maker 2000 and 2003.** No real game has been checked yet. The original files are kept and come back with one button. A message that does not fit into four lines continues in the next window, long item descriptions may be cut off. The game takes letters from the Windows language for programs without Unicode. A Japanese game still has to be started as a Japanese one. In a game that uses only Latin letters, Russian text needs Russian Windows.
+
+**Kirikiri.** No real game has been checked yet. Files of the game are not changed: translated scripts go into `patch.xp3` or the next free number, and the game takes them first. Menus of the engine and text inside its code are not translated. Names that the game may use to find a voice or a portrait are shown among service lines. Encrypted scripts, scripts compiled into `.scn`, and games that do not load extra archives are not supported, and the program says so.
+
 **Unity.** Ordinary builds older than 2020.2 do not work yet. Games built with IL2CPP have a `GameAssembly.dll` file. Their support is experimental: no real game has been checked yet. Our plugin lies next to the game as `version.dll`, the game loads it itself, and one button removes it. 32-bit games, games with anti-cheat and games with a mod loader under the same name are not connected.
+
+## Translation quality
+
+- **Characters.** On the Translation tab press **Characters**. The program lists who speaks and how much, when the game files show it. Set the gender, describe the manner of speech and tell about the game itself. Only the AI translator uses this. A right click on a character translates their lines again.
+- **Translation memory.** Finished lines are remembered for all games in this language, on this computer only. A free translation never replaces an AI one, and your corrections come first. Turn it off or clear it in **Settings**.
+- **Suspicious lines.** This filter on the Translation tab shows translations that look wrong: not translated, characters left, repeats, extra text, too long or too short. It is a guess, so check them. **Translate again** redoes them all; if the new answer is worse, the old one stays. Lines you corrected are never touched.
 
 ## Safety
 

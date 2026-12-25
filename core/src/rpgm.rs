@@ -41,9 +41,21 @@ pub fn label(base: &Path) -> String {
 }
 
 #[derive(Default)]
-struct Out(Vec<Found>, Lang);
+struct Out(Vec<Found>, Lang, String, Vec<String>);
+
+/// Имена героев по номерам: в репликах их пишут кодом `\N[1]`.
+fn heroes(data: &Path) -> Vec<String> {
+    let v: Value = files::read_text(&data.join("Actors.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    arr(&v).map(|a| a["name"].as_str().unwrap_or_default().to_string()).collect()
+}
 
 impl Out {
+    /// Имя говорящего без кодов.
+    fn hero(&self, s: &str) -> String {
+        let s = rx!(r"(?i)\\n\[(\d+)\]").replace_all(s, |c: &regex::Captures| c[1].parse().ok().and_then(|i: usize| self.3.get(i).cloned()).unwrap_or_default());
+        mask::name("rpgmaker", &s)
+    }
+
     fn add(&mut self, v: &Value, place: &str) {
         if let Some(s) = v.as_str() {
             self.text(s, place);
@@ -69,7 +81,8 @@ impl Out {
         }
         if s.chars().any(char::is_alphabetic) {
             let skip = mask::looks_like_code(&s);
-            self.0.push(Found { src: s, place: place.into(), skip });
+            let who = if place == "Имя" { "" } else { self.2.as_str() };
+            self.0.push(Found::new(s, place).skip(skip).by(who));
         }
     }
 }
@@ -110,7 +123,7 @@ fn leaves(out: &mut Out, v: &Value, key: &str, place: &str) {
                 out.text(s, place);
             } else if mask::looks_like_word(s) {
                 // Одно слово бывает и ключом: переведём, только если игра его покажет
-                out.0.push(Found { src: norm(s), place: place.into(), skip: true });
+                out.0.push(Found::new(norm(s), place).skip(true));
             }
         }
         Value::Array(a) => a.iter().for_each(|x| leaves(out, x, key, place)),
@@ -145,7 +158,7 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
         return Err("В игре нет папки data.".into());
     }
     let root = base(&game.root);
-    let mut out = Out(vec![], Lang::load(&root, from));
+    let mut out = Out(vec![], Lang::load(&root, from), String::new(), heroes(&data));
     let code = code(&root);
     let mut names = Out::default();
     let mut maps = 0;
@@ -308,7 +321,21 @@ fn commands(out: &mut Out, list: &Value, place: &str) {
                 out.lines(&lines, place);
                 continue;
             }
-            101 => out.add(&p[4], "Имя"),
+            101 => {
+                out.add(&p[4], "Имя");
+                // MZ пишет говорящего в самой команде, у MV этого поля нет
+                let name = p[4].as_str().map(|s| out.1.shown(s).unwrap_or_else(|| s.into())).unwrap_or_default();
+                let mut lines = vec![];
+                while code(i + 1) == 401 {
+                    i += 1;
+                    lines.push(cmds[i]["parameters"][0].as_str().unwrap_or_default());
+                }
+                out.2 = out.hero(&name);
+                if !lines.is_empty() {
+                    out.lines(&lines, place);
+                }
+                out.2.clear();
+            }
             102 => arr(&p[0]).for_each(|s| out.add(s, &format!("{place}, выбор"))),
             320 | 324 | 325 => out.add(&p[1], "Персонажи"),
             // Присвоить переменной строку можно только скриптом

@@ -242,14 +242,16 @@ fn glue(a: String, b: &str) -> String {
 
 fn lines(src: &str, place: &str, cast: &HashMap<String, String>, out: &mut Vec<Found>) {
     let list = parse(src);
-    let mut add = |s: &str, place: &str| {
+    let mut add = |s: &str, place: &str, who: &str| {
         let s = norm(s);
         // `&f.name` и `%text` это значения, а не надписи
         if s.chars().any(char::is_alphabetic) && !s.starts_with(['&', '%']) {
-            out.push(Found { skip: mask::looks_like_code(&s), src: s, place: place.into() });
+            let skip = mask::looks_like_code(&s);
+            out.push(Found::new(s, place).skip(skip).by(who));
         }
     };
     let mut code = String::new();
+    let mut who = String::new();
     let mut html = None::<String>;
     let mut i = 0;
     while i < list.len() {
@@ -262,7 +264,7 @@ fn lines(src: &str, place: &str, cast: &HashMap<String, String>, out: &mut Vec<F
                 code.push('\n');
             }
             "html" => html = Some(String::new()),
-            "endhtml" => html.take().iter().for_each(|h| twine::pieces(h, false).iter().for_each(|s| add(s, place))),
+            "endhtml" => html.take().iter().for_each(|h| twine::pieces(h, false).iter().for_each(|s| add(s, place, ""))),
             "text" if html.is_some() => html.as_mut().unwrap().push_str(&(val(t) + "\n")),
             "text" => {
                 let (mut s, mut k) = (val(t), i);
@@ -273,17 +275,19 @@ fn lines(src: &str, place: &str, cast: &HashMap<String, String>, out: &mut Vec<F
                     }
                     k += 1;
                 }
-                add(&s, place);
+                add(&s, place, &who);
             }
             "#" => {
                 let n = &t.pm[0].1;
-                add(cast.get(n).unwrap_or(n), "Имя");
+                // Пустая решётка убирает имя: дальше говорит рассказчик
+                who = norm(cast.get(n).unwrap_or(n));
+                add(&who, "Имя", "");
             }
-            "chara_new" => t.pm.iter().filter(|p| p.0 == "jname").for_each(|p| add(&p.1, "Имя")),
+            "chara_new" => t.pm.iter().filter(|p| p.0 == "jname").for_each(|p| add(&p.1, "Имя", "")),
             name => {
                 for (k, v) in &t.pm {
                     if matches!(k.as_str(), "text" | "title" | "label_ok" | "label_cancel" | "placeholder") && name != "ruby" {
-                        add(v, &format!("{place}, меню"));
+                        add(v, &format!("{place}, меню"), "");
                     }
                 }
             }

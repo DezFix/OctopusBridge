@@ -10,7 +10,7 @@
 ## 0. Что это за проект
 
 **OctopusBridge** — программа для Windows на Rust и Tauri 2. Перевод и читы для
-одиночных игр на Ren'Py, RPG Maker (от XP до MZ), Wolf RPG, TyranoScript, Godot 3/4,
+одиночных игр на Ren'Py, RPG Maker (от 2000 до MZ), Wolf RPG, TyranoScript, Kirikiri, Godot 3/4,
 Unity (сборки на C#, от 2020.2; IL2CPP пробно) и Twine. В планах: старые версии Unity.
 
 - Лицензия GPL-3.0, публичный репозиторий GitHub: `DezFix/OctopusBridge`.
@@ -60,7 +60,7 @@ core/hooks — скрипты, которые работают внутри иг
 - Зависимости только вниз: `app` → `core` → `rpyc`.
 - Файлы с текстом игры не переписываются: перевод лежит в `ob_translation/`
   рядом с игрой, игра берёт его через хук и мост на `127.0.0.1`.
-  Исключение одно, Wolf RPG: скриптов он не выполняет, поэтому переводятся его файлы,
+  Исключения: Wolf RPG и RPG Maker 2000/2003. Скриптов они не выполняют, поэтому переводятся их файлы,
   с копией и полным откатом. У RPG Maker XP/VX/Ace нет сети: его хук говорит
   с программой через файлы в `ob_translation/live/`.
 - Хук Ren'Py работает и на Python 2, и на Python 3. Хук RPG Maker — ES5.

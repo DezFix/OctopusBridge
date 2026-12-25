@@ -25,6 +25,11 @@ pub enum Engine {
     Rgss,
     #[serde(rename = "unity")]
     Unity,
+    /// RPG Maker 2000 и 2003.
+    #[serde(rename = "rm2k")]
+    Rm2k,
+    #[serde(rename = "kirikiri")]
+    Kirikiri,
 }
 
 impl Engine {
@@ -38,7 +43,14 @@ impl Engine {
             Engine::Wolf => "wolf",
             Engine::Rgss => "rgss",
             Engine::Unity => "unity",
+            Engine::Rm2k => "rm2k",
+            Engine::Kirikiri => "kirikiri",
         }
+    }
+
+    /// Своего скрипта в такой игре нет: на связь она не выходит, а перевод лежит в файлах.
+    pub fn silent(self) -> bool {
+        matches!(self, Engine::Wolf | Engine::Rm2k | Engine::Kirikiri)
     }
 }
 
@@ -78,7 +90,7 @@ pub fn detect(path: &Path) -> Res<Game> {
             _ => {}
         }
     }
-    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine.".into()))
+    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine.".into()))
 }
 
 fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
@@ -108,9 +120,20 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
         let start = exe(d, picked).ok_or("В папке игры RPG Maker нет exe.")?;
         return game(Engine::Rgss, label.into(), start, crate::rgss::title(d).unwrap_or_else(|| folder_name(d)));
     }
+    if crate::rm2k::is_game(d) {
+        let start = exe(d, picked).ok_or("В папке игры RPG Maker нет exe.")?;
+        return game(Engine::Rm2k, crate::rm2k::label(d), start, crate::rm2k::title(d).unwrap_or_else(|| folder_name(d)));
+    }
     if crate::wolf::is_game(d) {
         let start = exe(d, picked).ok_or("В папке игры Wolf RPG нет exe.")?;
         return game(Engine::Wolf, "Wolf RPG Editor".into(), start, crate::wolf::title(d).unwrap_or_else(|| folder_name(d)));
+    }
+    let kirikiri = |start: PathBuf| {
+        let name = crate::kirikiri::Site::open(d, &start).title().unwrap_or_else(|| folder_name(d));
+        game(Engine::Kirikiri, "Kirikiri".into(), start, name)
+    };
+    if crate::kirikiri::is_game(d) {
+        return kirikiri(exe(d, picked).ok_or("В папке игры Kirikiri нет exe.")?);
     }
     if let Some(data) = crate::unity::data_dir(d, picked) {
         // Имя папки с данными всегда совпадает с именем exe: рядом бывают и другие программы
@@ -131,6 +154,9 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
             let (label, name) = r?;
             let name = name.unwrap_or_else(|| start.file_stem().unwrap_or_default().to_string_lossy().into_owned());
             return game(Engine::Godot, label, start, name);
+        }
+        if crate::kirikiri::inside(&start) {
+            return kirikiri(start);
         }
     }
     if d.join("resources/app.asar").is_file() || d.join("package.nw").is_file() {
@@ -163,7 +189,7 @@ fn exe(d: &Path, picked: Option<&Path>) -> Option<PathBuf> {
             3
         } else if n.ends_with("-32") {
             2
-        } else if n == "game" || n == "nw" {
+        } else if n == "game" || n == "nw" || n == "rpg_rt" {
             0
         } else {
             1

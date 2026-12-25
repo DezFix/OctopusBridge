@@ -7,6 +7,9 @@ fn re(cell: &'static OnceLock<Regex>, s: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(s).expect("regex"))
 }
 
+/// Коды RPG Maker 2000/2003: `\\C[2]`, `\\!`, значок `$A`, подстановки `%S` в боевых фразах.
+pub(crate) const RM2K: &str = r"\n|\\[A-Za-z]\[[^\]]*\]|\\[A-Za-z]|\\[^A-Za-z\s]|\$[A-Za-z]|%[SOUV]|\b(?:HP|MP|SP|EXP)\b";
+
 fn codes(engine: &str) -> &'static Regex {
     static RENPY: OnceLock<Regex> = OnceLock::new();
     static RPGM: OnceLock<Regex> = OnceLock::new();
@@ -14,6 +17,8 @@ fn codes(engine: &str) -> &'static Regex {
     static TWINE: OnceLock<Regex> = OnceLock::new();
     static WOLF: OnceLock<Regex> = OnceLock::new();
     static UNITY: OnceLock<Regex> = OnceLock::new();
+    static OLD: OnceLock<Regex> = OnceLock::new();
+    static KAG: OnceLock<Regex> = OnceLock::new();
     match engine {
         // [[ и {{ это обычные скобки, [имя!t] подстановка, {b} тег, %(имя)s старый формат
         "renpy" => re(&RENPY, r"\[\[|\{\{|\[[^\[\]\n]+(?:\[[^\[\]\n]*\][^\[\]\n]*)*\]|\{[^{}\n]*\}|%\([A-Za-z_]\w*\)[sdf]|%%|\\?\n"),
@@ -24,6 +29,9 @@ fn codes(engine: &str) -> &'static Regex {
         "godot" => re(&GODOT, r"%%|%[+0-]*\d*(?:\.\d+)?[sdfcxXov]|\{[^{}\n]*\}|\[/?[A-Za-z_][^\[\]\n]*\]|\n"),
         // <b> и <color=#fff> разметка, {0} и {name} подстановка
         "unity" => re(&UNITY, r"\n|</?[A-Za-z#][^<>\n]{0,80}>|\{[^{}\n]{0,40}\}|%\d+"),
+        "rm2k" => re(&OLD, RM2K),
+        // [[ это обычная скобка, остальное в скобках теги
+        "kirikiri" => re(&KAG, r#"\[\[|\[(?:"[^"]*"|[^\]"\n])*\]|\n"#),
         _ => re(&TWINE, r"%\d+"),
     }
 }
@@ -119,6 +127,30 @@ fn speaker(line: &str) -> bool {
     re(&N, r"^\s*(?:@-?\d+|【[^】]+】|≪[^≫]+≫|《[^》]+》|〈[^〉]+〉|＜[^＞]+＞|\[[^\]]+\]|[^:：.!?。！？]{1,24}[:：])\s*$").is_match(&clean)
 }
 
+/// Имя без кодов и скобок. Пусто, если в нём одни коды.
+pub fn name(engine: &str, s: &str) -> String {
+    let s = strip(engine, s);
+    let edge = |c: char| c.is_whitespace() || "【】≪≫《》〈〉＜＞[]:：「」".contains(c);
+    s.trim_matches(edge).to_string()
+}
+
+/// Кто говорит, если имя записано в самой реплике: `\\n<Имя>` или первой строкой.
+pub fn who(engine: &str, s: &str) -> Option<String> {
+    static B: OnceLock<Regex> = OnceLock::new();
+    if engine == "rpgmaker" {
+        if let Some(c) = re(&B, r"(?i)\\n[a-z]?<([^<>\\]+)>").captures(s) {
+            return Some(c[1].trim().to_string());
+        }
+    }
+    let s = s.trim_start();
+    let s = if engine == "wolf" && s.starts_with('@') { s.split_once('\n')?.1 } else { s };
+    let (first, rest) = s.split_once('\n')?;
+    if rest.trim().is_empty() || !speaker(first) {
+        return None;
+    }
+    Some(name(if engine == "wolf" { "wolf" } else { "rpgmaker" }, first)).filter(|n| n.chars().any(char::is_alphabetic) && n.chars().count() < 40)
+}
+
 /// Подсказка чтения над иероглифами `\r[слово,чтение]` в переводе не нужна.
 fn ruby(s: &str) -> String {
     static R: OnceLock<Regex> = OnceLock::new();
@@ -133,7 +165,7 @@ pub fn mask(engine: &str, src: &str) -> Masked {
     } else {
         src
     };
-    let s = if matches!(engine, "rpgmaker" | "rgss" | "wolf") && src.contains('\n') {
+    let s = if matches!(engine, "rpgmaker" | "rgss" | "wolf" | "rm2k") && src.contains('\n') {
         joined = join_lines(src);
         &joined
     } else {
@@ -291,7 +323,7 @@ pub fn fold(engine: &str, s: &str) -> String {
         "renpy" => re(&R, r"\{\d+\}|\{[^{}]*\}|\[[^\[\]]*\]|\d+(?:[.,:]\d+)*"),
         "godot" => re(&G, r"%[+0-]*\d*(?:\.\d+)?[sdfcxXov]|\{[^{}]*\}|\[[^\[\]]*\]|\d+(?:[.,:]\d+)*"),
         // В кодах RPG Maker число меняет смысл: \C[2]
-        "rpgmaker" | "rgss" | "wolf" if s.contains('\\') => return s,
+        "rpgmaker" | "rgss" | "wolf" | "rm2k" if s.contains('\\') => return s,
         _ => re(&T, r"%\d+|\d+"),
     };
     rx.replace_all(&s, |c: &Captures| {

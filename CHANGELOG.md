@@ -6,7 +6,18 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+- **Characters and instructions for AI.** The Translation tab has a new screen: who speaks in the game, their gender and manner of speech, and notes about the game itself. The AI gets only what concerns the lines it translates now. The speaker is known in Ren'Py, RPG Maker, TyranoScript, Kirikiri, Godot dialogue files and wherever the name is the first line of a message.
+- **Translation memory.** The same line is not translated twice, even in another game. Your corrections work everywhere. The memory stays on your computer; it can be turned off or cleared in Settings.
+- **Suspicious translations.** A filter finds untranslated lines, leftover characters, repeats, extra text and odd length. One button translates them again, starting with another service. If the new answer is worse, the old one stays.
+- **RPG Maker 2000 and 2003.** Translation before launch, with a full rollback. **Checked only on made-up games.**
+- **Kirikiri (KAG scripts).** Translation before launch as a separate archive, the files of the game are not changed. Encrypted games are refused. **Checked only on made-up games.**
+
+### Fixed
+- Some messages about Ren'Py games were shown in Russian in the English interface.
+
 ### Changed
+- **AI gets only the glossary words that occur in the lines,** not the whole glossary: requests are shorter.
 - **The Safety tab explains itself.** On top is a plain answer: nothing dangerous, worth a closer look or looks dangerous, and what to do next. Every finding shows when it is ordinary, when to be careful and the code around it.
 - **A report for AI.** One button copies the question, all findings and their code; paste it into a chat with any AI and ask if it is safe to play. The report holds pieces of the game's code, but no paths from your computer.
 - **Godot: compiled scripts are read as real code** (Godot 3.1 and newer, 4.3 and newer), with line numbers and what exactly is started or opened. Before, only names such as `OS.create_process` were visible.

@@ -9,7 +9,7 @@ fn check(provider: Provider, n: usize) {
     let cfg = Config { provider, source: "auto".into(), target: "ru".into(), ..Default::default() };
     let got = Mutex::new(vec![]);
     let t = Instant::now();
-    let e = run("rpgmaker", &texts, &cfg, &AtomicBool::new(false), &|v| got.lock().unwrap().extend(v));
+    let e = run("rpgmaker", &texts, &[], &cfg, &AtomicBool::new(false), &|v| got.lock().unwrap().extend(v));
     let got = got.into_inner().unwrap();
     println!("{provider:?}: {} из {n} за {:?}, ошибка: {e:?}", got.len(), t.elapsed());
     assert!(got.len() * 100 >= n * 95);

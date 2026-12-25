@@ -25,6 +25,8 @@ Design of the first version (in Russian): `docs/superpowers/specs/2026-12-22-pho
 | `core/src/unity.rs`, `core/hooks/unity/`, `core/build.rs` | Unity: reading its files, our plugin in C#, building it |
 | `core/hooks/il2cpp/`, `core/tests/il2cpp/` | Unity IL2CPP: our plugin in Rust (`version.dll`), the made-up engine and game for its test |
 | `core/src/{wolf,dxa}.rs` | Wolf RPG files and `.wolf` archives |
+| `core/src/rm2k.rs` | RPG Maker 2000/2003: chunks of `.ldb` and `.lmu`, code pages |
+| `core/src/kirikiri.rs` | Kirikiri: XP3 archives, KAG scripts, our patch archive |
 | `core/src/pack.rs` | one way to read any game archive |
 | `core/src/{pck,gres,smaz}.rs` | the Godot archive, its binary resources and compressed strings, read only |
 | `core/src/lang.rs` | languages the author put into the game |
@@ -34,6 +36,8 @@ Design of the first version (in Russian): `docs/superpowers/specs/2026-12-22-pho
 | `rpyc/` | reading Ren'Py `.rpyc` scripts |
 | `core/src/mask.rs` | protection of game codes, the general form of a line, the glossary |
 | `core/src/translate.rs` | Google, Yandex, Bing, AI |
+| `core/src/check.rs` | signs of a bad translation |
+| `core/src/memory.rs` | translation memory shared by all games |
 | `core/src/project.rs` | the file `ob_translation/<language>.json` |
 | `core/src/bridge.rs` | the 127.0.0.1 bridge: new lines, translations, commands |
 | `core/hooks/` | scripts that work inside games |
@@ -44,6 +48,7 @@ Design of the first version (in Russian): `docs/superpowers/specs/2026-12-22-pho
 | `app/src/ocr.rs` | reading text from pictures with Windows |
 | `ui/retouch.js`, `ui/pictures.js` | text on pictures: calculations over pixels, and the "before / after" view |
 | `ui/words.js`, `core/src/words.rs`, `words.tsv` | the glossary screen and the ready-made menu words |
+| `ui/cast.js` | characters and instructions for AI |
 | `core/src/launch.rs` | starting a game: a window instead of full screen, a Latin path for Wolf RPG |
 | `core/src/update.rs`, `app/src/update.rs`, `ui/update.js` | updating the program from GitHub releases |
 | `app/src/` | the window, launching games, the Twine page |
@@ -82,3 +87,5 @@ Release: set the version in `Cargo.toml`, write its section in `CHANGELOG.md`, p
 - **2026-12-25, connecting to unusual builds.** The author confirmed that the MV game with glued plugins is translated, and asked to look for similar traps in every engine. Every refusal in the code was reviewed. Fixed with tests: read-only files (`files::unlock`), a `plugins.js` that is not loaded or has no list, a page with another name from `package.json`, MZ without `plugins.js` (our script joins the queue of `main.js`; the order was checked in Edge on a made-up page), a page without `<head>` in TyranoScript, renamed and damaged Ren'Py archives, a Twine page inside `resources/app`. Checked on made-up games only. Still refused honestly: RPG Maker MV/MZ packed into `app.asar` or `package.nw`, Unity IL2CPP and older than 2020.2, Godot games whose author forbade outside settings, an AjinSyoujyo build with an ES module as its main script.
 - **2026-12-25, Unity IL2CPP without a game.** The author asked to try from the documentation and to move from alpha to beta. The plugin is a native library in Rust without dependencies; `build.rs` compiles it with the same `rustc`. The game loads it as `version.dll` from its own folder and all calls are passed to the system library. It uses only the functions `il2cpp_*` that `GameAssembly.dll` exports, no memory search and no patching of code. Work is done in the main thread of the game: a separate thread only posts a message to its window. Methods the author stripped have a spare path through the engine's internal functions. Classes the game has not touched yet are not started, so their static values are not shown. Code strings come from `global-metadata.dat`; the layout is chosen by which numbers agree, encrypted files are skipped. Checked end to end on a made-up `GameAssembly.dll`, both whole and stripped. **Not checked on a real game.** First things to look at there: `ob_translation/live/error.txt` and the numbers on the Cheats tab.
 - **2026-12-25, the Safety tab explained.** The author could not tell if a finding was dangerous and could not copy it. `guard.rs` now keeps the code around each finding (`near`), three levels and a sign of a local connection; `guard.js` shows an answer, an explanation and copies a report for AI. For this `gres::code` restores the text of `.gdc` from its tokens; the lists of signs were compared with `gdscript_tokenizer.cpp` of 3.1, 3.6, 4.3 to 4.6. Names of built-in functions in Godot 3 changed between versions, so they are written as `builtin`.
+- **2026-12-25, translation quality.** The author chose it after a review of competitors. `Found` and `Entry` now hold the speaker (`who`), `Project` holds cards (`people`) and notes (`brief`); `SCAN` is 9. The AI gets `{who, text}` objects, but still answers with a list of strings, so old checks work. Memory is a `.jsonl` file per language with a rank: free 0, AI 1, human 2; a line is reused only when its rank is not lower than the current translator, and lines of a character with a card take only human ones. Suspicious lines are computed on the fly and not stored.
+- **2026-12-25, RPG Maker 2000/2003 and Kirikiri without games.** Formats were compared with the open sources of liblcf and kirikiri2/KAG3. `rm2k.rs` first rebuilds every file without changes: if the result is not the same byte for byte, the file is left alone. The code page is guessed from the bytes; Japanese games stay in Shift-JIS, because their file names depend on it. Kirikiri takes archives in the order written in `Initialize.tjs`, so the free name is chosen from it. An encrypted archive is recognized by the Adler-32 sum. KAG breaks words in the middle, so line breaks are set by the window size in `Config.tjs`; a window resized by the game is not taken into account. To check on real games: the `Window` argument of `RPG_RT.exe`, line width, fonts.

@@ -4,6 +4,7 @@
 pub mod asar;
 pub mod assets;
 pub mod bridge;
+pub mod check;
 pub mod detect;
 pub mod dxa;
 pub mod files;
@@ -11,15 +12,18 @@ pub mod font;
 pub mod godot;
 pub mod gres;
 pub mod guard;
+pub mod kirikiri;
 pub mod lang;
 pub mod launch;
 pub mod marshal;
 pub mod mask;
+pub mod memory;
 pub mod pack;
 pub mod pck;
 pub mod project;
 pub mod renpy;
 pub mod rgss;
+pub mod rm2k;
 pub mod rpa;
 pub mod rpgm;
 mod smaz;
@@ -44,11 +48,22 @@ pub struct Found {
     pub place: String,
     /// Похоже на служебный ключ: показываем, но сами не переводим.
     pub skip: bool,
+    /// Кто говорит. От этого зависят род и обращение в переводе.
+    pub who: String,
 }
 
 impl Found {
+    /// Служебная ли строка.
+    pub fn skip(self, skip: bool) -> Self {
+        Found { skip, ..self }
+    }
+
+    pub fn by(self, who: impl Into<String>) -> Self {
+        Found { who: who.into(), ..self }
+    }
+
     pub fn new(src: impl Into<String>, place: impl Into<String>) -> Self {
-        Found { src: src.into(), place: place.into(), skip: false }
+        Found { src: src.into(), place: place.into(), skip: false, who: String::new() }
     }
 }
 
@@ -72,7 +87,7 @@ pub fn tongues(game: &detect::Game) -> tongues::Tongues {
 
 /// Найти весь переводимый текст игры. `from`: код языка автора из `langs`.
 pub fn extract(game: &detect::Game, from: Option<&str>) -> Res<Vec<Found>> {
-    match game.engine {
+    let mut list = match game.engine {
         detect::Engine::Renpy => renpy::extract(game, from),
         detect::Engine::Rpgm => rpgm::extract(game, from),
         detect::Engine::Godot => godot::extract(game, from),
@@ -81,5 +96,12 @@ pub fn extract(game: &detect::Game, from: Option<&str>) -> Res<Vec<Found>> {
         detect::Engine::Wolf => wolf::extract(game),
         detect::Engine::Rgss => rgss::extract(game),
         detect::Engine::Unity => unity::extract(game),
+        detect::Engine::Rm2k => rm2k::extract(game),
+        detect::Engine::Kirikiri => kirikiri::extract(game),
+    }?;
+    // Имя часто стоит прямо в реплике, движок о нём не знает
+    for f in list.iter_mut().filter(|f| f.who.is_empty()) {
+        f.who = mask::who(game.engine.key(), &f.src).unwrap_or_default();
     }
+    Ok(list)
 }

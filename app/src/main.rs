@@ -9,7 +9,7 @@ mod sensors;
 mod update;
 
 use games::{App, Settings};
-use ob_core::project::Status;
+use ob_core::project::{Person, Status};
 use ob_core::translate::{self, Provider};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -98,6 +98,38 @@ fn edit(app: A, id: String, row: usize, text: String) -> Out<Status> {
 #[tauri::command(async)]
 fn translate_row(app: A, id: String, row: usize) -> Out<()> {
     app.open(&id)?.translate_row(row)
+}
+
+/// Перевести заново подозрительные строки или все реплики одного героя.
+#[tauri::command(async)]
+fn translate_again(app: A, id: String, who: Option<String>) -> Out<usize> {
+    app.open(&id)?.translate_again(who.as_deref())
+}
+
+/// Герои игры, их карточки и указания для ИИ.
+#[tauri::command(async)]
+fn cast(app: A, id: String) -> Out<Value> {
+    Ok(app.open(&id)?.cast())
+}
+
+#[tauri::command(async)]
+fn set_person(app: A, id: String, person: Person) -> Out<()> {
+    app.open(&id)?.set_person(person)
+}
+
+#[tauri::command(async)]
+fn set_brief(app: A, id: String, text: String) -> Out<()> {
+    app.open(&id)?.set_brief(text)
+}
+
+#[tauri::command(async)]
+fn memory_size(app: A) -> usize {
+    app.memory(|m| m.len())
+}
+
+#[tauri::command(async)]
+fn memory_clear(app: A) -> Out<()> {
+    app.memory(|m| m.clear())
 }
 
 #[tauri::command(async)]
@@ -331,7 +363,7 @@ fn check(app: A, provider: Provider) -> Out<String> {
     let mut cfg = app.config();
     cfg.provider = provider;
     let got = std::sync::Mutex::new(String::new());
-    let e = translate::run("twine", &["The door is open.".into()], &cfg, &Default::default(), &|v| {
+    let e = translate::run("twine", &["The door is open.".into()], &[], &cfg, &Default::default(), &|v| {
         if let Some((_, s)) = v.into_iter().next() {
             *got.lock().unwrap() = s;
         }
@@ -353,7 +385,7 @@ fn main_only(commands: impl Fn(Invoke<tauri::Wry>) -> bool) -> impl Fn(Invoke<ta
 
 fn main() {
     let commands = main_only(tauri::generate_handler![
-        library, add, forget, clean, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, play, cheat,
+        library, add, forget, clean, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, translate_again, cast, set_person, set_brief, memory_size, memory_clear, play, cheat,
         set_shown, set_mouse, ready_words, words_load, words_save, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
         places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
         ocr_langs, ocr_setup, ocr, phrases, picture_save, movie, file_open, guard, sensor_setup,

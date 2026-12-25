@@ -64,7 +64,8 @@ pub fn extract(game: &Game) -> Res<Vec<Found>> {
             continue;
         }
         for s in pieces(&text, harlowe) {
-            out.push(Found { skip: mask::looks_like_code(&s), src: s, place: name.clone() });
+            let skip = mask::looks_like_code(&s);
+            out.push(Found::new(s, name.clone()).skip(skip));
         }
         phrases(&text, harlowe, &mut out, &name);
     }
@@ -114,10 +115,11 @@ pub(crate) fn phrase(s: &str, harlowe: bool, out: &mut Vec<Found>, place: &str) 
         let src = rx!(r"%\d+").replace_all(&src, |_: &regex::Captures| { n += 1; format!("%{n}") }).into_owned();
         let code = src.contains(['{', '}', '\\']) || src.contains("://") || src.contains("=>") || src.contains("==") || src.ends_with(';');
         if (seen || hole && words > 1) && !code && (words > 1 || page || hole) {
-            out.push(Found { skip: mask::looks_like_code(&src), src, place: place.into() });
+            let skip = mask::looks_like_code(&src);
+            out.push(Found::new(src, place).skip(skip));
         } else if words == 1 && !code && mask::looks_like_word(&src) {
             // Одно слово может быть и ключом: не переводим, пока игра его не покажет
-            out.push(Found { skip: true, src, place: place.into() });
+            out.push(Found::new(src, place).skip(true));
         }
     }
 }

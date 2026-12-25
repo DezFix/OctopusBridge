@@ -147,7 +147,7 @@ Windows пока не умеет читать картинки ни на одн�
 Проверка ищет в файлах игры известные признаки и ничего не меняет. Хорошо спрятанный код она может не заметить и антивирус не заменяет. | The check looks for known signs in the game files and changes nothing. It can miss well hidden code and does not replace an antivirus.
 Проверяем файлы игры | Checking the game files
 Опасного не найдено | Nothing dangerous found
-Скриптов у Wolf RPG нет, проверены только файлы: {0} | Wolf RPG has no scripts, only files were checked: {0}
+Скриптов у этого движка нет, проверены только файлы: {0} | This engine has no scripts, only files were checked: {0}
 Файлов с кодом: {0}, всего файлов: {1} | Files with code: {0}, files in total: {1}
 Не прочитано: {0} | Could not be read: {0}
 Камера и микрофон: игра идёт в окне программы, отдельного журнала для неё нет. | Camera and microphone: the game runs in the program window, there is no separate log for it.
@@ -259,7 +259,7 @@ Windows пока не умеет читать картинки ни на одн�
 Открыть папку игры | Open the game folder
 Игру можно бросить прямо в это окно | You can drop a game right into this window
 Перетащите сюда игру | Drop a game here
-Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine: the engine is detected for you.
+Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine: the engine is detected for you.
 Сборка IL2CPP: поддержка пробная, на настоящих играх ещё не проверена. | An IL2CPP build: support is experimental and not yet checked on real games.
 Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет. | Wolf RPG does not show the program what happens in the game. The translation is written into its files, the originals are kept next to them and come back with one button. There are no cheats and no live translation here.
 Метки | Labels
@@ -330,6 +330,34 @@ Wolf RPG не показывает программе, что происходи
 Таких строк нет. | No such lines.
 Строк: {0} | Lines: {0}
 Перевести заново | Translate again
+Подозрительные | Suspicious
+Поддержка новая, на настоящих играх ещё не проверена. Перевод записывается в файлы игры, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет. | Support is new and not yet checked on real games. The translation is written into the game files, the originals are kept next to them and come back with one button. There are no cheats and no live translation here.
+Если вместо букв значки, запустите игру с нужным языком Windows: для японской это японский, даже после перевода. | If you see symbols instead of letters, start the game with the right Windows language: for a Japanese game it is Japanese, even after translation.
+Поддержка новая, на настоящих играх ещё не проверена. Перевод лежит в отдельном архиве рядом с игрой и убирается одной кнопкой. Меню движка, читы и перевод на ходу здесь недоступны. | Support is new and not yet checked on real games. The translation is a separate archive next to the game and one button removes it. Engine menus, cheats and live translation are not available here.
+Персонажи | Characters
+Не указан | Not set
+Женский | Female
+Мужской | Male
+Другой | Other
+Сохраняется сразу и действует на строки, которые переводятся после этого | Saved at once and used for lines translated after that
+Сейчас переводит не ИИ, а обычным переводчикам передать это нельзя. | AI is not translating now, and ordinary translators cannot use this.
+Об игре: жанр, тон, на «ты» или на «вы» | About the game: genre, tone, formal or informal speech
+Найти персонажа | Find a character
+Персонажей: {0} | Characters: {0}
+Реплик | Lines
+Пол | Gender
+Характер и речь | Character and manner of speech
+Таких персонажей нет. | There are no such characters.
+В файлах этой игры не видно, кто говорит. Опишите героев в поле выше. | The files of this game do not show who is speaking. Describe the characters in the field above.
+Перевести реплики заново | Translate the lines again
+Переводим заново: {0} | Translating again: {0}
+Машинного перевода у этих реплик нет | These lines have no machine translation
+Память переводов | Translation memory
+Брать готовые переводы из других игр | Reuse translations from other games
+Одинаковые строки не переводятся дважды, а ваши правки действуют везде. Память лежит только на этом компьютере. | The same lines are not translated twice, and your corrections work everywhere. The memory stays on this computer only.
+Очистить память | Clear the memory
+Очистить память переводов? | Clear the translation memory?
+Переводы в самих играх останутся. | Translations inside the games will stay.
 Вставить оригинал | Insert the original
 Очистить перевод | Clear the translation
 Копировать оригинал | Copy the original
@@ -1068,8 +1096,32 @@ const TOLD = new Map(`
 Плагины | Plugins
 Данные плагинов | Plugin data
 Словарь игры | Game terms
+Автор зашифровал сценарии игры. Защиту программа не обходит. | The author encrypted the game scripts. The program does not bypass protection.
+В игре не найдены сценарии Kirikiri. | No Kirikiri scripts were found in the game.
+Сценарии этой игры собраны в двоичный вид. Читать его программа пока не умеет. | The scripts of this game are compiled into a binary form. The program cannot read it yet.
+Эта игра не подключает дополнительные архивы, поэтому вставить в неё перевод нельзя. | This game does not load extra archives, so a translation cannot be added to it.
+В папке игры Kirikiri нет exe. | The Kirikiri game folder has no exe.
+В папке игры нет файлов RPG Maker 2000/2003. | The folder has no RPG Maker 2000/2003 files.
+необычный список файлов | unusual file list
+архив не читается | the archive cannot be read
+такой файл уже есть | this file already exists
+необычное устройство файла | unusual file structure
+незнакомый заголовок, возможно, автор зашифровал файл | unknown header, the author may have encrypted the file
+файл обрывается | the file ends too early
+слишком длинное число | the number is too long
+Термины | Terms
+Герои | Heroes
+Автор запретил этой игре читать настройки со стороны. Подключить к ней перевод нельзя. | The author forbade this game to read outside settings. The translation cannot be connected to it.
+Не удалось разобрать скрипты игры. Запустите игру: строки будут переводиться по ходу. | The game scripts could not be parsed. Start the game: lines will be translated as you play.
+В игре не найден текст. | No text was found in the game.
+Остались иероглифы | Characters left
+Не переведено | Not translated
+Лишнее в ответе | Extra text
+Повторы | Repeats
+Слишком длинно | Too long
+Слишком коротко | Too short
+Не удалось записать память переводов | Could not write the translation memory
 Название игры | Game title
-Персонажи | Characters
 Классы | Classes
 Общие события | Common events
 Скрипты | Scripts
@@ -1077,6 +1129,7 @@ const TOLD = new Map(`
 Для читов | For cheats
 Карта {0} | Map {0}
 выбор | choice
+меню | menu
 Язык автора | Author's language
 Перевод автора | Author's translation
 {0}, архив зашифрован автором | {0}, archive encrypted by the author
@@ -1104,7 +1157,7 @@ Google, второй адрес | Google, second address
 Нет доступа | Access denied
 Это не игра на Twine: в файле нет её истории. | This is not a Twine game: the file has no story in it.
 Папка не найдена: {0} | Folder not found: {0}
-Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity, Twine. | Engine not recognized. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Godot, Unity and Twine are supported.
+Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine. | Engine not recognized. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity and Twine are supported.
 В папке игры на Unity нет exe. | There is no exe in the Unity game folder.
 В этой игре стоит защита от вмешательства (античит). Такие игры не поддерживаются. | This game has protection against tampering (anti-cheat). Such games are not supported.
 Эта игра на Unity IL2CPP 32-битная. Пока поддерживаются только 64-битные. | This Unity IL2CPP game is 32-bit. Only 64-bit games are supported for now.
@@ -1180,6 +1233,7 @@ Windows не умеет читать этот язык: его нужно доб
 Не удалось прочитать | Could not read
 Не удалось удалить | Could not delete
 Не удалось открыть архив | Could not open the archive
+Архивы игры защищены, текст из них не прочитать. Запустите игру: строки будут переводиться по ходу. | The game archives are protected and their text cannot be read. Start the game: lines will be translated as you play.
 В игре нет папки data. | The game has no data folder.
 Не удалось прочитать данные игры: возможно, они зашифрованы. | The game data could not be read: it may be encrypted.
 В игре нет js/plugins.js, а её страница устроена необычно: подключить перевод некуда. | The game has no js/plugins.js and its page is unusual, so there is nowhere to connect the translation.

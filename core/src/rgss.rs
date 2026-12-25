@@ -443,7 +443,8 @@ impl Out {
     fn text(&mut self, s: &str, place: &str) {
         let s = s.replace('\r', "").trim().to_string();
         if s.chars().any(char::is_alphabetic) {
-            self.0.push(Found { skip: mask::looks_like_code(&s), src: s, place: place.into() });
+            let skip = mask::looks_like_code(&s);
+            self.0.push(Found::new(s, place).skip(skip));
         }
     }
     fn add(&mut self, v: &Val, place: &str) {
@@ -513,7 +514,7 @@ fn code(out: &mut Out, t: &str) {
                 if shown(s) {
                     out.text(s, "Скрипты");
                 } else if (vocab || constant) && mask::looks_like_word(s) {
-                    out.0.push(Found { src: s.trim().into(), place: "Скрипты".into(), skip: !vocab });
+                    out.0.push(Found::new(s.trim(), "Скрипты").skip(!vocab));
                 }
             });
         }

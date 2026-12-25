@@ -256,7 +256,7 @@ impl Out {
         let s = s.replace("\r\n", "\n");
         let s = s.trim();
         if s.chars().any(char::is_alphabetic) && self.seen.insert(s.into()) {
-            self.list.push(Found { src: s.into(), place: place.into(), skip });
+            self.list.push(Found::new(s, place).skip(skip));
         }
     }
 

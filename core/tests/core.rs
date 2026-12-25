@@ -668,7 +668,7 @@ fn local_ai() {
     let cfg = translate::Config { provider: translate::Provider::Ai, target: "ru".into(), ai_url: url, ai_model: "a".into(), ..Default::default() };
     let texts: Vec<String> = (0..8).map(|i| format!("Line {i}")).collect();
     let got = std::sync::Mutex::new(vec![]);
-    let e = translate::run("twine", &texts, &cfg, &Default::default(), &|v| got.lock().unwrap().extend(v));
+    let e = translate::run("twine", &texts, &[], &cfg, &Default::default(), &|v| got.lock().unwrap().extend(v));
     assert_eq!(e, None);
     let mut got = got.into_inner().unwrap();
     got.sort();
@@ -676,7 +676,7 @@ fn local_ai() {
     assert_eq!(hits.load(std::sync::atomic::Ordering::Relaxed), 7, "8 строк, 4+4, 2+2+2+2");
     // Программа не запущена: говорим об этом, а не про сеть
     let off = translate::Config { ai_url: "http://127.0.0.1:9/v1".into(), ..cfg };
-    assert!(translate::run("twine", &texts, &off, &Default::default(), &|_| ()).unwrap().contains("Запустите"));
+    assert!(translate::run("twine", &texts, &[], &off, &Default::default(), &|_| ()).unwrap().contains("Запустите"));
     assert!(translate::local("http://192.168.1.5:11434/v1") && !translate::local("https://10x.example.com") && !translate::local("https://api.openai.com/v1"));
     assert_eq!(translate::host("https://API.x.com:8/v1"), "api.x.com:8");
 }

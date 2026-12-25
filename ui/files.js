@@ -126,7 +126,7 @@ document.addEventListener('click', e => {
   if (!b) return;
   const d = b.dataset;
   if (d.x) { pickFile(X.show[+d.x]); b.classList.add('cur'); }
-  else if (d.f) FILE[d.f](X.cur);
+  else if (d.f) FILE[d.f]?.(X.cur); // так же помечены фильтры на вкладке «Перевод»
   else if ('xsave' in d) saveFiles(X.show);
   else if ('xpics' in d) { P.dir = X.dir; picOpen(); }
   else if ('xnew' in d) again();

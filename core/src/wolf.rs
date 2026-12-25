@@ -587,13 +587,15 @@ fn lz4(d: &[u8]) -> Vec<u8> {
 
 /// Буквы, которых нет в японской кодировке, заменяем похожими.
 fn encode(s: &str, utf8: bool) -> Vec<u8> {
-    if utf8 {
-        return s.as_bytes().to_vec();
-    }
+    if utf8 { s.as_bytes().to_vec() } else { encode_as(encoding_rs::SHIFT_JIS, s) }
+}
+
+/// Буквы, которых в кодировке игры нет, заменяются похожими.
+pub(crate) fn encode_as(enc: &'static encoding_rs::Encoding, s: &str) -> Vec<u8> {
     let mut out = vec![];
     for ch in s.chars() {
         let mut b = [0; 4];
-        let (r, _, bad) = encoding_rs::SHIFT_JIS.encode(ch.encode_utf8(&mut b));
+        let (r, _, bad) = enc.encode(ch.encode_utf8(&mut b));
         if !bad {
             out.extend(&*r);
             continue;
@@ -641,7 +643,11 @@ fn encode(s: &str, utf8: bool) -> Vec<u8> {
 
 /// Ширина на экране: в японских шрифтах русская буква занимает две клетки.
 fn width(s: &str) -> usize {
-    mask::strip("wolf", s).chars().map(|c| if c.is_ascii() || matches!(c as u32, 0xff61..=0xff9f | 0xa0..=0x24f) { 1 } else { 2 }).sum()
+    cells(&mask::strip("wolf", s))
+}
+
+pub(crate) fn cells(s: &str) -> usize {
+    s.chars().map(|c| if c.is_ascii() || matches!(c as u32, 0xff61..=0xff9f | 0xa0..=0x24f) { 1 } else { 2 }).sum()
 }
 
 /// Ширина перевода. В шрифте, который ставит программа, русская буква чуть шире латинской.
@@ -715,7 +721,10 @@ fn pieces(s: &str, kind: Kind, checks: &HashSet<&String>) -> Vec<Piece> {
 }
 
 fn wrap(s: &str, max: usize, narrow: bool) -> Vec<String> {
-    let width = |s: &str| room(s, narrow);
+    wrap_by(s, max, &|s| room(s, narrow))
+}
+
+pub(crate) fn wrap_by(s: &str, max: usize, width: &dyn Fn(&str) -> usize) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for par in s.split('\n') {
         let mut line = String::new();
@@ -870,7 +879,7 @@ pub fn extract(game: &Game) -> Res<Vec<Found>> {
             let ascii_key = t.is_ascii() && !t.contains(' ') && !mask::looks_like_word(t);
             let skip = s.kind != Kind::Say
                 && (names.contains(&s.text) || checks.contains(&s.text) || res.contains(&t.to_lowercase()) || is_file(t) || mask::looks_like_code(t) || ascii_key);
-            out.push(Found { src, place: s.place.clone(), skip });
+            out.push(Found::new(src, s.place.clone()).skip(skip));
         }
     }
     Ok(out)

@@ -315,7 +315,7 @@ fn push(out: &mut Vec<Found>, s: &str, place: &str, sure: bool) {
         return;
     }
     let key = !sure && !s.trim().contains(char::is_whitespace) && s.is_ascii();
-    out.push(Found { src: s.into(), place: place.into(), skip: key || mask::looks_like_code(s) || s.starts_with("res://") || s.starts_with("uid://") });
+    out.push(Found::new(s, place).skip(key || mask::looks_like_code(s) || s.starts_with("res://") || s.starts_with("uid://")));
 }
 
 /// Свойства, которые движок рисует на экране.
@@ -340,7 +340,7 @@ fn speech(s: &str, place: &str, out: &mut Vec<Found>) {
         push(out, s, place, true);
     } else if mask::looks_like_word(s) {
         // Одно слово бывает и ключом: переведём, только если игра его покажет
-        out.push(Found { src: s.into(), place: place.into(), skip: true });
+        out.push(Found::new(s, place).skip(true));
     }
 }
 
@@ -526,9 +526,11 @@ fn lines(t: &str, place: &str, out: &mut Vec<Found>) {
         let line = line.trim_start_matches(['-', '*', '+', '%']).trim();
         let line = line.split("=>").next().unwrap_or(line).split("->").next().unwrap_or(line).trim();
         let line = rx!(r"\s*\[(?:if|ID|next|do|set)\b[^\]]*\]\s*$").replace(line, "");
-        let text = rx!(r"^[\p{L}\d_ .'()-]{1,30}:\s+(.+)$").captures(&line).map_or(line.to_string(), |c| c[1].to_string());
+        let (who, text) = rx!(r"^([\p{L}\d_ .'()-]{1,30}):\s+(.+)$").captures(&line).map_or((String::new(), line.to_string()), |c| (c[1].trim().to_string(), c[2].to_string()));
         if text.contains(char::is_whitespace) || !text.is_ascii() {
+            let from = out.len();
             push(out, &text, place, true);
+            out[from..].iter_mut().for_each(|f| f.who.clone_from(&who));
         }
     }
 }

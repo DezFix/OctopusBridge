@@ -69,16 +69,18 @@ for (const [name, dict] of [['EN', en.EN], ['TOLD', en.TOLD]])
   }
 
 // Всё, что говорит программа: русские строки из Rust, кроме проверок и пояснений
-const quiet = [/^.$/, /^Жя/, /xX/, /^подождать$/, /^Не удалось запустить программу$/];
+const quiet = [/^.$/, /^Жя/, /xX/, /^подождать$/, /^Не удалось запустить программу$/, /^вот перевод$/];
 for (const dir of ['core/src/', 'app/src/'])
   for (const f of readdirSync(new URL(dir, root)).filter(f => f.endsWith('.rs'))) {
-    const s = read(dir + f).split(/#\[cfg\(test\)\]\nmod /)[0].split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+    const s = read(dir + f).split(/#\[cfg\(test\)\]\nmod /)[0].split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')
+      // Кавычка-символ сбивает счёт строк, и часть сообщений проверка раньше не видела
+      .replace(/'\\?"'/g, "' '");
     for (const [, raw] of s.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
       if (!RU.test(raw) || quiet.some(r => r.test(raw))) continue;
       const t = raw.replace(/\\"/g, '"').replace(/\{[^}]*\}/g, 'X');
       // Дополнения через запятую приходят вместе с названием
       const say = t.startsWith(', ') ? 'X' + t : t;
-      const out = say.includes(', выбор') ? en.placed(say) : en.told(say);
+      const out = /, (?:выбор|меню)$/.test(say) ? en.placed(say) : en.told(say);
       assert.ok(!RU.test(out), `${dir}${f}: нет перевода для «${raw}»`);
     }
   }

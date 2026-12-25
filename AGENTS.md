@@ -11,8 +11,8 @@ differs, this file wins.
 ## 0. What this project is
 
 **OctopusBridge** is a Windows program written in Rust and Tauri 2. It provides
-translation and cheats for single-player games on Ren'Py, RPG Maker (XP to MZ),
-Wolf RPG, TyranoScript, Godot 3/4, Unity (C# builds, 2020.2+; IL2CPP experimentally) and Twine.
+translation and cheats for single-player games on Ren'Py, RPG Maker (2000 to MZ),
+Wolf RPG, TyranoScript, Kirikiri, Godot 3/4, Unity (C# builds, 2020.2+; IL2CPP experimentally) and Twine.
 Planned: older Unity versions.
 
 - GPL-3.0 license, public GitHub repository: `DezFix/OctopusBridge`.
@@ -62,7 +62,7 @@ core/hooks : scripts that work inside games.
 - Dependencies only go down: `app` → `core` → `rpyc`.
 - Files with game text are not rewritten: the translation lives in `ob_translation/`
   next to the game, and the game takes it through a hook and a bridge on `127.0.0.1`.
-  The only exception is Wolf RPG: it cannot run scripts, so its files are translated
+  The exceptions are Wolf RPG and RPG Maker 2000/2003: they cannot run scripts, so their files are translated
   with a backup and a full rollback. RPG Maker XP/VX/Ace has no network: its hook talks to the
   program through files in `ob_translation/live/`.
 - The Ren'Py hook works on both Python 2 and Python 3. The RPG Maker hook is ES5.

@@ -5,7 +5,7 @@
 use crate::detect::{Engine, Game};
 use crate::pack::Pack;
 use crate::rpa::Rpa;
-use crate::{asar::Asar, files, godot, gres, project, rgss, rpgm, tyrano, unity, wolf, zip::Zip};
+use crate::{asar::Asar, files, godot, gres, kirikiri, project, rgss, rpgm, tyrano, unity, wolf, zip::Zip};
 use regex::Regex;
 use serde::Serialize;
 use std::fs::File;
@@ -61,13 +61,14 @@ enum Lang {
     Py,
     Rb,
     Gd,
+    Tjs,
 }
 
 type Rules = Vec<(&'static str, Regex)>;
 
 /// Общее для всех языков: чужие пароли и автозапуск узнаются по путям.
 fn rules(lang: Lang) -> &'static Rules {
-    static ALL: OnceLock<[Rules; 4]> = OnceLock::new();
+    static ALL: OnceLock<[Rules; 5]> = OnceLock::new();
     let make = |own: &[(&'static str, &str)]| {
         let common = [
             ("personal", r#"(?i)[\\/'"]Login Data\b|cookies\.sqlite|\bwallet\.dat\b|Local Storage[\\/]+leveldb|\bkey4\.db\b"#),
@@ -111,6 +112,12 @@ fn rules(lang: Lang) -> &'static Rules {
                 ("camera", r"\bCameraServer\b|\bCameraFeed\b|\bAudioStreamMicrophone\b"),
                 ("system", r"\bload_resource_pack\b"),
                 ("wipe", r"\bOS\.move_to_trash\b"),
+            ]),
+            make(&[
+                ("run", r"\bSystem\.shellExecute\b|\bcommandExecute\b"),
+                ("net", r"\bHttpRequest\b|\bhttprequest\.dll\b|\bXMLHttpRequest\b"),
+                ("system", r"\bWIN32OLE\b|\bwin32ole\.dll\b"),
+                ("wipe", r"\bStorages\.(?:deleteFile|removeDirectory)\b"),
             ]),
         ]
     });
@@ -196,7 +203,7 @@ impl Scan {
         let mut hits: Vec<(&'static str, usize, usize)> = vec![];
         for (n, line) in text.lines().enumerate() {
             let t = line.trim_start();
-            if t.starts_with(if lang == Lang::Js { "//" } else { "#" }) {
+            if t.starts_with(if matches!(lang, Lang::Js | Lang::Tjs) { "//" } else { "#" }) {
                 continue;
             }
             let no = if numbered { n + 1 } else { 0 };
@@ -435,6 +442,20 @@ pub fn check(game: &Game) -> Report {
             let n = n.to_string_lossy();
             n.starts_with("Assembly-") || n == "GameAssembly.dll"
         })).count(),
+        // Скриптов нет совсем, остаются только файлы на диске
+        Engine::Rm2k => {}
+        Engine::Kirikiri => {
+            let site = kirikiri::Site::open(root, &game.start);
+            for (pack, n) in site.packed() {
+                s.packed(&pack, &n);
+            }
+            for (n, t) in site.sources() {
+                match t {
+                    Some(t) => s.code(Lang::Tjs, &n, &t, true),
+                    None => s.r.unread += 1,
+                }
+            }
+        }
         // Скриптов у Wolf RPG нет, проверять можно только файлы
         Engine::Wolf => {
             for (name, p) in wolf::packs(root) {

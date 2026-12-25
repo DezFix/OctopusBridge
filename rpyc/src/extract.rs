@@ -168,8 +168,14 @@ impl<'a> Ctx<'a> {
             }
         } else if nt == "Define" {
             let code = get_attr(self.store, r, "code");
+            // Имя переменной нужно, чтобы по `e "Привет"` узнать, кто говорит
+            let var = get_attr(self.store, r, "varname").filter(|_| self.ids).and_then(|a| as_str(self.store, a));
+            let old = var.map(|v| std::mem::replace(&mut self.label, v));
             for (s, hint) in code_literals(self.store, code) {
                 self.add(&python_kind(&hint), s);
+            }
+            if let Some(old) = old {
+                self.label = old;
             }
         } else if nt == "Default" {
             let code = get_attr(self.store, r, "code")

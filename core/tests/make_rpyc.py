@@ -58,3 +58,14 @@ save("english.rpyc", [
     make("TranslateString", language="english", old="Играть дальше", new="Play on"),
     make("TranslateString", language="english", old="Мадока", new="Madoka"),
 ])
+save("cast.rpyc", [
+    make("Define", varname="e", code=code('Character("Eileen", color="#fff")')),
+    make("Python", code=code('l = Character("Lucy")')),
+    make("Label", name="start", block=[
+        make("Say", who="e", what="Hello there"),
+        make("Say", who="l", what="Good day"),
+        make("Say", who='"Trader"', what="Buy something"),
+        make("Say", who=None, what="It was dark"),
+        make("Say", who="e", what="I am so glad"),
+    ]),
+])

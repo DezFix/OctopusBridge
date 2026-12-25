@@ -2,13 +2,14 @@
 
 use ob_core::bridge::{Server, Session};
 use ob_core::detect::{detect, Engine, Game};
-use ob_core::project::{Project, Stats, Status};
+use ob_core::memory::{self, Memory};
+use ob_core::project::{Entry, Person, Project, Stats, Status};
 use ob_core::translate::{self, Config, Provider};
 use ob_core::assets::{self, Assets};
 use ob_core::lang::{self, Own};
 use ob_core::tongues::{self, Tongues};
 use ob_core::video::Movie;
-use ob_core::{files, font, godot, guard, launch, mask, renpy, rgss, rpgm, twine, tyrano, unity, wolf, world, Found};
+use ob_core::{files, font, godot, guard, kirikiri, launch, mask, renpy, rgss, rm2k, rpgm, twine, tyrano, unity, wolf, world, Found};
 use crate::sensors;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -38,6 +39,8 @@ pub struct Settings {
     pub windowed: bool,
     /// Искать новую версию программы при запуске.
     pub updates: bool,
+    /// Брать переводы из других игр.
+    pub memory: bool,
 }
 
 impl Default for Settings {
@@ -53,6 +56,7 @@ impl Default for Settings {
             ready_words: true,
             windowed: true,
             updates: true,
+            memory: true,
         }
     }
 }
@@ -94,6 +98,8 @@ pub struct App {
     saved: Mutex<Saved>,
     open: Mutex<HashMap<String, Arc<Open>>>,
     server: Server,
+    /// Память переводов нынешнего языка.
+    memory: Mutex<Option<(String, Memory)>>,
 }
 
 fn key_entry(url: &str) -> Out<keyring::Entry> {
@@ -153,7 +159,7 @@ impl App {
         }
         move_old_key(&saved.settings.ai_url);
         let server = Server::start().map_err(|e| e.to_string())?;
-        Ok(Arc::new(App { file, local, saved: Mutex::new(saved), open: Mutex::default(), server }))
+        Ok(Arc::new(App { file, local, saved: Mutex::new(saved), open: Mutex::default(), server, memory: Mutex::default() }))
     }
 
     fn change<T>(&self, f: impl FnOnce(&mut Saved) -> T) -> Out<T> {
@@ -179,6 +185,15 @@ impl App {
         self.change(|s| s.settings = v)
     }
 
+    pub fn memory<T>(&self, f: impl FnOnce(&mut Memory) -> T) -> T {
+        let target = self.settings().target;
+        let mut m = self.memory.lock().unwrap();
+        if m.as_ref().is_none_or(|x| x.0 != target) {
+            *m = Some((target.clone(), Memory::load(&self.local.join("memory"), &target)));
+        }
+        f(&mut m.as_mut().unwrap().1)
+    }
+
     pub fn config(&self) -> Config {
         let s = self.settings();
         Config {
@@ -190,6 +205,7 @@ impl App {
             ai_model: s.ai_model,
             glossary: s.glossary,
             ready: s.ready_words,
+            ..Default::default()
         }
     }
 
@@ -559,25 +575,67 @@ impl Open {
     }
 
     /// Перевести строки и сразу показать их в игре, если она запущена.
-    fn translate(&self, ids: Vec<usize>) -> Out<Option<String>> {
-        let cfg = self.app()?.config();
-        let texts: Vec<String> = {
+    /// `again`: перевод уже есть, но не понравился. Память тогда не спрашиваем,
+    /// а новый ответ берём, только если он не хуже прежнего.
+    fn translate(&self, ids: Vec<usize>, again: bool) -> Out<Option<String>> {
+        let app = self.app()?;
+        let mut cfg = app.config();
+        let on = app.settings().memory;
+        let (mut texts, mut who): (Vec<String>, Vec<String>) = {
             let p = self.project.lock().unwrap();
-            ids.iter().map(|&i| p.entries[i].src.clone()).collect()
+            cfg.brief.clone_from(&p.brief);
+            cfg.people.clone_from(&p.people);
+            ids.iter().map(|&i| (p.entries[i].src.clone(), p.entries[i].who.clone())).unzip()
         };
-        let saved = Mutex::new(Instant::now());
-        let e = translate::run(self.game.engine.key(), &texts, &cfg, &self.cancel, &|got| {
+        cfg.again = again;
+        let rank = if cfg.provider == Provider::Ai { memory::AI } else { memory::FREE };
+        if on && !again {
+            // Перевод без карточки героя или указаний хуже нового: берём только правки человека
+            let least = |w: &str| if rank == memory::AI && (!cfg.brief.is_empty() || cfg.people.iter().any(|p| p.name == w)) { memory::HUMAN } else { rank };
+            let known: Vec<Option<String>> = app.memory(|m| texts.iter().zip(&who).map(|(t, w)| m.get(self.game.engine.key(), t, least(w))).collect());
             let mut fresh = vec![];
+            {
+                let mut p = self.project.lock().unwrap();
+                for (t, tr) in texts.iter().zip(&known) {
+                    let Some((i, tr)) = p.find(t).zip(tr.clone()) else { continue };
+                    if p.set_machine(i, tr) == Status::Done {
+                        fresh.push((t.clone(), p.entries[i].tr.clone()));
+                    }
+                }
+            }
+            self.publish(fresh);
+            let left: Vec<bool> = known.iter().map(Option::is_none).collect();
+            let mut it = left.iter();
+            texts.retain(|_| *it.next().unwrap());
+            let mut it = left.iter();
+            who.retain(|_| *it.next().unwrap());
+        }
+        let saved = Mutex::new(Instant::now());
+        let e = translate::run(self.game.engine.key(), &texts, &who, &cfg, &self.cancel, &|got| {
+            let (mut fresh, mut good) = (vec![], vec![]);
             {
                 let mut p = self.project.lock().unwrap();
                 for (k, tr) in got {
                     // Пока шёл запрос, список могли собрать заново: ищем по тексту
                     let Some(i) = p.find(&texts[k]) else { continue };
+                    if again && p.entries[i].live() {
+                        let new = Entry { tr: tr.clone(), status: Status::Done, ..p.entries[i].clone() };
+                        let worse = !mask::same_codes(&p.engine, &new.src, &tr) || p.flaw(&new).is_some() && p.flaw(&p.entries[i]).is_none();
+                        if worse {
+                            continue;
+                        }
+                    }
                     if p.set_machine(i, tr) == Status::Done {
                         let e = &p.entries[i];
+                        if p.flaw(e).is_none() {
+                            good.push((e.src.clone(), e.tr.clone()));
+                        }
                         fresh.push((e.src.clone(), e.tr.clone()));
                     }
                 }
+            }
+            if on {
+                app.memory(|m| good.iter().for_each(|(s, t)| m.put(s, t, rank)));
             }
             self.publish(fresh);
             let mut t = saved.lock().unwrap();
@@ -587,7 +645,9 @@ impl Open {
             }
         });
         self.save()?;
-        Ok(e)
+        // Без памяти игра всё равно переведена, из-за неё работу не отменяем
+        let lost = app.memory(|m| m.flush()).err();
+        Ok(e.or(lost))
     }
 
     fn publish(&self, list: Vec<(String, String)>) {
@@ -604,6 +664,21 @@ impl Open {
     }
 
     pub fn translate_all(self: &Arc<Self>) -> Out<()> {
+        self.start(|g| {
+            // Файлы могли обновиться вместе с игрой, поэтому ищем текст каждый раз
+            let scan = g.scan();
+            let ids = g.project.lock().unwrap().pending();
+            if ids.is_empty() {
+                scan?;
+            }
+            let e = g.translate(ids, false)?;
+            g.set_shown(true)?;
+            Ok(e)
+        })
+    }
+
+    /// Долгая работа в фоне: одна на игру.
+    fn start(self: &Arc<Self>, work: impl FnOnce(&Arc<Self>) -> Out<Option<String>> + Send + 'static) -> Out<()> {
         if self.busy.swap(true, Relaxed) {
             return Ok(());
         }
@@ -611,34 +686,62 @@ impl Open {
         *self.error.lock().unwrap() = None;
         let g = self.clone();
         std::thread::spawn(move || {
-            let work = || -> Out<Option<String>> {
-                // Файлы могли обновиться вместе с игрой, поэтому ищем текст каждый раз
-                let scan = g.scan();
-                let ids = g.project.lock().unwrap().pending();
-                if ids.is_empty() {
-                    scan?;
-                }
-                let e = g.translate(ids)?;
-                g.set_shown(true)?;
-                Ok(e)
-            };
-            let r = work();
+            let r = work(&g);
             *g.error.lock().unwrap() = r.unwrap_or_else(Some);
             g.busy.store(false, Relaxed);
         });
         Ok(())
     }
 
+    /// Прежний перевод остаётся в игре, пока не готов новый. Правки человека не трогаем.
+    pub fn translate_again(self: &Arc<Self>, who: Option<&str>) -> Out<usize> {
+        if self.busy.load(Relaxed) {
+            return Err("Сначала остановите перевод.".into());
+        }
+        let ids: Vec<usize> = {
+            let p = self.project.lock().unwrap();
+            let pick = |e: &Entry| e.status == Status::Done && who.map_or_else(|| p.flaw(e).is_some(), |w| e.who == w);
+            (0..p.entries.len()).filter(|&i| pick(&p.entries[i])).collect()
+        };
+        let n = ids.len();
+        if n > 0 {
+            self.start(move |g| {
+                let e = g.translate(ids, true)?;
+                g.apply_quietly()?;
+                Ok(e)
+            })?;
+        }
+        Ok(n)
+    }
+
+    pub fn cast(&self) -> Value {
+        let p = self.project.lock().unwrap();
+        let list: Vec<Value> = p.cast().into_iter().map(|(h, n)| json!({"name": h.name, "sex": h.sex, "note": h.note, "n": n, "tr": p.find(&h.name).map(|i| &p.entries[i].tr)})).collect();
+        json!({"brief": p.brief, "list": list})
+    }
+
+    pub fn set_person(&self, v: Person) -> Out<()> {
+        self.project.lock().unwrap().set_person(v);
+        self.save()
+    }
+
+    pub fn set_brief(&self, text: String) -> Out<()> {
+        self.project.lock().unwrap().brief = text.trim().into();
+        self.save()
+    }
+
     pub fn translate_row(&self, row: usize) -> Out<()> {
         {
             let mut p = self.project.lock().unwrap();
             let e = p.entries.get_mut(row).ok_or("Нет такой строки")?;
-            e.status = Status::New;
+            if e.status != Status::Done {
+                e.status = Status::New;
+            }
         }
         if !self.busy.load(Relaxed) {
             self.cancel.store(false, Relaxed);
         }
-        if let Some(e) = self.translate(vec![row])? {
+        if let Some(e) = self.translate(vec![row], true)? {
             return Err(e);
         }
         self.apply_quietly()
@@ -655,13 +758,14 @@ impl Open {
                 "done" => matches!(e.status, Status::Done | Status::Edited),
                 "edited" => e.status == Status::Edited,
                 "skip" => e.status == Status::Skip,
+                "bad" => p.flaw(e).is_some(),
                 _ => true,
             };
             if !ok || !(place.is_empty() || group(&e.place) == place) || !(q.is_empty() || e.src.to_lowercase().contains(&q) || e.tr.to_lowercase().contains(&q)) {
                 continue;
             }
             if total >= from && rows.len() < count {
-                rows.push(json!({"i": i, "src": e.src, "tr": e.tr, "status": e.status, "place": e.place}));
+                rows.push(json!({"i": i, "src": e.src, "tr": e.tr, "status": e.status, "place": e.place, "who": e.who, "flaw": p.flaw(e)}));
             }
             total += 1;
         }
@@ -704,7 +808,7 @@ impl Open {
         let texts: Vec<String> = left.iter().map(|&i| list[i].clone()).collect();
         let got = Mutex::new(vec![]);
         // «twine»: на картинке кодов движка не бывает
-        let e = translate::run("twine", &texts, &cfg, &AtomicBool::new(false), &|v| got.lock().unwrap().extend(v));
+        let e = translate::run("twine", &texts, &[], &cfg, &AtomicBool::new(false), &|v| got.lock().unwrap().extend(v));
         got.into_inner().unwrap().into_iter().for_each(|(k, t)| out[left[k]] = Some(t));
         Ok((out, e))
     }
@@ -809,6 +913,14 @@ impl Open {
             (st, e.live().then(|| (e.src.clone(), e.tr.clone())))
         };
         self.save()?;
+        let app = self.app()?;
+        if let Some((s, t)) = pair.as_ref().filter(|_| app.settings().memory) {
+            // Правка уже сохранена в самой игре, поэтому отказ памяти её не отменяет
+            let _ = app.memory(|m| {
+                m.put(s, t, memory::HUMAN);
+                m.flush()
+            });
+        }
         self.publish(pair.into_iter().collect());
         self.apply_quietly()?;
         Ok(st)
@@ -828,6 +940,8 @@ impl Open {
             Engine::Wolf => wolf::installed(&self.game.root),
             Engine::Rgss => rgss::installed(&self.game.root),
             Engine::Unity => unity::installed(&self.game),
+            Engine::Rm2k => rm2k::installed(&self.game.root),
+            Engine::Kirikiri => kirikiri::installed(&self.game.root),
             Engine::Twine => false,
         }
     }
@@ -878,6 +992,13 @@ impl Open {
                 unity::install(&self.game, &dict, token.is_some(), &lang, self.font().as_deref())
             }
             Engine::Unity => unity::uninstall(&self.game),
+            Engine::Rm2k if !dict.is_empty() => {
+                let lang = self.project.lock().unwrap().target.clone();
+                rm2k::install(&self.game, &dict, &lang)
+            }
+            Engine::Rm2k => rm2k::uninstall(root),
+            Engine::Kirikiri if !dict.is_empty() => kirikiri::install(&self.game, &dict),
+            Engine::Kirikiri => kirikiri::uninstall(root),
         }
     }
 
@@ -902,7 +1023,7 @@ impl Open {
         self.hidden.store(!on, Relaxed);
         let token = self.live.lock().unwrap().as_ref().map(|l| l.token.clone());
         // Файлы этих игр заняты, пока они запущены: перевод обновится после выхода
-        let busy = token.is_some() && matches!(self.game.engine, Engine::Tyrano | Engine::Wolf | Engine::Rgss | Engine::Unity);
+        let busy = token.is_some() && (self.game.engine.silent() || matches!(self.game.engine, Engine::Tyrano | Engine::Rgss | Engine::Unity));
         if !busy {
             self.install(token.as_deref())?;
         }
@@ -943,7 +1064,7 @@ impl Open {
         let (exe, args) = if self.game.engine == Engine::Tyrano { tyrano::launch(&self.game) } else { (self.game.start.clone(), vec![]) };
         let root = &self.game.root;
         let (mut exe, mut dir) = (exe, root.clone());
-        if self.game.engine == Engine::Wolf && launch::needs_alias(root) {
+        if matches!(self.game.engine, Engine::Wolf | Engine::Rm2k) && launch::needs_alias(root) {
             match launch::alias(root) {
                 Ok(a) => {
                     exe = a.join(exe.strip_prefix(root).unwrap_or(&exe));
@@ -960,6 +1081,8 @@ impl Open {
             match self.game.engine {
                 Engine::Wolf => launch::windowed(root)?,
                 Engine::Godot => drop(cmd.arg("--windowed")),
+                // Первое слово включает отладку, если это TestPlay, поэтому пишем другое
+                Engine::Rm2k => drop(cmd.args(["NormalPlay", "ShowTitle", "Window"])),
                 Engine::Unity => drop(cmd.args(["-screen-fullscreen", "0"])),
                 _ => drop(cmd.env(launch::WINDOWED, "1")),
             }
@@ -973,7 +1096,7 @@ impl Open {
                 std::thread::spawn(move || rgss::listen(root, s.clone(), || g.live().is_some_and(|l| Arc::ptr_eq(&l, &s))));
             }
         }
-        if !matches!(self.game.engine, Engine::Twine | Engine::Wolf) {
+        if self.game.engine != Engine::Twine && !self.game.engine.silent() {
             // Скрипт для этих движков работает не в каждой игре: говорим об этом прямо
             let (g, session) = (self.clone(), self.live());
             std::thread::spawn(move || {
@@ -1008,8 +1131,8 @@ impl Open {
             let _ = child.wait();
             // Steam и похожие запускают игру через помощника: он сразу выходит,
             // а сама игра появляется позже. Даём ей время выйти на связь.
-            // Игра на Wolf RPG на связь не выходит никогда, её не ждём.
-            while g.game.engine != Engine::Wolf && start.elapsed() < Duration::from_secs(45) && g.live().is_some_and(|s| !s.met()) {
+            // Игра без нашего скрипта на связь не выходит никогда, её не ждём.
+            while !g.game.engine.silent() && start.elapsed() < Duration::from_secs(45) && g.live().is_some_and(|s| !s.met()) {
                 std::thread::sleep(Duration::from_millis(500));
             }
             while g.live().is_some_and(|s| s.connected()) {
@@ -1045,7 +1168,7 @@ impl Open {
         if let Some(app) = self.app.upgrade() {
             app.server.remove(&l.token);
         }
-        if self.game.engine == Engine::Wolf {
+        if matches!(self.game.engine, Engine::Wolf | Engine::Rm2k) {
             launch::drop_alias(&self.game.root);
         }
         if let Err(e) = launch::restore(&self.game.root).and_then(|_| self.install(None)) {
@@ -1073,7 +1196,7 @@ impl Open {
                 if !self.busy.load(Relaxed) {
                     self.cancel.store(false, Relaxed);
                 }
-                match self.translate(ids) {
+                match self.translate(ids, false) {
                     Ok(e) => *self.error.lock().unwrap() = e,
                     Err(e) => *self.error.lock().unwrap() = Some(e),
                 }

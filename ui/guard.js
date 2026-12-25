@@ -99,7 +99,7 @@ function guardView() {
   $('#wt').className = r && bad(r).length ? 'warn' : '';
   $('#wh').textContent = next;
   $('#wr').disabled = !r;
-  $('#wn').textContent = !r ? '' : (game.engine === 'wolf' ? tx`Скриптов у Wolf RPG нет, проверены только файлы: ${num(r.files)}` : tx`Файлов с кодом: ${num(r.scripts)}, всего файлов: ${num(r.files || 1)}`) + (r.unread ? '. ' + tx`Не прочитано: ${num(r.unread)}` : '');
+  $('#wn').textContent = !r ? '' : (['wolf', 'rm2k'].includes(game.engine) ? tx`Скриптов у этого движка нет, проверены только файлы: ${num(r.files)}` : tx`Файлов с кодом: ${num(r.scripts)}, всего файлов: ${num(r.files || 1)}`) + (r.unread ? '. ' + tx`Не прочитано: ${num(r.unread)}` : '');
   const s = game.engine === 'twine' ? `<span class="mist">${tx`Камера и микрофон: игра идёт в окне программы, отдельного журнала для неё нет.`}</span>` : !sens ? `<span class="mist">${tx`Камера и микрофон: Windows не ведёт журнал обращений.`}</span>` : !sens.length ? `<span>${tx`Камера и микрофон: игра ими не пользовалась.`}</span>` : sens.map(x => `<span class="warn">${SENSOR[x.what]}: ${x.stop ? esc(when(x.start)) : tx`включено сейчас`}</span><span class="mist s">${esc(x.exe)}</span>`).join('') + `<button data-w="${sens[0].what}">${tx`Открыть настройки доступа`}</button>`;
   if (W.sens !== s || !$('#ws').innerHTML) $('#ws').innerHTML = W.sens = s;
   grid($('#g'), 'guard', [{ t: tx`Важность`, w: '96px', get: weight, cls: x => x.level > 1 ? 'no' : 'mist' }, { t: tx`Что умеет игра`, w: 'minmax(0,1.2fr)', get: titleOf }, { t: tx`Файл`, w: 'minmax(0,1fr)', k: 'file', cls: 'mist' }], r ? r.marks : [], {

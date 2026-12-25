@@ -32,6 +32,26 @@ pub struct Entry {
     pub status: Status,
     #[serde(default)]
     pub place: String,
+    /// Кто говорит.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub who: String,
+}
+
+/// Карточка персонажа: от неё зависят род и обращение в переводе ИИ.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Person {
+    pub name: String,
+    /// `m`, `f`, `n` или пусто: неизвестно.
+    pub sex: String,
+    /// Своими словами: характер, на «ты» или на «вы».
+    pub note: String,
+}
+
+impl Person {
+    pub fn is_blank(&self) -> bool {
+        self.sex.is_empty() && self.note.trim().is_empty()
+    }
 }
 
 impl Entry {
@@ -42,7 +62,7 @@ impl Entry {
 }
 
 /// Номер способа поиска текста. Растёт, когда поиск стал находить больше.
-const SCAN: u32 = 8;
+const SCAN: u32 = 9;
 /// Откуда строка, если в файлах её не было.
 pub const PLAYED: &str = "Найдено в игре";
 
@@ -60,6 +80,11 @@ pub struct Project {
     /// На каком языке автора включена сама игра. Узнаём по строкам, которые она показала.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spoken: Option<String>,
+    /// О чём игра и как её переводить: видит только ИИ.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub brief: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<Person>,
     pub entries: Vec<Entry>,
     #[serde(skip)]
     index: HashMap<String, usize>,
@@ -98,6 +123,8 @@ impl Project {
             v.reindex();
             v.font = self.font.take();
             v.spoken = self.spoken.take();
+            v.brief = std::mem::take(&mut self.brief);
+            v.people = std::mem::take(&mut self.people);
             *self = v;
         }
         self.from = Some(to.into());
@@ -112,7 +139,7 @@ impl Project {
     }
 
     pub fn new(engine: &str, target: &str) -> Self {
-        Project { version: SCAN, engine: engine.into(), target: target.into(), from: None, font: None, spoken: None, entries: vec![], index: HashMap::new(), alike: HashMap::new() }
+        Project { version: SCAN, engine: engine.into(), target: target.into(), from: None, font: None, spoken: None, brief: String::new(), people: vec![], entries: vec![], index: HashMap::new(), alike: HashMap::new() }
     }
 
     /// Файла нет: пустой проект. Файл повреждён: ошибка, а не тихая потеря правок.
@@ -204,8 +231,8 @@ impl Project {
             }
             let status = if f.skip { Status::Skip } else { Status::New };
             let e = match old.remove(&f.src) {
-                Some(e) if e.live() || e.status == Status::Broken => Entry { place: f.place, ..e },
-                _ => Entry { src: f.src, tr: String::new(), status, place: f.place },
+                Some(e) if e.live() || e.status == Status::Broken => Entry { place: f.place, who: f.who, ..e },
+                _ => Entry { src: f.src, tr: String::new(), status, place: f.place, who: f.who },
             };
             self.index.insert(e.src.clone(), self.entries.len());
             self.entries.push(e);
@@ -238,7 +265,7 @@ impl Project {
             let status = if f.skip { Status::Skip } else { Status::New };
             self.index.insert(f.src.clone(), self.entries.len());
             added.push(self.entries.len());
-            self.entries.push(Entry { src: f.src, tr: String::new(), status, place: f.place });
+            self.entries.push(Entry { src: f.src, tr: String::new(), status, place: f.place, who: f.who });
             self.note(self.entries.len() - 1);
         }
         added
@@ -275,6 +302,30 @@ impl Project {
         };
         e.tr = tr;
         Ok(e.status)
+    }
+
+    /// Кто сколько говорит. Герои с карточкой остаются в списке, даже если реплик нет.
+    pub fn cast(&self) -> Vec<(Person, usize)> {
+        let mut n: HashMap<&str, usize> = HashMap::new();
+        self.entries.iter().filter(|e| !e.who.is_empty() && e.status != Status::Skip).for_each(|e| *n.entry(&e.who).or_default() += 1);
+        for p in &self.people {
+            n.entry(&p.name).or_default();
+        }
+        let mut v: Vec<_> = n.into_iter().map(|(w, n)| (self.people.iter().find(|p| p.name == w).cloned().unwrap_or(Person { name: w.into(), ..Default::default() }), n)).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.name.cmp(&b.0.name)));
+        v
+    }
+
+    pub fn set_person(&mut self, p: Person) {
+        self.people.retain(|x| x.name != p.name);
+        if !p.is_blank() && !p.name.trim().is_empty() {
+            self.people.push(p);
+        }
+    }
+
+    /// Что странного в машинном переводе строки. Правку человека не проверяем.
+    pub fn flaw(&self, e: &Entry) -> Option<&'static str> {
+        (e.status == Status::Done).then(|| crate::check::flaw(&self.engine, &self.target, &e.src, &e.tr)).flatten()
     }
 
     pub fn pending(&self) -> Vec<usize> {

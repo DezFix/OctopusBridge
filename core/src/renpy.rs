@@ -108,17 +108,26 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
     names.sort();
     let mut out = vec![];
     let mut failed = broken;
-    for n in names {
-        let (rpyc, rpy) = &scripts[&n];
-        let got = rpyc.as_ref().and_then(|d| ob_renpy_rpyc::extract_rpyc_ids(d).ok());
+    let mut parsed: Vec<_> = names.iter().map(|n| scripts[n].0.as_ref().and_then(|d| ob_renpy_rpyc::extract_rpyc_ids(d).ok())).collect();
+    // Герои часто описаны в одном файле, а говорят в других
+    let mut cast: HashMap<String, String> = HashMap::new();
+    // Первая строка в `Character(...)` это имя, дальше идут цвет и картинка
+    parsed.iter().flatten().flatten().filter_map(hero).for_each(|(v, n)| {
+        cast.entry(v).or_insert(n);
+    });
+    for (n, got) in names.into_iter().zip(parsed.iter_mut().map(Option::take)) {
+        let rpy = &scripts[&n].1;
         if let Some(list) = got {
-            for mut e in list {
+            // Имя говорящего записано сразу после его реплики
+            let who: Vec<String> = (0..list.len())
+                .map(|i| list.get(i + 1).filter(|e| list[i].kind == "dialogue" && e.kind == "speaker" && e.label == list[i].label))
+                .map(|e| e.map_or(String::new(), |e| literal(&e.text).or_else(|| cast.get(e.text.split_whitespace().next()?).cloned()).unwrap_or_default()))
+                .collect();
+            for (mut e, who) in list.into_iter().zip(who) {
                 if e.kind == "speaker" {
                     // Говорящий записан кодом: `e` это переменная, `"Eileen"` уже имя
-                    let s = e.text.trim();
-                    let name = ['"', '\''].iter().find_map(|q| s.strip_prefix(*q)?.strip_suffix(*q));
-                    let Some(name) = name else { continue };
-                    e.text = ob_renpy_rpyc::text::decode_rpy_literal(name);
+                    let Some(name) = literal(&e.text) else { continue };
+                    e.text = name;
                 }
                 let hint = e.kind.strip_prefix("python:").unwrap_or_default();
                 let (place, sure) = match e.kind.as_str() {
@@ -133,7 +142,10 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
                     "translated_string" => ("Интерфейс", true),
                     _ => ("Код", false),
                 };
+                let from = out.len();
                 own.push(&mut out, &e, place, sure);
+                let who = mask::name("renpy", own.strings.get(&who).unwrap_or(&who));
+                out[from..].iter_mut().for_each(|f| f.who.clone_from(&who));
             }
         } else if let Some(d) = rpy {
             let mut list = vec![];
@@ -268,6 +280,23 @@ impl Ready {
     }
 }
 
+/// Строка в кавычках. `None`: это код.
+fn literal(s: &str) -> Option<String> {
+    let s = s.trim();
+    ['"', '\''].iter().find_map(|q| s.strip_prefix(*q)?.strip_suffix(*q)).map(ob_renpy_rpyc::text::decode_rpy_literal)
+}
+
+/// `define e = Character("Eileen")`: чьё имя стоит за переменной.
+/// У `l = Character("Lucy")` из блока python вместо строки кода известна только переменная.
+fn hero(e: &ob_renpy_rpyc::Entry) -> Option<(String, String)> {
+    let hint = e.kind.strip_prefix("python:")?;
+    let plain = !hint.is_empty() && hint.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.');
+    let var = if plain { hint } else { e.label.as_str() };
+    let name = e.text.trim();
+    let good = (plain || named(hint, name)) && !var.is_empty() && !name.is_empty() && name.chars().count() < 40 && !name.contains(['/', '\\', '#']);
+    good.then(|| (var.trim_start_matches("store.").to_string(), name.to_string()))
+}
+
 /// `Character("Eileen")`: имя видно в игре, хотя и записано в коде.
 fn named(line: &str, s: &str) -> bool {
     let first = s.trim().chars().next();
@@ -284,7 +313,7 @@ fn push(out: &mut Vec<Found>, s: &str, place: &str, sure: bool) {
         // Одно слово из кода обычно ключ. С большой буквы это чаще надпись,
         // а игра всё равно получает исходное слово: перевод виден только на экране
         let key = !sure && !s.contains(char::is_whitespace) && s.is_ascii() && !mask::looks_like_word(s);
-        out.push(Found { src: s.into(), place: place.into(), skip: key || mask::looks_like_code(s) });
+        out.push(Found::new(s, place).skip(key || mask::looks_like_code(s)));
     }
 }
 
