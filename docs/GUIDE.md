@@ -41,6 +41,10 @@ Old games expect Windows in their own language. On the Overview tab choose **Win
 
 Press **Why doesn't it work?** on the Overview tab. The program checks the folder, the text, the translation, the connection and the translator, and offers a button where it can fix the problem. The report for AI has no game text, paths or keys.
 
+## Finding a variable again
+
+In **Cheats**, press the flag to the left of a variable or switch. It stays on top of the list, also after a restart. The list next to the search shows only the flagged ones. A search hides flagged lines that do not match. In Unity and Godot some values exist only in their own scene: the program shows how many flagged ones are missing now.
+
 ## Saves
 
 The **Saves** tab opens save files of RPG Maker 2000 to MZ: money, items, hero values, variables and switches. The first edit makes a backup, and **Restore the game's version** brings it back. To see an edit, load that save in the game. Encrypted saves are not opened.
@@ -51,12 +55,12 @@ On the start screen press **Translate from the screen**, start the game in a win
 
 ## Translation quality
 
-- **Characters.** On the Translation tab press **Characters**. The program lists who speaks and how much, when the game files show it. Set the gender, describe the manner of speech and tell about the game itself. Only the AI translator uses this. A right click on a character translates their lines again.
+- **Characters.** On the Translation tab open **Tools → Characters**. The program lists who speaks and how much, when the game files show it. Set the gender, describe the manner of speech and tell about the game itself. Only the AI translator uses this. A right click on a character translates their lines again.
 - **Translation memory.** Finished lines are remembered for all games in this language, on this computer only. A free translation never replaces an AI one, and your corrections come first. Turn it off or clear it in **Settings**.
 - **Suspicious lines.** This filter on the Translation tab shows translations that look wrong: not translated, characters left, repeats, extra text, too long or too short. It is a guess, so check them. **Translate again** redoes them all; if the new answer is worse, the old one stays. Lines you corrected are never touched.
-- **Glossary of the game.** Press **Glossary** on the Translation tab. **Found in the game** lists names and terms: suggest a translation, correct it and select the ones to keep. They apply to lines translated later. Free translators do not change the form of such words.
+- **Glossary of the game.** Open **Tools → Glossary** on the Translation tab. **Found in the game** lists names and terms: suggest a translation, correct it and select the ones to keep. They apply to lines translated later. Free translators do not change the form of such words.
 - **Replace.** Works on the lines shown in the table, so filter them first. The last replacement can be undone.
-- **Share.** Saves the translation to a file for another person, or to an Excel or CSV table: the original in the first column, the translation in the second. There are no game files inside, but there is the game's text.
+- **Share.** Also in **Tools**. Saves the translation to a file for another person, or to an Excel or CSV table: the original in the first column, the translation in the second. There are no game files inside, but there is the game's text. Before loading someone else's file the program shows what will change; your corrections stay unless you allow replacing them.
 - **Paid translators.** For AI and DeepL the program shows the approximate price or number of characters first. It is an estimate: reasoning models use several times more.
 
 ## Safety
@@ -64,9 +68,12 @@ On the start screen press **Translate from the screen**, start the game in a win
 - **Before launch** the program reads the code and files of the game and shows what it can do: start other programs, download files, use the camera or microphone, go online, run hidden code. If it finds something an ordinary game does not need, it asks you first.
 - **While the game runs** the program watches the Windows log and tells you if the game turned on the camera or microphone. It cannot block them.
 - **Not sure?** Press **Copy a report for AI** on the Safety tab and paste it into a chat with any AI. It holds the question, the findings and the code around them.
+- **Already checked?** Press **All checked, safe**, or mark one finding on the right. The program stops asking before launch. If a marked file changes, its mark is removed. The mark is your decision: the program does not check the answer of the AI.
 - **This is not an antivirus.** The check knows typical signs. What it could not read is counted separately, and files of the engine itself are not compared with the originals.
 
 ## Text on pictures
+
+Open the **Pictures** tab, or **Tools → Picture translation** on the Translation tab.
 
 1. The program finds pictures with lettering and translates it.
 2. It erases the old lettering and draws the new one.

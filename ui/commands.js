@@ -146,7 +146,7 @@ function form(title, vals, fields, yes = tx`Готово`) {
     else if (f.k === 'n') { if (el.value !== '' && Number.isFinite(+el.value)) setAt(v, f.p, +el.value); }
     else setAt(v, f.p, el.value);
   };
-  $('#form-t').textContent = title; $('#form-y').textContent = yes;
+  $('#form-t').textContent = title; $('#form-y span').textContent = yes;
   draw();
   dlg.showModal();
   box.querySelector('input,select,textarea')?.focus();

@@ -1115,6 +1115,16 @@ impl Open {
         json!({"total": total, "rows": rows})
     }
 
+    /// Исправленные и подозрительные строки.
+    pub fn counts(&self) -> (usize, usize) {
+        const PART: usize = 2000;
+        let total = self.project.lock().unwrap().entries.len();
+        (0..total).step_by(PART).fold((0, 0), |sum, from| {
+            let n = self.project.lock().unwrap().counts(from, PART);
+            (sum.0 + n.0, sum.1 + n.1)
+        })
+    }
+
     /// Где в игре лежит текст: место, сколько строк, сколько готово.
     pub fn places(&self) -> Vec<(String, usize, usize)> {
         let p = self.project.lock().unwrap();

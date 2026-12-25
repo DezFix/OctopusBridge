@@ -118,7 +118,33 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
 // Что нового в обновлении: разметка видна, а чужой HTML из сети остаётся текстом
 {
   const upNotes = vm.runInNewContext(`const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'), UP_HEADS = { Added: 'Новое' }; (${/function upNotes[^]*?\n}/.exec(read('ui/update.js'))[0]})`);
-  assert.equal(upNotes('## [8.1.0] - d\n\n### Added\n- **A.** `b`\n\n- [c](http://x)\nend <img src=x>'), '<h2>8.1.0 - d</h2><h3>Новое</h3><ul><li><b>A.</b> <code>b</code></li><li>c</li></ul><p>end &lt;img src=x></p>');
+  assert.equal(upNotes('## [8.1.0] - d\n\n### Added\n- **A.** `b`\n\n- [c](http://x) **d**.\nend <img src=x>'), '<h2>8.1.0 - d</h2><h3>Новое</h3><ul><li><b class="lead">A.</b> <code>b</code></li><li>c <b>d</b>.</li></ul><p>end &lt;img src=x></p>');
+}
+// Перевод картинок есть в «Инструментах», а где движок его не умеет, пункт говорит об этом сам
+{
+  const app = read('ui/app.js'), tabs = /const TABS = [^;]+;/.exec(app)[0], fn = /function toolsMenu[^]*?\n}/.exec(app)[0];
+  const item = engine => {
+    let got;
+    const opened = [], box = { game: { engine }, menu: (x, y, list) => { got = list; }, tx: s => s[0], lexOpen() {}, castOpen() {}, shareAsk() {}, picOpen: (...a) => opened.push(a) };
+    vm.runInNewContext(`${tabs} (${fn})`, box)({ getBoundingClientRect: () => ({ right: 0, bottom: 0 }) });
+    const m = got.find(x => x[0] === 'Перевод картинок');
+    assert.ok(m, 'в «Инструментах» нет перевода картинок');
+    m[1]();
+    return [!!m[2].off, opened.length === 1 && !opened[0].length, m[2].about];
+  };
+  const have = item('rpgmaker'), none = item('unity');
+  assert.deepEqual([have.slice(0, 2), none[0]], [[false, true], true]);
+  assert.notEqual(have[2], none[2]);
+}
+// Отмеченные флажком строки стоят сверху при любой сортировке, а выделение остаётся на своей строке
+{
+  const w = { SORT: {} };
+  vm.createContext(w);
+  vm.runInContext(['const cellOf[^\\n]+', 'function gridOrder[^]*?\\n}'].map(x => RegExp(x).exec(read('ui/grid.js'))[0]).join('\n') + ';globalThis.gridOrder = gridOrder;', w);
+  const raw = [3, 1, 2, 4].map(v => ({ id: 'v' + v, value: v, pin: v === 2 || v === 4 })), g = { key: 'k', cols: [{ k: 'value' }], raw, opt: { top: x => x.pin }, cur: null }, order = s => { w.SORT.k = s; w.gridOrder(g); return g.rows.map(x => x.value).join(''); };
+  assert.equal(order(null), '2431');
+  g.cur = 3;
+  assert.deepEqual([order([0, 1]), g.cur, order([0, -1])], ['2413', 2, '4231']);
 }
 // Каждая находка проверки игры объяснена человеку
 {
@@ -130,7 +156,7 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
 {
   const w = { localStorage: { getItem: () => 'ru' }, navigator: { language: 'ru' }, document: { documentElement: {}, querySelectorAll: () => [], addEventListener() {} }, num: String, game: { name: 'Гавань', label: 'Godot 4' } };
   vm.createContext(w);
-  vm.runInContext(read('ui/lang.js') + read('ui/guard.js') + ';Object.assign(globalThis, { guardReport, verdict });', w);
+  vm.runInContext(read('ui/lang.js') + read('ui/guard.js') + ';Object.assign(globalThis, { guardReport, verdict, bad, W, signOf });', w);
   const mark = (o = {}) => ({ kind: 'run', level: 2, file: 'a.gd', line: 21, count: 1, code: 'OS.create_process', local: false, near: [[20, 'func go():', false], [21, '    OS.create_process("x")', true], [0, '', false]], ...o });
   const r = { scripts: 5, files: 3, unread: 0, marks: [mark(), mark({ kind: 'net', level: 1, local: true, line: 0 })] }, t = w.guardReport(r, r.marks);
   assert.ok(t.includes('Игра: Гавань') && t.includes('## 1. Запускает другие программы (Уточнить)') && t.includes('Файл: a.gd, строка 21'), t);
@@ -139,6 +165,11 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
   const big = Array.from({ length: 90 }, () => mark({ near: [[1, 'я'.repeat(1000), true]] })), long = w.guardReport({ ...r, marks: big }, big);
   assert.ok(long.length < 42000 && /Ещё находок, которые сюда не вошли: \d+$/.test(long));
   assert.deepEqual([[3, 1], [2], [1], []].map(l => w.verdict({ unread: 0, marks: l.map(level => ({ level })) })[0]), ['Похоже на опасное', 'Нужно уточнить', 'Опасного не найдено', 'Опасного не найдено']);
+  // Отметка «проверено» действует на эту находку в этом файле: изменился файл, и вопрос возвращается
+  const a = mark({ stamp: 'aa' }), b = mark({ file: 'b.gd', level: 3, stamp: 'bb' }), said = (...marks) => [w.verdict({ unread: 0, marks })[0], w.bad({ marks }).length];
+  w.W.safe = { [w.signOf(a)]: 1 };
+  assert.deepEqual([said(a), said(a, b), said({ ...a, stamp: 'cc' })], [['Проверено вами', 0], ['Похоже на опасное', 1], ['Нужно уточнить', 1]]);
+  assert.ok(w.guardReport({ ...r, marks: [a] }, [a]).includes('(Уточнить)'), 'ИИ видит исходную оценку, а не нашу отметку');
 }
 // Надписи на картинках: расчёты над точками, окно для них не нужно
 {

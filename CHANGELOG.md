@@ -6,13 +6,16 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-12-25
+
 ### Added
+- **Findings of the Safety tab can be marked as checked.** If you or an AI have looked into them, press **All checked, safe** or mark them one by one: the program no longer asks before launch. The mark belongs to the exact file; if the file changes, the question comes back.
+- **Flags for variables and switches in cheats.** A flagged line stays on top of the list with any sorting, and flags are remembered for every game.
 - **Characters and instructions for AI.** The Translation tab has a new screen: who speaks in the game, their gender and manner of speech, and notes about the game itself. The AI gets only what concerns the lines it translates now. The speaker is known in Ren'Py, RPG Maker, TyranoScript, Kirikiri, Godot dialogue files and wherever the name is the first line of a message.
 - **Translation memory.** The same line is not translated twice, even in another game. Your corrections work everywhere. The memory stays on your computer; it can be turned off or cleared in Settings.
 - **Suspicious translations.** A filter finds untranslated lines, leftover characters, repeats, extra text and odd length. One button translates them again, starting with another service. If the new answer is worse, the old one stays.
 - **RPG Maker 2000 and 2003.** Translation before launch, with a full rollback. **Checked only on made-up games.**
 - **Kirikiri (KAG scripts).** Translation before launch as a separate archive, the files of the game are not changed. Encrypted games are refused. **Checked only on made-up games.**
-
 - **Windows language for one game.** Old games show symbols instead of letters when Windows is not in their language. The Overview tab of Wolf RPG, RPG Maker 2000 to VX Ace and Kirikiri games now has a choice of language. Only the game sees it, Windows and other programs stay as they are. **Not checked on real games yet.**
 - **Replace in the whole table.** Changes the translation in the lines shown by the search and filter, counts them first and can be undone. Lines that would lose game codes are left alone.
 - **Price before a paid translation.** For AI the program shows the approximate number of tokens and the sum, for DeepL the characters and what is left of the limit. OpenRouter reports prices itself, for other services you enter them.
@@ -28,6 +31,11 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 - Some messages about Ren'Py games were shown in Russian in the English interface.
 
 ### Changed
+- **A new look.** Every button has an icon, tabs are grouped by meaning, and the translation is shown as water rising around the octopus. The start screen offers the last game, the Overview tab lists what is worth doing.
+- **Translation tab.** Filters show how many lines they hold. The whole line is edited in the panel below the table: Enter saves and goes to the next one. Glossary, characters, picture translation and sharing are in **Tools**.
+- **Settings are one page:** scroll it or choose a section on the side.
+- **Cheats, Main.** Switches are grouped by meaning. In RPG Maker MV and MZ there are two tabs below them: the game's own screens and the ones its author added.
+- **The update window** has a new look and shows the progress of the download.
 - **AI gets only the glossary words that occur in the lines,** not the whole glossary: requests are shorter.
 - **The Safety tab explains itself.** On top is a plain answer: nothing dangerous, worth a closer look or looks dangerous, and what to do next. Every finding shows when it is ordinary, when to be careful and the code around it.
 - **A report for AI.** One button copies the question, all findings and their code; paste it into a chat with any AI and ask if it is safe to play. The report holds pieces of the game's code, but no paths from your computer.

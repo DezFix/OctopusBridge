@@ -45,7 +45,7 @@ function mapView(live) {
   if (!M.list.length) return paint('map0', `<p class="empty">${tx`Список карт в файлах игры не нашёлся.`}</p>`);
   if (paint('map', `<div class="split"><div class="pane" ${wide('maps', 280)}><div class="bar"><input id="vq" type="search" aria-label="${tx`Найти карту`}" placeholder="${tx`Найти карту`}"></div><div id="g"></div></div>${grip(1)}
     <div class="pane grow"><div class="bar"><button data-zoom="-1" aria-label="${tx`Мельче`}">−</button><button data-zoom="0" id="mz" title="${tx`Вся карта`}"></button><button data-zoom="1" aria-label="${tx`Крупнее`}">+</button>
-      ${[['events', tx`События`], ['pass', tx`Стены`], ['grid', tx`Сетка`]].map(([k, n]) => `<label class="chk"><input type="checkbox" data-show="${k}" ${M.show[k] ? 'checked' : ''}>${n}</label>`).join('')}<label class="chk"><input type="checkbox" data-follow ${M.follow ? 'checked' : ''}>${tx`За героем`}</label><span class="grow"></span><span class="warn s" id="lost"></span><button data-screens id="mscr">${tx`Экраны игры`}</button></div>
+      ${[['events', tx`События`], ['pass', tx`Стены`], ['grid', tx`Сетка`]].map(([k, n]) => `<label class="chk"><input type="checkbox" data-show="${k}" ${M.show[k] ? 'checked' : ''}>${n}</label>`).join('')}<label class="chk"><input type="checkbox" data-follow ${M.follow ? 'checked' : ''}>${tx`За героем`}</label><span class="grow"></span><span class="warn s" id="lost"></span><button data-screens id="mscr">${ic('app')}${tx`Экраны игры`}</button></div>
       <div class="mapbox" id="mapbox" tabindex="0" data-menu="map" aria-label="${tx`Карта`}"><canvas id="map"></canvas><div id="mapsize"></div></div></div>
     ${grip(-1)}<div class="pane" id="ins" ${wide('ins', 430)}></div></div>`)) {
     $('#vq').value = find; I.last = '';
@@ -78,7 +78,7 @@ function eventList(host, L) {
   const list = mapEvents(), key = 'list' + M.id;
   if (host._k !== key) {
     host._k = key;
-    host.innerHTML = `<div class="bar"><h2 class="grow">${tx`События карты`}</h2><button data-new ${M.data ? '' : 'disabled'}>${tx`Новое событие`}</button></div><div id="g4"></div><p class="mist s" style="padding:6px 8px">${tx`Щелчок открывает событие. На карте: двойной щелчок переносит героя, правая кнопка показывает действия.`}</p>`;
+    host.innerHTML = `<div class="bar"><h2 class="grow">${tx`События карты`}</h2><button data-new ${M.data ? '' : 'disabled'}>${ic('plus')}${tx`Новое событие`}</button></div><div id="g4"></div><p class="mist s" style="padding:6px 8px">${tx`Щелчок открывает событие. На карте: двойной щелчок переносит героя, правая кнопка показывает действия.`}</p>`;
   }
   const rows = list.map(e => { const w = where(e); return { id: e.id, e, name: say(e.name), x: w.x, y: w.y, kind: goes(e) ? tx`Переход` : TRIGGER[e.pages[0].trigger].split(',')[0], pages: e.pages.length, gone: w.gone }; });
   grid($('#g4'), 'mapevents' + M.id, [{ t: NO, w: '46px', num: true, k: 'id', cls: 'mist' }, { t: tx`Название`, w: 'minmax(0,1.3fr)', k: 'name' }, { t: 'X', w: '40px', num: true, k: 'x' }, { t: 'Y', w: '40px', num: true, k: 'y' }, { t: tx`Запуск`, k: 'kind', cls: 'mist' }, { t: tx`Стр.`, w: '44px', num: true, k: 'pages', cls: 'mist' }], rows, {

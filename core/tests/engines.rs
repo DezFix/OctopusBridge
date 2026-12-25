@@ -1101,6 +1101,26 @@ fn guard_downloader_is_the_worst() {
     assert!(r.marks.iter().all(|m| !m.near.is_empty()));
 }
 
+/// Отметка «проверено» держится на подписи файла, поэтому подпись есть у каждой находки.
+#[test]
+fn guard_stamps_every_finding() {
+    let d = temp("ob_guard_");
+    for (n, b) in tyrano_files() {
+        put(&d, n, b);
+    }
+    put(&d, "Rain.exe", "MZ");
+    put(&d, "data/others/b.js", "require('child_process').exec('x')");
+    let stamps = |body: &str| {
+        put(&d, "extra.bat", body);
+        let m = guard::check(&detect(&d).unwrap()).marks;
+        assert!(m.len() == 2 && m.iter().all(|m| !m.stamp.is_empty()));
+        m.into_iter().map(|m| m.stamp).collect::<Vec<_>>()
+    };
+    let (a, same, b) = (stamps("echo 1"), stamps("echo 1"), stamps("echo 2"));
+    assert_eq!(a, same);
+    assert!(a[0] == b[0] && a[1] != b[1], "меняется только подпись изменённого файла");
+}
+
 #[test]
 fn guard_looks_into_asar() {
     let d = temp("ob_guard_");

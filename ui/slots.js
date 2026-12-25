@@ -33,7 +33,7 @@ async function slotLoad(x) {
 function slotFields() {
   if (tab !== 'saves' || shape !== 'slots') return;
   const all = S.fields || [], have = Object.entries(SGROUP).filter(([k]) => all.some(f => f.group === k)), now = S.list.find(x => x.id === S.cur);
-  const bar = have.length ? `${chips('sg', have, S.group)}<input id="slq" type="search" aria-label="${tx`Найти`}" placeholder="${tx`Найти`}" value="${esc(S.q)}"><span class="grow"></span><button data-slot="back" ${now?.changed ? '' : 'disabled'}>${tx`Вернуть, как записала игра`}</button>` : '';
+  const bar = have.length ? `${pills('sg', have.map(([k, n]) => [k, n, { main: 'coins', items: 'bag', vars: 'hash', flags: 'toggle' }[k]]), S.group)}<input id="slq" type="search" aria-label="${tx`Найти`}" placeholder="${tx`Найти`}" value="${esc(S.q)}"><span class="grow"></span><button data-slot="back" ${now?.changed ? '' : 'disabled'}>${ic('undo')}${tx`Вернуть, как записала игра`}</button>` : '';
   const key = [S.group, S.cur, !!now?.changed, have.length].join();
   if (S.bar !== key) { S.bar = key; $('#sb').innerHTML = bar; }
   const q = S.q.toLowerCase(), rows = all.filter(f => f.group === S.group && (!q || told(f.name).toLowerCase().includes(q)));

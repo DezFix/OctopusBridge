@@ -38,7 +38,7 @@ async function run(name, args) {
   try { return (await call(name, args)) ?? null; } catch (e) { toast(e); }
 }
 function ask(title, text, yes) {
-  $('#ask-t').textContent = title; $('#ask-p').textContent = text; $('#ask-y').textContent = yes;
+  $('#ask-t').textContent = title; $('#ask-p').textContent = text; $('#ask-y span').textContent = yes;
   $('#ask').showModal();
   return new Promise(r => {
     const end = v => { $('#ask').onclose = null; $('#ask').close(); r(v); };
@@ -51,17 +51,16 @@ const oct = p => `<div class="oct" role="img" aria-label="${tx`Готово ${p}
 const options = (list, v) => list.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('');
 const pct = s => { const all = s.total - s.skipped; return all ? Math.floor(s.done / all * 100) : 0; };
 const chips = (name, list, v) => `<div class="chips">${list.map(([k, n]) => `<button data-${name}="${k}" aria-pressed="${k === v}">${n}</button>`).join('')}</div>`;
+/** Фильтры и разделы: [ключ, название, значок, число]. Без числа счётчика нет. */
+const pills = (name, list, v) => `<div class="filt" role="group">${list.map(([k, n, i, c]) => `<button data-${name}="${k}" aria-pressed="${k === v}">${ic(i)}${n}${c === undefined ? '' : `<i class="n">${num(c)}</i>`}</button>`).join('')}</div>`;
+/** Обновить числа на фильтрах, не перерисовывая их. */
+function pillsCount(name, counts) {
+  for (const [k, c] of Object.entries(counts)) { const i = $(`#main .filt [data-${name}="${k}"] i`), t = num(c); if (i && i.textContent !== t) i.textContent = t; }
+}
 const bar100 = p => `<div class="line"><i style="width:${p}%"></i></div>`;
 
 /* ── Шапка окна ── */
 const icon = d => `<svg viewBox="0 0 11 11" aria-hidden="true"><path d="${d}"/></svg>`;
-/** Значки 16 на 16, одной линией: рядом с подписью, а не вместо неё. */
-const ICONS = {
-  games: 'M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z', home: 'M2 13h12M3.5 10.5v-3M6.5 10.5v-6M9.5 10.5V6M12.5 10.5V3', text: 'M1.5 3h7M5 1.5V3M7 3c-.6 3-2.6 5-5 6M3.2 5c.8 1.8 2.2 3 4 3.8M7.5 14.5L11 6.5l3.5 8M8.7 12h4.6',
-  cheats: 'M2 4h6M12 4h2M2 8h2M8 8h6M2 12h7M13 12h1M10 2.2v3.6M6 6.2v3.6M11 10.2v3.6', map: 'M1.5 4L6 2l4 2 4.5-2v10L10 14l-4-2-4.5 2zM6 2v10M10 4v10', files: 'M1.5 13V3h4.5l1.5 2h7v8z', guard: 'M8 1.5l5.5 2v4c0 3.5-2.3 5.8-5.5 7-3.2-1.2-5.5-3.5-5.5-7v-4zM5.5 8l2 2 3.2-3.7',
-  pics: 'M2 3h12v10H2zM2 11l3.5-3.5 3 3 2-2L14 12M10.5 5.5h.01', words: 'M3 2.5h8.5a1.5 1.5 0 011.5 1.5v9.5H4.5A1.5 1.5 0 013 12zM3 12a1.5 1.5 0 011.5-1.5H13M6 5.5h4', zoom: 'M7 2.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM10.3 10.3L14 14M5 7h4M7 5v4', saves: 'M2 2h9.5L14 4.5V14H2zM5 2v4h5V2M4.5 14V9.5h7V14', play: 'M4 2.5l9 5.5-9 5.5z', stop: 'M3.5 3.5h9v9h-9z', settings: 'M8 1.5l5.6 3.2v6.6L8 14.5l-5.6-3.2V4.7zM8 5.7a2.3 2.3 0 100 4.6 2.3 2.3 0 000-4.6z'
-};
-const ic = k => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`;
 /* Масштаб. Хранится выбор человека, а на деле крупнее не становится, чем позволяет окно:
    иначе в маленьком окне кнопки уехали бы за край. */
 const ZOOMS = [80, 90, 100, 110, 125, 150, 175, 200];
@@ -100,19 +99,27 @@ function shortName(s, max = 40) {
   const all = [...s];
   return all.length > max ? all.slice(0, max - 1).join('').trimEnd() + '…' : s;
 }
-function capbar(title, act = '', tabs = '', p = 100, back = !!id) {
-  capbar.args = [title, act, tabs, p, back];
-  const html = `${back ? `<button id="toall" data-a="home">${ic('games')}${tx`Все игры`}</button>` : ''}<div id="logo" data-tauri-drag-region title="${esc(title)}">${oct(p)}<span>${esc(shortName(title))}</span></div>${tabs}<div class="drag" data-tauri-drag-region></div><div class="act">${upButton()}${act}<button id="zoom" data-a="zoom" aria-haspopup="menu" title="${tx`Масштаб окна`}" aria-label="${tx`Масштаб окна`}">${ic('zoom')}<b class="n">${Z.now}%</b></button></div>
-    <button class="win" data-a="min" aria-label="${tx`Свернуть`}">${icon('M1 6h9')}</button><button class="win" data-a="max" aria-label="${tx`Развернуть`}">${icon('M1.5 1.5h8v8h-8z')}</button><button class="win x" data-a="close" aria-label="${tx`Закрыть`}">${icon('M1 1l9 9M10 1l-9 9')}</button>`;
+/** Экран поверх вкладок: настройки, проверка. Словарь и персонажи игры открываются внутри вкладки «Перевод». */
+const inside = () => !!id && (shape !== 'settings' || CAST.on || LEX.on && LEX.back === 'game');
+/** back: [атрибут кнопки, подпись] или null на главном экране. */
+function capbar(title, act = '', tabs = '', back = null) {
+  capbar.args = [title, act, tabs, back];
+  const html = `<div class="cap">${back ? `<button id="toall" ${back[0]}>${ic('back')}${back[1]}</button>` : ''}<div id="logo" data-tauri-drag-region title="${esc(title)}">${tabs ? '' : oct(100)}<strong>${esc(shortName(title))}</strong></div><div class="act">${act}${upButton()}${shape === 'settings' && !inside() ? '' : `<button class="quiet gear" data-a="settings" title="${tx`Настройки`}" aria-label="${tx`Настройки`}">${ic('settings')}</button>`}<button id="zoom" data-a="zoom" aria-haspopup="menu" title="${tx`Масштаб окна`}" aria-label="${tx`Масштаб окна`}">${ic('zoom')}<b class="n">${Z.now}%</b></button></div>
+    <button class="win" data-a="min" aria-label="${tx`Свернуть`}">${icon('M1 6h9')}</button><button class="win" data-a="max" aria-label="${tx`Развернуть`}">${icon('M1.5 1.5h8v8h-8z')}</button><button class="win x" data-a="close" aria-label="${tx`Закрыть`}">${icon('M1 1l9 9M10 1l-9 9')}</button></div>${tabs}`;
   if (capbar.last !== html) { capbar.last = html; $('#head').innerHTML = html; }
 }
 const win = () => window.__TAURI__.window.getCurrentWindow();
 const hint = t => { const h = $('#hint'); if (h && h.textContent !== t) h.textContent = t; };
+/** Вкладки одного смысла стоят рядом: перевод, сама игра, её файлы. */
+const GROUPS = [['home'], ['text', 'pics'], ['cheats', 'saves', 'map'], ['files', 'guard']];
+const playButton = (cls = 'go') => `<button class="${cls}" data-a="play" ${st.running ? 'disabled' : ''}>${ic('play')}${tx`Играть`}</button>`;
 function head() {
-  const [cls, text] = st.connected ? ['on', tx`Игра на связи`] : st.running ? ['wait', tx`Игра запускается`] : ['', tx`Игра не запущена`], p = pct(st.stats);
-  capbar(st.title || game.name, `<span class="dot s ${cls}">${text}</span><button class="go" data-a="play" ${st.running ? 'disabled' : ''}>${ic('play')}${tx`Играть`}</button><button data-a="settings">${ic('settings')}${tx`Настройки`}</button>`,
-    `<div class="tabs" role="tablist">${TABS[game.engine].map(t => `<button role="tab" data-tab="${t}" aria-selected="${t === tab}">${ic(t)}${TITLES[t]}</button>`).join('')}</div>`, p);
-  const s = st.stats, html = `<span>${esc(told(game.label))}</span><span class="n">${tx`Переведено ${num(s.done)} из ${num(s.total - s.skipped)} (${p}%)`}</span>${st.busy ? `${bar100(p)}<span>${st.service ? tx`Переводит ${told(st.service)}` : tx`Переводим`}</span><button class="link" data-a="stop">${tx`Остановить`}</button>` : ''}${st.hidden ? `<span class="warn">${tx`Перевод убран из игры`}</span>` : ''}`;
+  const [cls, text] = st.connected ? ['on', tx`Игра на связи`] : st.running ? ['wait', tx`Игра запускается`] : ['', tx`Игра не запущена`], p = pct(st.stats), have = TABS[game.engine];
+  const one = t => `<button role="tab" data-tab="${t}" aria-selected="${t === tab}">${ic(t)}${TITLES[t]}${t === 'text' && CNT.bad ? `<sup title="${tx`Подозрительные строки`}">${num(CNT.bad)}</sup>` : ''}</button>`;
+  // На «Обзоре» своя большая кнопка «Играть»
+  capbar(st.title || game.name, `<span class="dot s ${cls}">${text}</span>${tab === 'home' ? '' : playButton()}`,
+    `<div class="tabs" role="tablist">${GROUPS.map(g => g.filter(t => have.includes(t)).map(one).join('')).filter(Boolean).join('<hr aria-hidden="true">')}</div>`, ['data-a="home"', tx`Все игры`]);
+  const s = st.stats, html = `<span>${esc(told(game.label))}</span><span class="n">${tx`Переведено ${num(s.done)} из ${num(s.total - s.skipped)} (${p}%)`}</span>${st.busy ? `${bar100(p)}<span>${st.service ? tx`Переводит ${told(st.service)}` : tx`Переводим`}</span><button class="link" data-a="stop">${ic('stop')}${tx`Остановить`}</button>` : ''}${st.hidden ? `<span class="warn">${tx`Перевод убран из игры`}</span>` : ''}`;
   let f = $('#foot');
   if (!$('#hint')) { f.innerHTML = '<div id="fs" style="display:flex;gap:16px;align-items:center"></div><span id="hint"></span>'; head.foot = ''; }
   if (head.foot !== html) { head.foot = html; $('#fs').innerHTML = html; }
@@ -124,23 +131,29 @@ function appMenu() {
 }
 
 /* ── Главное меню ── */
+const HUES = { rpgmaker: '#8fd0ff', renpy: '#ffb3cf', godot: '#a9e5c8', unity: '#d5c5ff', wolf: '#ffd08a', twine: '#f5b3a4', tyrano: '#ffe59a', rgss: '#93e3ee', rm2k: '#c3dd94', kirikiri: '#e6b8f2' };
 async function home() {
   if (!await leave()) return;
+  subOff();
   I.ev = null; id = game = st = null; shape = 'lib';
   clearTimeout(timer);
-  capbar('OctopusBridge', `<button data-a="settings">${ic('settings')}${tx`Настройки`}</button>`);
+  capbar('OctopusBridge');
   $('#foot').innerHTML = `<span>${tx`Игру можно бросить прямо в это окно`}</span>`;
   const list = await run('library') || [];
-  if (id) return;
-  const gone = list.filter(g => g.gone).length;
-  $('#main').innerHTML = `<div class="home"><section class="drop">${oct(100)}<h1>${tx`Перетащите сюда игру`}</h1><p class="mist">${tx`Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine: движок определится сам.`}</p><button class="go big" data-a="folder">${ic('files')}${tx`Выбрать папку игры`}</button><button class="link" data-a="file">${tx`Выбрать exe или html`}</button><p class="mist s">${tx`Программа не знает движок игры?`} <button class="link s" data-scr="open">${tx`Перевести с экрана`}</button></p></section><section class="pane"><div class="bar"><h2>${tx`Мои игры`}</h2><span class="mist s">${list.length || ''}</span>${gone ? `<button id="clean" style="margin-left:auto">${tx`Убрать удалённые: ${num(gone)}`}</button>` : ''}</div><div id="g"></div></section></div>`;
+  if (id || shape !== 'lib') return;
+  const gone = list.filter(g => g.gone).length, last = list.find(g => g.id === localStorage.getItem('last') && !g.missing), left = g => g.stats.fresh + g.stats.broken;
+  $('#main').innerHTML = `<div class="lib"><div class="libl">${last ? `<div class="last">${oct(pct(last.stats))}<div><span class="s">${tx`Вы остановились здесь`}</span><h1 title="${esc(last.name)}">${esc(last.name)}</h1>${bar100(pct(last.stats))}<span class="s n">${last.stats.done ? tx`Переведено ${pct(last.stats)}%, осталось строк: ${num(left(last))}` : tx`Ещё не переведена`}</span></div><button class="go big" data-open="${esc(last.id)}">${ic('open')}${tx`Открыть`}</button></div>` : ''}
+    <div class="row"><h2>${tx`Мои игры`}</h2><span class="mist s n">${list.length || ''}</span><span class="grow"></span>${gone ? `<button class="quiet" id="clean">${ic('trash')}${tx`Убрать удалённые: ${num(gone)}`}</button>` : ''}</div><div id="g"></div></div>
+    <div class="drop"><section class="zone">${ic('files')}<h2>${tx`Перетащите сюда игру`}</h2><p class="mist s">${tx`Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine: движок определится сам.`}</p><button class="go" data-a="folder">${ic('files')}${tx`Выбрать папку`}</button><button class="link" data-a="file">${ic('exe')}${tx`Выбрать exe или html`}</button></section>
+    <section class="alt"><h3>${tx`Движок не подошёл?`}</h3><p class="mist s">${tx`Программа прочитает текст прямо с экрана и покажет перевод поверх игры.`}</p><button data-scr="open">${ic('screen')}${tx`Перевести с экрана`}</button></section></div></div>`;
   const forget = async g => { if (await ask(tx`Убрать «${g.name}» из списка?`, tx`Файлы игры и перевод останутся на месте.`, tx`Убрать из списка`) && await run('forget', { id: g.id }) !== undefined) home(); };
   if (gone) $('#clean').onclick = async () => { if (await ask(tx`Убрать удалённые игры из списка?`, tx`Их файлов на диске уже нет: ${num(gone)}. Остальные игры останутся в списке.`, tx`Убрать`) && await run('clean') !== undefined) home(); };
-  const play = async g => { await openGame(g.id); if (id === g.id) A.play(); };
-  grid($('#g'), 'games', [{ t: tx`Игра`, w: 'minmax(0,2fr)', k: 'name', html: g => `<b title="${esc(g.name)}">${esc(g.name)}</b>` }, { t: tx`Движок`, w: 'minmax(0,1fr)', get: g => told(g.label), cls: 'mist' }, { t: tx`Перевод`, w: '200px', get: g => pct(g.stats), html: g => g.missing ? `<span class="warn">${tx`Файлы не найдены`}</span>` : g.stats.done ? `${bar100(pct(g.stats))}<span class="n">${pct(g.stats)}%</span>` : `<span class="mist">${tx`Нет`}</span>` }, { t: '', w: '96px', fixed: true, html: g => `<button class="link" data-open="${esc(g.id)}">${tx`Открыть`}</button>` }], list, {
-    empty: tx`Пока пусто. Добавьте первую игру, и она появится здесь.`, open: g => openGame(g.id), menu: g => [[tx`Открыть`, () => openGame(g.id)], [tx`Играть`, () => play(g), { off: g.missing }], [tx`Открыть папку`, () => run('show_folder', { id: g.id }), { off: g.missing }], '-', [tx`Убрать из списка`, () => forget(g)]]
+  grid($('#g'), 'games', [{ t: tx`Игра`, w: 'minmax(0,2fr)', k: 'name', html: g => `<b title="${esc(g.name)}">${esc(g.name)}</b>` }, { t: tx`Движок`, w: '170px', get: g => told(g.label), html: g => `<span class="eng" style="--c:${HUES[g.engine]}">${esc(told(g.label))}</span>` }, { t: tx`Перевод`, w: 'minmax(120px,1fr)', get: g => pct(g.stats), html: g => g.missing ? `<span class="warn">${tx`Файлы не найдены`}</span>` : g.stats.done ? `${bar100(pct(g.stats))}<span class="n">${pct(g.stats)}%</span>` : `<span class="mist">${tx`Ещё не начат`}</span>` }, { t: '', w: '132px', fixed: true, html: g => !g.missing && playable(g.stats) ? `<button class="go" data-quick="${esc(g.id)}">${ic('play')}${tx`Играть`}</button>` : `<button data-open="${esc(g.id)}">${ic('open')}${tx`Открыть`}</button>` }], list, {
+    empty: tx`Пока пусто. Добавьте первую игру, и она появится здесь.`, open: g => openGame(g.id), menu: g => [[tx`Открыть`, () => openGame(g.id)], [tx`Играть`, () => quick(g.id), { off: g.missing }], [tx`Открыть папку`, () => run('show_folder', { id: g.id }), { off: g.missing }], '-', [tx`Убрать из списка`, () => forget(g)]]
   });
 }
+/** Играть прямо из списка. */
+async function quick(v) { await openGame(v); if (id === v) A.play(); }
 async function add(path) {
   if (!await leave()) return;
   const v = await run('add', { path });
@@ -149,6 +162,10 @@ async function add(path) {
 async function openGame(v) {
   const g = await run('open', { id: v });
   if (!g) return;
+  subOff();
+  localStorage.setItem('last', v);
+  Object.assign(CNT, { ver: 0, sig: '', at: 0, edited: 0, bad: 0 });
+  Object.assign(LEX, { g: null, game: [], found: [] });
   id = v; game = g; tab = 'home'; cheat = 'main'; find = kindOf = ''; shape = ''; head.foot = ''; $('#foot').innerHTML = '';
   // Всё, что относилось к прошлой игре
   N = structuredClone(NAMES0); I.ev = null; I.sent = ''; I.tr.clear(); seenVals.clear();
@@ -162,7 +179,7 @@ async function openGame(v) {
   await tick();
   if (st && !st.busy && (!st.stats.total || st.stale)) {
     // Сразу показываем, сколько в игре текста. После обновления программы ищем заново
-    if (await run('scan', { id: v }) !== undefined && id === v) { shape = ''; tick(); }
+    if (await run('scan', { id: v }) !== undefined && id === v) { shape = ''; LEX.g = null; tick(); }
   }
 }
 async function loadNames() {
@@ -172,19 +189,43 @@ async function loadNames() {
 async function openTab(t) {
   if (t === tab && shape !== 'settings' || !await leave()) return;
   if (tab === 'cheats' && game.engine === 'rpgmaker' || t === 'map') loadNames();
+  subOff();
   tab = t; find = kindOf = ''; shape = ''; hint('');
   if (t === 'map') { I.ev = null; I.sent = ''; }
   tick();
 }
 
+/** Закрыть то, что открыто поверх вкладок. */
+const subOff = () => { LEX.on = CAST.on = DOC.on = SCR.on = false; };
+
 /* ── Опрос программы ── */
+/** Исправленные и подозрительные строки считаются отдельно: проверка каждой строки не быстрая. */
+const CNT = { ver: 0, sig: '', at: 0, busy: false, edited: 0, bad: 0 };
+function countsLook() {
+  const sig = [id, CNT.ver, JSON.stringify(st.stats)].join(), mine = id, from = Date.now();
+  if (CNT.busy || CNT.sig === sig || from < CNT.at) return;
+  CNT.busy = true;
+  call('counts', { id }).then(r => { if (id === mine) { [CNT.edited, CNT.bad] = r; CNT.sig = sig; } }, () => {}).finally(() => {
+    CNT.busy = false;
+    // Чем дольше считали, тем реже спрашиваем: на проверку уходит не больше десятой части времени
+    CNT.at = Date.now() + Math.max(1000, (Date.now() - from) * 10);
+    if (id === mine && st && inside()) { head(); draw(); }
+  });
+}
+/** Имена, найденные в игре: их число видно на «Обзоре». Ищем один раз, когда всё остальное уже показано. */
+function termsLook() {
+  if (LEX.g === id || LEX.on || st.busy || !st.stats.total) return;
+  const mine = LEX.g = id;
+  setTimeout(async () => { if (id !== mine || LEX.on) return; await lexLoad(); if (id === mine && st) draw(); }, 1200);
+}
 async function tick() {
   clearTimeout(timer);
-  if (!id || shape === 'settings') return;
+  if (!inside()) return;
   const mine = id, want = { cheats: cheat, map: 'map', saves: game.engine === 'twine' ? 'saves' : '' }[tab] || '';
-  try { const s = await call('status', { id, want }); if (mine !== id || shape === 'settings') return; st = s; sensorsWatch(); } catch (e) { toast(e); I.ev = null; return home(); }
+  try { const s = await call('status', { id, want }); if (mine !== id || !inside()) return; st = s; sensorsWatch(); } catch (e) { toast(e); I.ev = null; return home(); }
   head();
   draw();
+  countsLook(); termsLook();
   clearTimeout(timer);
   timer = setTimeout(tick, st.busy || st.running ? 400 : 1500);
 }
@@ -197,9 +238,22 @@ function draw() {
 function paint(key, html) {
   if (shape === key) return false;
   shape = key;
-  $('#main').innerHTML = html;
+  repaint(html);
   return true;
 }
+/** Новая разметка на том же месте: прокрутка и кнопка в фокусе остаются, как были. */
+function repaint(html) {
+  const m = $('#main'), was = new Map([...m.querySelectorAll('[data-keep]')].map(b => [b.dataset.keep, b.scrollTop]));
+  const sign = e => e.tagName + e.id + JSON.stringify({ ...e.dataset }), f = m.contains(document.activeElement) ? sign(document.activeElement) : '';
+  m.innerHTML = html;
+  const same = [...m.querySelectorAll('[data-keep]')].filter(b => was.has(b.dataset.keep));
+  same.forEach(b => { b.scrollTop = was.get(b.dataset.keep); });
+  if (f && same.length) [...m.querySelectorAll('button,input,select,summary')].find(e => sign(e) === f)?.focus({ preventScroll: true });
+}
+/** Что развёрнуто: помним, пока открыта программа. */
+const FOLD = { run: true, keep: false, ai: false };
+const fold = (k, title, body) => `<details data-fold="${k}" ${FOLD[k] ? 'open' : ''}><summary>${title}</summary><div class="set">${body}</div></details>`;
+document.addEventListener('toggle', e => { const k = e.target.dataset?.fold; if (k) FOLD[k] = e.target.open; }, true);
 
 /* ── Обзор ── */
 /** Языки, которые вложил сам автор: переводить хватит с одного. */
@@ -233,22 +287,30 @@ const OLD = ['wolf', 'rm2k', 'rgss', 'kirikiri'];
 const PAGES = [['', tx`Авто`], ['off', tx`Как в моей Windows`], ['ja', tx`Японский`], ['ru', tx`Русский`], ['zh', tx`Китайский`], ['ko', tx`Корейский`], ['en', tx`Английский`]];
 function overview() {
   const s = st.stats, p = pct(s), left = s.fresh + s.broken, ready = playable(s), full = ready && !left;
-  const key = 'home' + JSON.stringify([st.busy, st.busy || s, st.error, st.hidden, st.running, st.mouse, st.locale, cfg.windowed, cfg.target, cfg.provider, G, guardLine()]);
-  if (paint(key, `<div class="split"><div class="side pad">${oct(p)}<h1 id="pc" class="n"></h1><p class="s" id="cn"></p>
-    ${st.error ? `<div class="note s">${esc(told(st.error))}<br><button class="link s" data-doc="open">${tx`Почему не работает?`}</button></div>` : ''}
-    ${G.list.length > 1 ? `<label class="f">${tx`Язык игры, с которого переводим`}<select data-from ${st.busy || st.running || G.busy ? 'disabled' : ''}>${options(G.list.map(l => [l.code, esc(told(l.name))]), G.from)}</select></label><p class="mist s">${madeByAuthor() ? tx`Этот перевод уже сделал автор игры, и программа включит его. Переведём только то, что он пропустил.` : tx`Автор вложил несколько языков. Игра будет показывать выбранный, остальные не трогаем.`}</p>` : ''}
-    <div class="pick"><label class="f">${tx`Перевести на`}<select data-set="target" ${st.busy ? 'disabled' : ''}>${options(LANGS, cfg.target)}</select></label><label class="f">${tx`Переводчик`}<select data-set="provider" ${st.busy ? 'disabled' : ''}>${options(ENGINES, cfg.provider)}</select></label></div>
-    ${['renpy', 'godot', 'unity'].includes(game.engine) ? `<label class="f">${tx`Шрифт в игре`}<select data-font ${st.running ? 'disabled' : ''}>${options([...FONTS, ...(G.font?.startsWith('font.') ? [[G.font, tx`Свой файл`]] : []), ...(game.engine === 'unity' ? [] : [['own', G.font?.startsWith('font.') ? tx`Выбрать другой файл…` : tx`Выбрать свой файл…`]])], G.font || '')}</select></label>` : ''}${cfg.provider === 'ai' ? `<div><button class="link" data-a="settings">${tx`Выбрать сервис и модель ИИ`}</button></div>` : ''}
-    ${st.busy ? `<button class="big" data-a="stop">${ic('stop')}${tx`Остановить перевод`}</button>` : ready ? `<button class="go big" data-a="play" ${st.running ? 'disabled' : ''}>${ic('play')}${tx`Играть`}</button>` : `<button class="go big" data-a="translate">${ic('text')}${s.done ? tx`Продолжить перевод` : tx`Перевести игру`}</button>`}
-    ${['twine', 'rgss', 'kirikiri'].includes(game.engine) ? '' : `<label class="chk"><input type="checkbox" data-set="windowed" ${cfg.windowed ? 'checked' : ''}>${tx`Открывать игры в окне, а не на весь экран`}</label>`}${game.engine === 'wolf' ? `<label class="chk"><input type="checkbox" data-mouse ${st.mouse ? 'checked' : ''} ${st.running || st.busy ? 'disabled' : ''}>${tx`Мышь: листать текст и выбирать ответы`}</label>` : ''}
-    ${OLD.includes(game.engine) ? `<label class="f">${tx`Язык Windows для этой игры`}<select data-locale ${st.running ? 'disabled' : ''}>${options(PAGES, st.locale)}</select></label><p class="mist s">${tx`Нужен, если вместо букв значки. Меняется только для самой игры, Windows остаётся прежней.`}</p>` : ''}
-    ${game.engine === 'wolf' ? `<p class="mist s">${tx`Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет.`}</p>` : ''}
-    ${game.engine === 'rm2k' ? `<p class="mist s">${tx`Поддержка новая, на настоящих играх ещё не проверена. Перевод записывается в файлы игры, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет.`}</p>` : ''}
-    ${game.engine === 'kirikiri' ? `<p class="mist s">${tx`Поддержка новая, на настоящих играх ещё не проверена. Перевод лежит в отдельном архиве рядом с игрой и убирается одной кнопкой. Меню движка, читы и перевод на ходу здесь недоступны.`}</p>` : ''}
-    ${game.engine === 'unity' && game.label.endsWith('IL2CPP') ? `<p class="mist s">${tx`Сборка IL2CPP: поддержка пробная, на настоящих играх ещё не проверена.`}</p>` : ''}
-    <div class="row">${s.done && !st.busy ? `<button data-a="translate">${ready && left ? tx`Доперевести строки: ${num(left)}` : tx`Поискать новый текст`}</button>` : ''}${game.engine === 'twine' ? (s.done ? `<button data-a="export">${tx`Сохранить отдельной игрой`}</button>` : '') : s.done ? `<button data-a="${st.hidden ? 'show' : 'hide'}">${st.hidden ? tx`Вернуть перевод в игру` : tx`Убрать перевод из игры`}</button>` : ''}<button data-a="reveal">${ic('files')}${tx`Папка игры`}</button></div><div><button class="link" data-doc="open">${tx`Почему не работает?`}</button></div>${guardLine()}</div>
-    <div class="pane grow"><div class="bar"><h2>${tx`Где в игре текст`}</h2><span class="mist s">${tx`Двойной щелчок открывает строки этого места`}</span><span class="grow"></span>${s.skipped ? `<button data-filter-open="skip">${tx`Служебные строки: ${num(s.skipped)}`}</button>` : ''}</div><div id="g"></div></div></div>`)) overview.at = 0;
-  $('#main .oct').style.setProperty('--p', p);
+  const e = game.engine, quiet = `<p class="mist s">`;
+  const key = 'home' + JSON.stringify([st.busy, st.busy || s, st.error, st.hidden, st.running, st.mouse, st.locale, cfg.windowed, cfg.target, cfg.source, cfg.provider, G]);
+  const start = (['twine', 'rgss', 'kirikiri'].includes(e) ? '' : `<label class="chk"><input type="checkbox" data-set="windowed" ${cfg.windowed ? 'checked' : ''}>${tx`Открывать игры в окне, а не на весь экран`}</label>`)
+    + (e === 'wolf' ? `<label class="chk"><input type="checkbox" data-mouse ${st.mouse ? 'checked' : ''} ${st.running || st.busy ? 'disabled' : ''}>${tx`Мышь: листать текст и выбирать ответы`}</label>` : '')
+    + (OLD.includes(e) ? `<label class="f">${tx`Язык Windows для этой игры`}<select data-locale ${st.running ? 'disabled' : ''}>${options(PAGES, st.locale)}</select></label>${quiet}${tx`Нужен, если вместо букв значки. Меняется только для самой игры, Windows остаётся прежней.`}</p>` : '');
+  const note = e === 'wolf' ? tx`Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет.`
+    : e === 'rm2k' ? tx`Поддержка новая, на настоящих играх ещё не проверена. Перевод записывается в файлы игры, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет.`
+    : e === 'kirikiri' ? tx`Поддержка новая, на настоящих играх ещё не проверена. Перевод лежит в отдельном архиве рядом с игрой и убирается одной кнопкой. Меню движка, читы и перевод на ходу здесь недоступны.`
+    : e === 'unity' && game.label.endsWith('IL2CPP') ? tx`Сборка IL2CPP: поддержка пробная, на настоящих играх ещё не проверена.` : '';
+  const act = st.busy ? `${playButton('go big')}<button class="quiet" data-a="stop">${ic('stop')}${tx`Остановить перевод`}</button>`
+    : ready ? `${playButton('go big')}<button class="quiet" data-a="translate">${ic(left ? 'text' : 'again')}${left ? tx`Доперевести строки: ${num(left)}` : tx`Поискать новый текст`}</button>`
+    : `<button class="go big" data-a="translate">${ic('text')}${s.done ? tx`Продолжить перевод` : tx`Перевести игру`}</button>${playButton('quiet')}`;
+  if (paint(key, `<div class="view"><div class="sea ${st.busy ? 'busy' : ''}" id="sea"><div class="water"></div>${oct(p)}<div class="txt"><h1 id="pc" class="n"></h1><p id="cn"></p></div><div class="do">${act}</div></div>
+    <div class="ovw"><div class="ovl" data-keep="ovl">${st.error ? `<div class="note s">${esc(told(st.error))}<br><button class="link s" data-doc="open">${ic('help')}${tx`Почему не работает?`}</button></div>` : ''}<div class="todo" id="todo"></div>
+      <div class="row"><h2>${tx`Где в игре текст`}</h2><span class="mist s">${tx`Двойной щелчок открывает строки этого места`}</span><span class="grow"></span>${s.skipped ? `<button class="link s" data-filter-open="skip">${ic('gear')}${tx`Служебные строки: ${num(s.skipped)}`}</button>` : ''}</div><div id="g"></div></div>
+    <div class="panel" data-keep="panel"><div class="set"><h2>${tx`Перевод`}</h2><div class="pick">${G.list.length > 1 ? `<label class="f">${tx`С языка`}<select data-from ${st.busy || st.running || G.busy ? 'disabled' : ''}>${options(G.list.map(l => [l.code, esc(told(l.name))]), G.from)}</select></label>` : `<label class="f">${tx`С языка`}<select data-set="source" ${st.busy ? 'disabled' : ''}>${options(SOURCES, cfg.source)}</select></label>`}<label class="f">${tx`На язык`}<select data-set="target" ${st.busy ? 'disabled' : ''}>${options(LANGS, cfg.target)}</select></label></div>
+      ${G.list.length > 1 ? `${quiet}${madeByAuthor() ? tx`Этот перевод уже сделал автор игры, и программа включит его. Переведём только то, что он пропустил.` : tx`Автор вложил несколько языков. Игра будет показывать выбранный, остальные не трогаем.`}</p>` : ''}
+      <label class="f">${tx`Переводчик`}<select data-set="provider" ${st.busy ? 'disabled' : ''}>${options(ENGINES, cfg.provider)}</select></label>${cfg.provider === 'ai' ? `<div><button class="link" data-sec="ai">${ic('spark')}${tx`Выбрать сервис и модель ИИ`}</button></div>` : ''}
+      ${['renpy', 'godot', 'unity'].includes(e) ? `<label class="f">${tx`Шрифт в игре`}<select data-font ${st.running ? 'disabled' : ''}>${options([...FONTS, ...(G.font?.startsWith('font.') ? [[G.font, tx`Свой файл`]] : []), ...(e === 'unity' ? [] : [['own', G.font?.startsWith('font.') ? tx`Выбрать другой файл…` : tx`Выбрать свой файл…`]])], G.font || '')}</select></label>` : ''}</div>
+      ${note ? `${quiet}${note}</p>` : ''}${start ? fold('run', tx`Запуск игры`, start) : ''}
+      ${fold('keep', tx`Убрать или сохранить`, `<div class="row">${!s.done ? '' : e === 'twine' ? `<button data-a="export">${ic('saves')}${tx`Сохранить отдельной игрой`}</button>` : `<button data-a="${st.hidden ? 'show' : 'hide'}">${ic(st.hidden ? 'check' : 'undo')}${st.hidden ? tx`Вернуть перевод в игру` : tx`Убрать перевод из игры`}</button>`}<button data-a="reveal">${ic('files')}${tx`Папка игры`}</button></div>`)}
+      <button class="quiet" data-doc="open">${ic('help')}${tx`Почему не работает?`}</button></div></div></div>`)) overview.at = 0;
+  $('#sea').style.setProperty('--p', p); $('#sea .oct').style.setProperty('--p', p);
+  todo();
   $('#pc').textContent = st.busy ? tx`Переводим: ${p}%` : full ? tx`Игра переведена` : s.done ? tx`Переведено ${p}%` : s.total ? tx`Ещё не переведена` : tx`Ищем текст`;
   // Без нашего скрипта в игре на ходу ничего не переводится, и обещать этого нельзя
   const mute = ['wolf', 'rm2k', 'kirikiri'].includes(game.engine);
@@ -263,23 +325,41 @@ function overview() {
     call('places', { id }).then(r => { if (id === mine) { overview.of = id; overview.list = r.map(([name, n, done]) => ({ id: name, name: placed(name) || tx`Без места`, n, done, p: Math.floor(done / n * 100) })); list(overview.list); } }, () => {});
   }
 }
+/** То, что ждёт решения человека. Обновляется отдельно, чтобы таблица рядом не прыгала. */
+function todo() {
+  const row = (cls, i, text, btn) => `<div><span class="${cls}">${ic(i)}</span><p>${text}</p>${btn}</div>`, found = lexFound().length, g = guardLine(), el = $('#todo');
+  const html = (st.hidden ? row('warn', 'undo', tx`Перевод убран из игры`, `<button class="link" data-a="show">${ic('check')}${tx`Вернуть`}</button>`) : '')
+    + (CNT.bad ? row('warn', 'alert', tx`Подозрительных строк: ${num(CNT.bad)}`, `<button class="link" data-filter-open="bad">${ic('eye')}${tx`Посмотреть`}</button>`) : '')
+    + (found ? row('mist', 'words', tx`Найдено имён и названий: ${num(found)}`, `<button class="link" data-lexopen="found">${ic('plus')}${tx`Добавить в словарь`}</button>`) : '')
+    + (g ? row(g[0], 'guard', g[1], `<button class="link" data-tab="guard">${ic('eye')}${tx`Подробнее`}</button>`) : '');
+  el.hidden = !html;
+  if (el._h !== html) el.innerHTML = el._h = html;
+}
 function showPlace(name) { Object.assign(T, { place: name, q: '', f: 'all' }); openTab('text'); }
 
 /* ── Таблица перевода ── */
 const T = { q: '', f: 'all', place: '', total: 0, rows: new Map(), cur: null, gen: 0, busy: new Set() };
-const TCOLS = [{ t: NO, w: '62px', num: true, cls: 'mist', html: (x, n) => `<span>${n + 1}</span>` }, { t: tx`Оригинал`, k: 'src' }, { t: tx`Перевод`, k: 'tr', area: true, keep: true, set: saveRow }, { t: tx`Место`, w: '150px', get: x => placed(x.place), cls: 'mist' }, { t: tx`Статус`, w: '150px', html: x => x.flaw ? told(x.flaw) : STATUS[x.status], cls: x => x.flaw ? 'warn' : x.status }];
+const TCOLS = [{ t: NO, w: '62px', num: true, cls: 'mist', html: (x, n) => `<span>${n + 1}</span>` }, { t: tx`Оригинал`, k: 'src' }, { t: tx`Перевод`, k: 'tr', area: true, keep: true, set: saveRow }, { t: tx`Место`, w: '150px', get: x => placed(x.place), cls: 'mist' }, { t: tx`Статус`, w: '190px', html: x => `<span class="st ${x.flaw ? 'bad' : x.status}">${x.flaw ? esc(told(x.flaw)) : STATUS[x.status]}</span>` }];
+const FILTERS = () => { const s = st.stats; return [['all', tx`Все`, 'list', s.total], ['new', tx`Без перевода`, 'wait', s.fresh + s.broken], ['done', tx`Готовые`, 'check', s.done], ['edited', tx`Исправленные`, 'pen', CNT.edited], ['bad', tx`Подозрительные`, 'alert', CNT.bad], ['skip', tx`Служебные`, 'gear', s.skipped]]; };
 function sheet() {
-  if (paint('text', `<div class="view"><div class="bar"><input id="q" type="search" aria-label="${tx`Поиск по строкам`}" placeholder="${tx`Найти в оригинале и переводе`}">${chips('f', [['all', tx`Все`], ['new', tx`Без перевода`], ['done', tx`Готовые`], ['edited', tx`Исправленные`], ['bad', tx`Подозрительные`], ['skip', tx`Служебные`]], T.f)}<button data-bad id="again">${tx`Перевести заново`}</button><button data-place id="pl"></button><span class="mist s n" id="count"></span><span class="grow"></span><button data-rep="bar" aria-pressed="${R.on}">${tx`Заменить`}</button><button data-rep="share" aria-haspopup="menu">${tx`Обмен`}</button><button data-cast="open">${tx`Персонажи`}</button><button data-lexopen="game">${ic('words')}${tx`Словарь`}</button></div><div class="bar" id="rep" hidden></div><div id="g"></div><div class="full" id="full"></div></div>`)) {
-    $('#q').value = T.q;
+  if (paint('text', `<div class="view"><div class="bar"><input id="q" type="search" aria-label="${tx`Поиск по строкам`}" placeholder="${tx`Найти в оригинале и переводе`}"><span class="mist s n" id="count"></span><span class="grow"></span><button class="quiet" data-rep="bar" aria-pressed="${R.on}">${ic('swap')}${tx`Заменить`}</button><button data-rep="tools" aria-haspopup="menu">${ic('tools')}${tx`Инструменты`}</button></div><div class="bar" id="rep" hidden></div>
+    <div class="bar" id="fl" style="padding-top:0">${pills('f', FILTERS(), T.f)}<button data-place id="pl"></button></div><div class="tip" id="tip" hidden><span class="grow">${tx`Программа сомневается в этих строках. Другой переводчик может справиться лучше.`}</span><button class="go" data-bad id="again">${ic('again')}${tx`Перевести заново`}</button></div><div id="g"></div><div class="full" id="full"></div></div>`)) {
+    $('#q').value = T.q; full.key = null;
     reload();
   } else if (!$('#g')._g?.edit && T.was !== JSON.stringify(st.stats)) reload(true);
   T.was = JSON.stringify(st.stats);
+  pillsCount('f', Object.fromEntries(FILTERS().map(f => [f[0], f[3]])));
   replaceBar();
 }
+/** Соседи таблицы: каждый со своим пояснением, поэтому списком, а не рядом кнопок. */
+function toolsMenu(b) {
+  const r = b.getBoundingClientRect(), pics = TABS[game.engine].includes('pics');
+  menu(r.right - 340, r.bottom + 4, [[tx`Словарь`, () => lexOpen('game'), { ic: 'words', about: tx`Имена, которые всегда переводятся одинаково` }], [tx`Персонажи`, castOpen, { ic: 'cast', about: tx`Кто говорит и как. Это понимает только ИИ` }], [tx`Перевод картинок`, () => picOpen(), { ic: 'pics', off: !pics, about: pics ? tx`Надписи на кнопках, табличках и меню` : tx`Для этого движка пока не работает` }], [tx`Обмен`, shareAsk, { ic: 'share', about: tx`Сохранить перевод в файл или загрузить чужой` }]]);
+}
 function reload(keep) {
-  T.gen++; T.busy.clear();
+  T.gen++; T.busy.clear(); CNT.ver++;
   if (!keep) { T.rows.clear(); T.cur = null; if ($('#g')._g) $('#g')._g.key = ''; }
-  $('#pl').hidden = !T.place; $('#pl').textContent = `${placed(T.place)} ✕`; $('#pl').title = tx`Показать строки всей игры`;
+  $('#pl').hidden = !T.place; $('#pl').innerHTML = esc(placed(T.place)) + ic('x'); $('#pl').title = tx`Показать строки всей игры`;
   load(true);
   if (R.on) replaceCount();
 }
@@ -305,7 +385,7 @@ function lines() {
   if (!g || g._g?.edit) return;
   grid(g, 'text' + T.f + T.q + T.place, TCOLS, { total: T.total, at: n => T.rows.get(n) }, { more: load, wait: T.busy.size, empty: tx`Таких строк нет.`, select: full, menu: rowActions, cls: () => '' });
   $('#count').textContent = tx`Строк: ${num(T.total)}`;
-  $('#again').hidden = T.f !== 'bad' || !T.total; $('#again').disabled = !!st.busy;
+  $('#tip').hidden = T.f !== 'bad' || !T.total; $('#again').disabled = !!st.busy;
   full(T.rows.get(g._g.cur));
 }
 function rowActions(x) {
@@ -314,50 +394,99 @@ function rowActions(x) {
 async function again1(x) { if (await run('translate_row', { id, row: x.i }) !== undefined) toast(tx`Строка переведена заново`); reload(true); }
 async function saveRow(x, text) {
   const s = await run('edit', { id, row: x.i, text });
-  if (s) { x.tr = text; x.status = s; x.flaw = null; }
+  if (s) { x.tr = text; x.status = s; x.flaw = null; CNT.ver++; }
   if (s === 'broken') toast(tx`В переводе не хватает кодов из оригинала`);
 }
+/** Правка под таблицей. Набранное не стираем, даже если таблица обновилась. */
 function full(x) {
-  const el = $('#full');
-  if (!el) return;
-  const html = x ? `<div><p>${esc(x.src)}</p><p class="mist s">${esc([placed(x.place), x.who].filter(Boolean).join(' · '))}</p></div><div><p>${esc(x.tr)}</p>${x.status === 'broken' ? `<p class="warn s">${tx`Не хватает кодов игры, поэтому в игру строка не попадёт. Верните их из оригинала.`}</p>` : ''}</div>` : `<p class="mist">${tx`Выберите строку. Второй щелчок или Enter открывает правку, Enter ещё раз сохраняет и переходит ниже.`}</p>`;
-  if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+  const el = $('#full'), a = $('#tr');
+  if (!el || a && x && full.x?.i === x.i && a.value !== full.was) return;
+  const key = x ? JSON.stringify([x.i, x.src, x.tr, x.status, x.place, x.who]) : '';
+  full.x = x;
+  if (full.key === key) return;
+  const focus = a && document.activeElement === a;
+  full.key = key; full.was = x?.tr;
+  el.innerHTML = x ? `<div><span class="mist s">${esc([placed(x.place), x.who].filter(Boolean).join(', '))}</span><p class="t">${esc(x.src)}</p></div><div><textarea id="tr" aria-label="${tx`Перевод`}" placeholder="${tx`Впишите перевод`}">${esc(x.tr)}</textarea>${x.status === 'broken' ? `<p class="warn s">${tx`Не хватает кодов игры, поэтому в игру строка не попадёт. Верните их из оригинала.`}</p>` : ''}<div class="row"><button class="go" data-row="save" title="Enter">${ic('check')}${tx`Сохранить`}</button><button class="quiet" data-row="again">${ic('again')}${tx`Перевести заново`}</button></div></div>`
+    : `<p class="mist">${tx`Выберите строку. Второй щелчок или Enter открывает правку, Enter ещё раз сохраняет и переходит ниже.`}</p>`;
+  if (focus && x) { const t = $('#tr'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
 }
+/** Записать набранное под таблицей. next: перейти к следующей строке. */
+async function fullSave(next) {
+  const x = full.x, a = $('#tr');
+  if (!x || !a) return;
+  if (a.value !== full.was) { const v = full.was = a.value; await saveRow(x, v); lines(); }
+  const g = $('#g');
+  if (next && g?._g) { gridSelect(g, g._g.cur + 1); $('#tr')?.focus(); }
+}
+document.addEventListener('keydown', e => {
+  if (e.target.id !== 'tr') return;
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); fullSave(true); }
+  else if (e.key === 'Escape') { e.target.value = full.was; $('#g').focus({ preventScroll: true }); }
+});
 
 /* ── Копии сохранений Twine ── */
 async function saves() {
   if (game.engine !== 'twine') return slotsView();
   const list = await run('saves', { id }) || [];
   if (tab !== 'saves' || shape === 'settings') return;
-  paint('saves' + st.connected, `<div class="view"><div class="bar"><button class="go" data-cmd='{"op":"dump"}' ${st.connected ? '' : 'disabled'}>${tx`Сделать копию`}</button><span class="mist s">${st.connected ? tx`Копия хранит все сохранения игры и лежит в её папке.` : tx`Сначала запустите игру.`}</span></div><div id="g"></div></div>`);
+  paint('saves' + st.connected, `<div class="view"><div class="bar"><button class="go" data-cmd='{"op":"dump"}' ${st.connected ? '' : 'disabled'}>${ic('saves')}${tx`Сделать копию`}</button><span class="mist s">${st.connected ? tx`Копия хранит все сохранения игры и лежит в её папке.` : tx`Сначала запустите игру.`}</span></div><div id="g"></div></div>`);
   const back = async x => { if (await ask(tx`Вернуть эту копию?`, tx`Нынешние сохранения игры будут заменены. Игра перезагрузится.`, tx`Вернуть копию`) && await run('save_restore', { id, name: x.id }) !== undefined) toast(tx`Копия возвращена`); };
   grid($('#g'), 'saves', [{ t: tx`Копия`, get: x => x.id, html: x => `<span>${new Date(x.id * 1000).toLocaleString(LOCALE, { dateStyle: 'long', timeStyle: 'short' })}</span>` }], list.map(s => ({ id: s })), { empty: tx`Копий пока нет.`, open: x => st.connected && back(x), menu: x => [[tx`Вернуть`, () => back(x), { off: !st.connected }]] });
 }
 
 /* ── Настройки ── */
-function settings() {
+const SET = { at: 'tr', hold: 0 };
+/** to: к какому разделу прокрутить. Без него страница остаётся там, где была. */
+function settings(to) {
   clearTimeout(timer);
-  const back = id;
-  LEX.on = CAST.on = DOC.on = SCR.on = false;
+  subOff();
+  const fresh = shape !== 'settings' || !$('#sets');
   shape = 'settings';
-  capbar(tx`Настройки`, `<button class="go" data-a="${back ? 'back' : 'home'}">${tx`Готово`}</button>`);
+  capbar(tx`Настройки`, '', '', [`data-a="${id ? 'back' : 'home'}"`, tx`Назад`]);
   $('#foot').innerHTML = `<span>${tx`Настройки сохраняются сразу`}</span>`;
   const near = isLocal(cfg.ai_url), mine = [...CLOUD, ...LOCAL].find(p => p[1] === cfg.ai_url), list = models.url === cfg.ai_url ? models.list : [];
-  const set = l => `<div class="chips wrap">${l.map(p => `<button data-ai="${p[1]}" aria-pressed="${p[1] === cfg.ai_url}">${p[0]}</button>`).join('')}</div>`;
-  const known = list.includes(cfg.ai_model) ? list : [cfg.ai_model, ...list];
-  $('#main').innerHTML = `<div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(270px,1fr))">
-    <section><h2>${tx`Перевод`}</h2><label class="f">${tx`С какого языка`}<select data-set="source">${options(SOURCES, cfg.source)}</select></label><label class="f">${tx`На какой язык`}<select data-set="target">${options(LANGS, cfg.target)}</select></label><label class="f">${tx`Переводчик`}<select data-set="provider">${options(ENGINES, cfg.provider)}</select></label><p class="mist s">${tx`«Авто» перебирает Google, Яндекс и Bing: если один просит подождать, переводит следующий.`}</p>${cfg.provider === 'deepl' ? `<label class="f">${tx`Ключ DeepL`}<input type="password" id="dkey" autocomplete="off" placeholder="${cfg.has_deepl ? tx`Сохранён. Вставьте новый, чтобы заменить` : tx`Вставьте ключ`}"></label><div class="row"><button data-dkey>${tx`Сохранить ключ`}</button><button class="link" data-url="https://www.deepl.com/your-account/keys">${tx`Получить ключ`}</button>${cfg.has_deepl ? `<button class="link" data-dkey-del>${tx`Удалить ключ`}</button>` : ''}</div><p class="mist s">${tx`Нужен ключ DeepL API. Бесплатный тоже подходит, у него есть лимит знаков в месяц.`}</p>` : ''}<div class="row"><button data-check>${tx`Проверить переводчик`}</button></div></section>
-    <section><h2>${tx`ИИ`}</h2>${cfg.provider === 'ai' ? '' : `<p class="mist s">${tx`Сейчас переводит не ИИ.`} <button class="link s" data-use-ai>${tx`Переводить через ИИ`}</button></p>`}
-      <p class="s">${tx`Через интернет, нужен ключ`}</p>${set(CLOUD)}<p class="s">${tx`На своём компьютере, бесплатно`}</p>${set(LOCAL)}
-      <label class="f">${tx`Адрес`}<input data-set="ai_url" value="${esc(cfg.ai_url)}"></label>
-      ${near ? `<p class="mist s">${tx`Ключ не нужен. Запустите ${mine ? mine[0] : tx`программу`} и загрузите модель.`}${mine ? ` <button class="link s" data-url="${mine[3]}">${tx`Скачать ${mine[0]}`}</button>` : ''}</p>` : `<label class="f">${tx`Ключ`}<input type="password" id="key" autocomplete="off" placeholder="${cfg.has_key ? tx`Сохранён. Вставьте новый, чтобы заменить` : tx`Вставьте ключ`}"></label><div class="row"><button data-key>${tx`Сохранить ключ`}</button>${mine ? `<button class="link" data-url="${mine[3]}">${tx`Получить ключ`}</button>` : ''}${cfg.has_key ? `<button class="link" data-key-del>${tx`Удалить ключ`}</button>` : ''}</div><p class="mist s">${tx`Ключ лежит в хранилище паролей Windows, у каждого сервиса свой.`}</p>`}
+  const set = l => `<div class="svc">${l.map(p => `<button data-ai="${p[1]}" aria-pressed="${p[1] === cfg.ai_url}">${p[0]}</button>`).join('')}</div>`;
+  const known = list.includes(cfg.ai_model) ? list : [cfg.ai_model, ...list], chk = (k, t) => `<label class="chk"><input type="checkbox" data-set="${k}" ${cfg[k] ? 'checked' : ''}>${t}</label>`;
+  const by = (k, i, t, about) => `<button data-by="${k}" aria-pressed="${cfg.provider === k}"><b>${ic(i)}${t}</b><span class="mist s">${about}</span></button>`;
+  const secret = (fid, has, t) => `<label class="f">${t}<input type="password" id="${fid}" autocomplete="off" placeholder="${has ? tx`Сохранён. Вставьте новый, чтобы заменить` : tx`Вставьте ключ`}"></label>`;
+  const address = `<label class="f">${tx`Адрес сервиса`}<input data-set="ai_url" value="${esc(cfg.ai_url)}"></label>${near ? '' : priceBox()}`;
+  const page = [
+    ['tr', 'text', tx`Перевод`, `<div class="who">${by('auto', 'bolt', tx`Авто`, tx`Google, Яндекс и Bing по очереди. Бесплатно.`)}${by('ai', 'spark', tx`ИИ`, tx`Точнее, но медленнее. Сервис выбирается ниже.`)}${by('deepl', 'key', 'DeepL', tx`Нужен ключ. Есть бесплатный лимит.`)}</div>
+      <div class="row"><span class="mist s">${tx`Только один сервис:`}</span><div class="svc">${[['google', 'Google'], ['yandex', tx`Яндекс`], ['bing', 'Bing']].map(([k, n]) => `<button data-by="${k}" aria-pressed="${cfg.provider === k}">${n}</button>`).join('')}</div></div>
+      ${cfg.provider === 'deepl' ? `${secret('dkey', cfg.has_deepl, tx`Ключ DeepL`)}<div class="row"><button data-dkey>${ic('check')}${tx`Сохранить ключ`}</button><button class="link" data-url="https://www.deepl.com/your-account/keys">${ic('key')}${tx`Получить ключ`}</button>${cfg.has_deepl ? `<button class="link" data-dkey-del>${ic('trash')}${tx`Удалить ключ`}</button>` : ''}</div><p class="mist s">${tx`Нужен ключ DeepL API. Бесплатный тоже подходит, у него есть лимит знаков в месяц.`}</p>` : ''}
+      <div class="pick"><label class="f">${tx`С какого языка`}<select data-set="source">${options(SOURCES, cfg.source)}</select></label><label class="f">${tx`На какой язык`}<select data-set="target">${options(LANGS, cfg.target)}</select></label></div><div class="row"><button data-check>${ic('check')}${tx`Проверить переводчик`}</button></div>`],
+    ['ai', 'spark', tx`ИИ`, `${cfg.provider === 'ai' ? '' : `<div class="row mist s">${tx`Сейчас переводит не ИИ.`}<button class="link s" data-by="ai">${ic('spark')}${tx`Переводить через ИИ`}</button></div>`}
+      <h3>${tx`Через интернет, нужен ключ`}</h3>${set(CLOUD)}<h3>${tx`На своём компьютере, бесплатно`}</h3>${set(LOCAL)}
+      ${near ? `<p class="mist s">${tx`Ключ не нужен. Запустите ${mine ? mine[0] : tx`программу`} и загрузите модель.`}${mine ? ` <button class="link s" data-url="${mine[3]}">${ic('down')}${tx`Скачать ${mine[0]}`}</button>` : ''}</p>` : `${secret('key', cfg.has_key, tx`Ключ`)}<div class="row"><button data-key>${ic('check')}${tx`Сохранить ключ`}</button>${mine ? `<button class="link" data-url="${mine[3]}">${ic('key')}${tx`Получить ключ`}</button>` : ''}${cfg.has_key ? `<button class="link" data-key-del>${ic('trash')}${tx`Удалить ключ`}</button>` : ''}</div><p class="mist s">${tx`Ключ лежит в хранилище паролей Windows, у каждого сервиса свой.`}</p>`}
       <label class="f">${tx`Модель`}${list.length ? `<select data-set="ai_model">${options(known.map(m => [esc(m), esc(m) || tx`Выберите модель`]), esc(cfg.ai_model))}</select>` : `<input data-set="ai_model" value="${esc(cfg.ai_model)}" placeholder="${tx`Название модели`}">`}</label>
-      ${models.url === cfg.ai_url && models.error ? `<p class="note s">${esc(told(models.error))}</p>` : ''}<div class="row"><button data-models>${list.length ? tx`Обновить список моделей` : tx`Показать модели`}</button></div>${near ? '' : priceBox()}</section>
-    <section><h2>${tx`Мой словарь`}</h2><p class="mist s">${tx`Имена и названия, которые всегда переводятся одинаково`}</p><div class="row"><button data-lexopen="settings">${ic('words')}${tx`Открыть словарь: ${num(cfg.glossary.length)}`}</button></div><label class="chk"><input type="checkbox" data-set="ready_words" ${cfg.ready_words ? 'checked' : ''}>${tx`Использовать готовые слова`}</label><p class="mist s">${tx`«Новая игра», «Продолжить», «Сохранить» и другие пункты меню переводятся сразу верно, без переводчика.`}</p></section>
-    <section><h2>${tx`Память переводов`}</h2><label class="chk"><input type="checkbox" data-set="memory" ${cfg.memory ? 'checked' : ''}>${tx`Брать готовые переводы из других игр`}</label><p class="mist s">${tx`Одинаковые строки не переводятся дважды, а ваши правки действуют везде. Память лежит только на этом компьютере.`}</p><div class="row"><button data-memory>${tx`Очистить память`}</button><span class="mist s n" id="mem"></span></div></section>
-    <section><h2>${tx`Программа`}</h2><label class="f">${tx`Язык программы`}<select data-ui>${options([['auto', tx`Авто, как в Windows`], ['ru', 'Русский'], ['en', 'English']], UI)}</select></label><label class="chk"><input type="checkbox" data-set="windowed" ${cfg.windowed ? 'checked' : ''}>${tx`Открывать игры в окне, а не на весь экран`}</label><label class="chk"><input type="checkbox" data-set="updates" ${cfg.updates ? 'checked' : ''}>${tx`Искать новую версию при запуске`}</label><div class="row"><button data-a="${UP.found ? 'update' : 'updateCheck'}">${UP.found ? tx`Обновить до ${UP.found.version}` : tx`Проверить обновления`}</button><span class="mist s">${tx`Сейчас версия ${UP.now}`}</span></div><p>${tx`Бесплатная, с открытым кодом, лицензия GPL-3.0.`}</p><div class="row"><button data-url="https://github.com/DezFix/OctopusBridge">${tx`Код на GitHub`}</button><button data-url="https://ko-fi.com/dezfix">${tx`Поддержать на Ko-fi`}</button></div></section></div>`;
+      ${models.url === cfg.ai_url && models.error ? `<p class="note s">${esc(told(models.error))}</p>` : ''}<div class="row"><button data-models>${ic(list.length ? 'again' : 'list')}${list.length ? tx`Обновить список моделей` : tx`Показать модели`}</button></div>${mine ? fold('ai', near ? tx`Адрес` : tx`Адрес и цена`, address) : address}`],
+    ['lx', 'words', tx`Словарь`, `<p class="mist">${tx`Имена и названия, которые всегда переводятся одинаково`}</p>${chk('ready_words', tx`Использовать готовые слова`)}<p class="mist s">${tx`«Новая игра», «Продолжить», «Сохранить» и другие пункты меню переводятся сразу верно, без переводчика.`}</p><div class="row"><button data-lexopen="settings">${ic('words')}${tx`Открыть словарь: ${num(cfg.glossary.length)}`}</button></div>`],
+    ['mem', 'saves', tx`Память переводов`, `${chk('memory', tx`Брать готовые переводы из других игр`)}<p class="mist s">${tx`Одинаковые строки не переводятся дважды, а ваши правки действуют везде. Память лежит только на этом компьютере.`}</p><div class="row"><button class="quiet" data-memory>${ic('trash')}${tx`Очистить память`}</button><span class="mist s n" id="mem"></span></div>`],
+    ['app', 'app', tx`Программа`, `<label class="f">${tx`Язык программы`}<select data-ui>${options([['auto', tx`Авто, как в Windows`], ['ru', 'Русский'], ['en', 'English']], UI)}</select></label>${chk('windowed', tx`Открывать игры в окне, а не на весь экран`)}`],
+    ['up', 'down', tx`Обновления`, `<p>${tx`Сейчас версия ${UP.now}`}</p>${chk('updates', tx`Искать новую версию при запуске`)}<div class="row">${UP.found ? `<button class="go" data-a="update">${ic('down')}${tx`Обновить до ${UP.found.version}`}</button>` : `<button data-a="updateCheck">${ic('down')}${tx`Проверить обновления`}</button>`}</div>`],
+    ['ab', 'heart', tx`О программе`, `<p>${tx`Бесплатная, с открытым кодом, лицензия GPL-3.0.`}</p><div class="row"><button data-url="https://github.com/DezFix/OctopusBridge">${ic('gear')}${tx`Код на GitHub`}</button><button data-url="https://ko-fi.com/dezfix">${ic('heart')}${tx`Поддержать на Ko-fi`}</button></div>`]
+  ];
+  if (fresh) SET.at = to || 'tr';
+  repaint(`<div class="opt"><nav aria-label="${tx`Разделы настроек`}">${page.map(([k, i, t]) => `<button data-sec="${k}" ${k === SET.at ? 'aria-current="true"' : ''}>${ic(i)}${t}</button>`).join('')}</nav><div class="sets" id="sets" data-keep="sets" tabindex="-1">${page.map(([k, i, t, body]) => `<section id="set-${k}"><h1>${ic(i)}${t}</h1>${body}</section>`).join('')}</div></div>`);
+  if (to) settingsTo(to, fresh);
   memoryShow();
 }
+function settingsMark(k) {
+  SET.at = k;
+  document.querySelectorAll('.opt>nav [data-sec]').forEach(b => { if (b.dataset.sec === k) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+}
+function settingsTo(k, now) {
+  // Пока страница едет к выбранному разделу, подсветка не перескакивает по дороге
+  SET.hold = Date.now() + 700;
+  settingsMark(k);
+  $('#sets').scrollTo({ top: $('#set-' + k).offsetTop, behavior: now || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+}
+document.addEventListener('scroll', e => {
+  const t = e.target;
+  if (t.id !== 'sets' || Date.now() < SET.hold) return;
+  const all = [...t.children], end = t.scrollTop + t.clientHeight >= t.scrollHeight - 4;
+  settingsMark((end ? all.at(-1) : all.findLast(x => x.offsetTop <= t.scrollTop + t.clientHeight * 0.35) || all[0]).id.slice(4));
+}, true);
 /** Цена у каждой модели своя и часто меняется, поэтому её вписывает сам человек. */
 const priceKey = () => `${(cfg.ai_url.split('://')[1] || cfg.ai_url).split(/[/?#]/)[0].toLowerCase()} ${cfg.ai_model}`;
 function priceBox() {
@@ -409,9 +538,9 @@ async function setting(name, value) {
 
 /* ── Нажатия ── */
 const A = {
-  home, settings: async () => { if (await leave()) { cfg = await run('settings') || cfg; settings(); } },
+  home, settings: async () => { if (await leave()) { cfg = await run('settings') || cfg; shape = ''; settings(); } },
   update: updateAsk, updateCheck, zoom: zoomMenu, min: () => win().minimize(), max: () => win().toggleMaximize(), close: async () => { if (await leave()) win().close(); },
-  back: () => { LEX.on = CAST.on = DOC.on = false; shape = ''; $('#foot').innerHTML = ''; tick(); },
+  back: () => { subOff(); shape = ''; $('#foot').innerHTML = ''; tick(); },
   folder: async () => { const p = await window.__TAURI__.dialog.open({ directory: true, title: tx`Папка игры` }); if (p) add(p); },
   file: async () => { const p = await window.__TAURI__.dialog.open({ title: tx`Файл игры`, filters: [{ name: tx`Игра`, extensions: ['exe', 'html', 'htm'] }] }); if (p) add(p); },
   play: async () => { if (!await guardOk()) return; await run('play', { id }); tick(); },
@@ -428,9 +557,14 @@ document.addEventListener('click', async e => {
   const d = b.dataset, r = b.getBoundingClientRect();
   if (d.a) A[d.a](b);
   else if (d.open) openGame(d.open);
+  else if (d.quick) quick(d.quick);
+  else if (d.sec) { if (shape === 'settings' && $('#sets')) settingsTo(d.sec); else if (await leave()) { cfg = await run('settings') || cfg; settings(d.sec); } }
+  else if (d.row) { if (d.row === 'save') fullSave(); else { await fullSave(); again1(full.x); } }
+  else if (d.scrtab) { scrTab = d.scrtab; draw(); }
+  else if (d.by) { await setting('provider', d.by); settings(); }
   else if (d.tab) openTab(d.tab);
   else if (d.cheat) { if (game.engine === 'rpgmaker' && (cheat === 'items' || cheat === 'party')) loadNames(); cheat = d.cheat; find = kindOf = ''; shape = ''; if (st.state) delete st.state[cheat]; tick(); }
-  else if (d.f && TCOLS && b.closest('.chips')) { T.f = d.f; document.querySelectorAll('.chips [data-f]').forEach(x => x.setAttribute('aria-pressed', x === b)); reload(); }
+  else if (d.f && b.closest('#fl')) { T.f = d.f; document.querySelectorAll('#fl [data-f]').forEach(x => x.setAttribute('aria-pressed', x === b)); reload(); }
   else if (d.filterOpen) { Object.assign(T, { f: d.filterOpen, q: '', place: '' }); openTab('text'); }
   else if ('place' in d) { T.place = ''; reload(); }
   else if ('unlock' in d) { if (await ask(tx`Открыть галерею и все сцены?`, tx`Игра запомнит их просмотренными навсегда, это не отменить.`, tx`Открыть`) && await send({ op: 'unlock' }) !== undefined) toast(tx`Готово. Откройте галерею в игре`); }
@@ -444,7 +578,6 @@ document.addEventListener('click', async e => {
   else if ('new' in d) { const s = M.sel || [0, 0]; if (eventAt(...s)) toast(tx`Щёлкните по пустой клетке карты, событие появится на ней`); else newEvent(...s); }
   else if (d.url) window.__TAURI__.opener.openUrl(d.url);
   else if (d.ai) pickAi(d.ai);
-  else if ('useAi' in d) { await setting('provider', 'ai'); settings(); }
   else if ('memory' in d) memoryClear();
   else if ('bad' in d) badAgain();
   else if ('models' in d) { b.disabled = true; await loadModels(); }
@@ -462,6 +595,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target, d = t.dataset;
+  if (t.id === 'tr') return fullSave();
   if (d.set === 'ai_url') pickAi(t.value.trim());
   else if ('ui' in d) {
     // Надписи собраны при загрузке, поэтому окно открываем заново на том же месте

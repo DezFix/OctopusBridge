@@ -5,11 +5,11 @@ const SCR = { on: false, list: [], langs: [], win: null, lang: localStorage.getI
 async function screenOpen() {
   if (!await leave()) return;
   clearTimeout(timer);
-  LEX.on = CAST.on = DOC.on = false; SCR.on = true; id = null;
+  subOff(); SCR.on = true; id = null;
   shape = 'settings';
-  capbar(tx`Перевод с экрана`, `<button class="go" data-scr="done">${tx`Готово`}</button>`);
+  capbar(tx`Перевод с экрана`, '', '', ['data-scr="done"', tx`Назад`]);
   $('#foot').innerHTML = `<span>${tx`В игру ничего не попадает, её файлы не меняются`}</span>`;
-  $('#main').innerHTML = `<div class="split"><div class="side pad" id="sp"></div><div class="pane grow"><div class="bar"><h2>${tx`Открытые окна`}</h2><span class="mist s">${tx`Запустите игру и выберите её окно`}</span><span class="grow"></span><button data-scr="again">${tx`Обновить список`}</button></div><div id="g"></div></div></div>`;
+  $('#main').innerHTML = `<div class="split"><div class="side pad" id="sp"></div><div class="pane grow"><div class="bar"><h2>${tx`Открытые окна`}</h2><span class="mist s">${tx`Запустите игру и выберите её окно`}</span><span class="grow"></span><button data-scr="again">${ic('again')}${tx`Обновить список`}</button></div><div id="g"></div></div></div>`;
   SCR.langs = await run('ocr_langs') || [];
   if (!SCR.langs.some(l => l[0] === SCR.lang)) SCR.lang = (SCR.langs.find(l => l[0].startsWith('ja')) || SCR.langs.find(l => l[0].startsWith('en')) || SCR.langs[0] || [''])[0];
   screenList(); screenTick();
@@ -35,7 +35,7 @@ function screenSide() {
     <p>${s.on ? tx`Окно: ${esc(s.title)}. Вернитесь в игру: перевод виден только над ней.` : tx`Для игр, движок которых программа не знает. Она читает текст с картинки и показывает перевод сверху.`}</p>
     ${s.on ? `<p class="n">${s.shown ? tx`Надписей на экране: ${num(s.lines)}` : tx`Перевод спрятан`}</p>` : ''}${s.error ? `<p class="note s">${esc(told(s.error))}</p>` : ''}
     ${SCR.langs.length ? `<label class="f">${tx`Язык текста в игре`}<select data-scr-lang ${s.on ? 'disabled' : ''}>${options(SCR.langs.map(l => [esc(l[0]), esc(l[1])]), SCR.lang)}</select></label>` : `<p class="note s">${tx`Windows пока не умеет читать ни одного языка.`}</p>`}
-    <div><button class="link" data-scr="lang">${tx`Добавить язык в Windows`}</button></div>
+    <div><button class="link" data-scr="lang">${ic('plus')}${tx`Добавить язык в Windows`}</button></div>
     <label class="f">${tx`Перевести на`}<select data-set="target" ${s.on ? 'disabled' : ''}>${options(LANGS, cfg.target)}</select></label><label class="f">${tx`Переводчик`}<select data-set="provider">${options(ENGINES, cfg.provider)}</select></label>
     ${paid ? `<p class="mist s">${tx`Этот переводчик платный или с лимитом, а новые надписи уходят ему всё время.`}</p>` : ''}
     ${s.on ? `<button class="big" data-scr="stop">${ic('stop')}${tx`Остановить`}</button>` : `<button class="go big" data-scr="go" ${SCR.win && SCR.lang ? '' : 'disabled'}>${ic('play')}${tx`Переводить это окно`}</button>`}

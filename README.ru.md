@@ -18,7 +18,7 @@
 
 OctopusBridge переводит игры на Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity и Twine. Он работает бесплатно и без ключей, а перевод можно поправить вручную. Пока игра идёт, можно менять деньги, предметы и другие значения.
 
-> **Версия 8 — бета**, написана с нуля на Rust. Старая версия на Python (7.36) осталась на [странице релизов](https://github.com/DezFix/OctopusBridge/releases).
+> **Версия 8** написана с нуля на Rust. Старая версия на Python (7.36) осталась на [странице релизов](https://github.com/DezFix/OctopusBridge/releases).
 
 ![Обзор игры](docs/screenshots/overview.png)
 

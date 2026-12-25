@@ -21,7 +21,7 @@ function loadFiles(again) {
 function filesView() {
   if (!X.list) { paint('filesw', `<p class="empty">${tx`Читаем список файлов.`}</p>`); loadFiles().then(() => { if (tab === 'files' && X.list) draw(); }); return; }
   if (paint('files', `<div class="view"><div class="bar"><input id="xq" type="search" aria-label="${tx`Найти файл`}" placeholder="${tx`Найти файл`}"><select data-xkind aria-label="${tx`Вид файлов`}">${options([['', tx`Все виды`], ['image', tx`Картинки`], ['audio', tx`Звук`], ['video', tx`Видео`], ['gif', 'GIF'], ['font', tx`Шрифты`], ['text', tx`Текст`], ['changed', tx`Заменённые`]], X.kind)}</select>
-      <div class="chips"><button data-tiles="" aria-pressed="${!X.tiles}">${tx`Список`}</button><button data-tiles="1" aria-pressed="${X.tiles}">${tx`Плитка`}</button></div><span class="mist s n" id="count"></span><span class="grow"></span>${game.engine === 'godot' ? '' : `<button data-xpics>${tx`Перевести картинки`}</button>`}<button data-xsave>${tx`Сохранить всё из списка`}</button><button data-xnew>${tx`Обновить`}</button></div>
+      <div class="chips"><button data-tiles="" aria-pressed="${!X.tiles}">${ic('list')}${tx`Список`}</button><button data-tiles="1" aria-pressed="${X.tiles}">${ic('games')}${tx`Плитка`}</button></div><span class="mist s n" id="count"></span><span class="grow"></span>${game.engine === 'godot' ? '' : `<button data-xpics>${ic('pics')}${tx`Перевести картинки`}</button>`}<button data-xsave>${ic('saves')}${tx`Сохранить всё из списка`}</button><button data-xnew>${ic('again')}${tx`Обновить список`}</button></div>
     <div class="split"><div class="pane" ${wide('dirs', 230)}><div id="gd"></div></div>${grip(1)}<div class="pane grow" id="mid"></div>${grip(-1)}<div class="pane" id="xview" ${wide('xview', 420)}></div></div></div>`)) { $('#xq').value = X.q; X.shown = ''; }
   const dirs = new Map([['', 0]]);
   for (const f of X.list) { dirs.set('', dirs.get('') + 1); let d = f.dir; while (d) { dirs.set(d, (dirs.get(d) || 0) + 1); d = folder(d); } }
@@ -37,7 +37,7 @@ function filesView() {
     if (mid._k !== key) { mid._k = key; mid.innerHTML = `<div class="tiles" data-menu="tile">${show.slice(0, 1000).map((f, i) => `<button data-x="${i}" title="${esc(f.path)}">${f.kind === 'image' || isOgv(f) ? `<img loading="lazy" decoding="async" src="${fileUrl(f)}${isOgv(f) ? '&frame=0&tile=1' : ''}" alt="">` : `<span class="mist" style="align-self:center">${KINDS[f.kind]}</span>`}<span>${esc(f.name)}</span></button>`).join('') || `<p class="empty">${tx`Таких файлов нет.`}</p>`}</div>${show.length > 1000 ? `<p class="mist s" style="padding:4px 8px">${tx`Показана первая тысяча. Выберите папку или уточните поиск.`}</p>` : ''}`; }
   } else {
     if (mid._k !== 'l') { mid._k = 'l'; mid.innerHTML = '<div id="g"></div>'; }
-    grid($('#g'), 'files', [{ t: tx`Файл`, w: 'minmax(0,2fr)', k: 'name' }, { t: tx`Папка`, w: 'minmax(0,1.2fr)', k: 'dir', cls: 'mist' }, { t: tx`Вид`, w: '88px', get: x => KINDS[x.kind], cls: 'mist' }, { t: tx`Размер`, w: '84px', num: true, k: 'size', html: x => `<span>${kb(x.size)}</span>` }, { t: '', w: '88px', get: x => x.changed ? tx`Заменён` : '', cls: 'ok' }], show, { select: pickFile, open: f => f.kind === 'audio' ? $('#xview audio')?.play() : f.kind === 'video' && FILE.open(f), menu: fileMenu, empty: tx`Таких файлов нет.` });
+    grid($('#g'), 'files', [{ t: tx`Файл`, w: 'minmax(0,2fr)', k: 'name' }, { t: tx`Папка`, w: 'minmax(0,1.2fr)', k: 'dir', cls: 'mist' }, { t: tx`Вид`, w: '104px', get: x => KINDS[x.kind], cls: 'mist' }, { t: tx`Размер`, w: '84px', num: true, k: 'size', html: x => `<span>${kb(x.size)}</span>` }, { t: '', w: '88px', get: x => x.changed ? tx`Заменён` : '', cls: 'ok' }], show, { select: pickFile, open: f => f.kind === 'audio' ? $('#xview audio')?.play() : f.kind === 'video' && FILE.open(f), menu: fileMenu, empty: tx`Таких файлов нет.` });
   }
   preview();
 }
@@ -55,7 +55,7 @@ async function movie(f, key, bad) {
   const sound = m.sound ? new Audio(`${u}&sound=1`) : null, img = new Image();
   // Немой ролик это почти всегда зацикленная сцена: играем её сразу, как GIF
   let on = !sound, at = 0, was = performance.now(), shown = -1, busy = false;
-  const label = () => { btn.textContent = on ? tx`Пауза` : tx`Смотреть`; };
+  const label = () => { btn.innerHTML = on ? ic('stop') + tx`Пауза` : ic('play') + tx`Смотреть`; };
   const seek = s => { at = s; if (sound) sound.currentTime = s; };
   const paint = async n => {
     busy = true; img.src = `${u}&frame=${n}`;
@@ -89,7 +89,7 @@ async function preview() {
   const view = { image: `<img class="${X.fit ? 'fit' : ''}" src="${u}" alt="${esc(f.name)}" data-fit>`, audio: `<audio controls src="${u}"></audio>`, video: isOgv(f) ? `<p class="mist">${tx`Открываем видео.`}</p>` : `<video controls src="${u}"></video>`, font: `<div style="font:28px/1.5 obfont;text-align:center;padding:16px"><style>@font-face{font-family:obfont;src:url("${u}")}</style>${tx`Съешь ещё этих мягких булок`}<br>The quick brown fox<br>0123456789</div>` }[f.kind];
   box.innerHTML = `<div class="shot" id="shot">${view || (f.kind === 'text' ? '<pre></pre>' : `<p class="mist">${tx`Показать такой файл нельзя, но можно сохранить.`}</p>`)}</div>
     <div class="pad"><h2 style="overflow-wrap:anywhere;user-select:text">${esc(f.name)}</h2><p class="mist s" style="overflow-wrap:anywhere">${esc(f.dir || tx`корень`)}. ${kb(f.size)}<span id="dims"></span>${f.pack ? tx`. В архиве ${esc(f.pack)}` : ''}${f.changed ? `. <span class="ok">${tx`Заменён вами`}</span>` : ''}</p>
-      <div class="row"><button data-f="save">${tx`Сохранить как`}</button>${f.kind === 'video' ? `<button data-f="open">${tx`Открыть в плеере`}</button>` : ''}${canDraw(f) ? `<button data-f="pics">${tx`Перевести текст`}</button>` : ''}${media ? `<button data-f="swap">${tx`Заменить`}</button>` : ''}${f.changed && media ? `<button data-f="back">${tx`Вернуть исходный`}</button>` : ''}<button data-f="show">${tx`Показать в папке`}</button></div></div>`;
+      <div class="row"><button data-f="save">${ic('saves')}${tx`Сохранить как`}</button>${f.kind === 'video' ? `<button data-f="open">${ic('play')}${tx`Открыть в плеере`}</button>` : ''}${canDraw(f) ? `<button data-f="pics">${ic('text')}${tx`Перевести текст`}</button>` : ''}${media ? `<button data-f="swap">${ic('swap')}${tx`Заменить`}</button>` : ''}${f.changed && media ? `<button data-f="back">${ic('undo')}${tx`Вернуть исходный`}</button>` : ''}<button data-f="show">${ic('files')}${tx`Показать в папке`}</button></div></div>`;
   const img = box.querySelector('img'), bad = () => { if (X.shown === key) $('#shot').innerHTML = `<p class="mist">${f.kind === 'video' ? tx`Программа не умеет показывать такое видео. Нажмите «Открыть в плеере».` : tx`Не получилось открыть файл: он повреждён или в незнакомом формате.`}</p>`; };
   if (img) { img.onload = () => { if ($('#dims')) $('#dims').textContent = `. ${img.naturalWidth}×${img.naturalHeight}`; }; img.onerror = bad; }
   const av = box.querySelector('audio,video');

@@ -15,11 +15,11 @@ const FIX = {
 async function doctorOpen() {
   if (!await leave()) return;
   clearTimeout(timer);
-  LEX.on = CAST.on = SCR.on = false; DOC.on = true;
+  subOff(); DOC.on = true;
   shape = 'settings';
-  capbar(tx`Почему не работает?`, `<button class="go" data-doc="done">${tx`Готово`}</button>`);
+  capbar(tx`Почему не работает?`, '', '', ['data-doc="done"', tx`Назад`]);
   $('#foot').innerHTML = `<span>${tx`Проверка ничего не меняет в игре`}</span>`;
-  $('#main').innerHTML = `<div class="view"><div class="pad" style="flex:none"><div class="row"><h1 id="dt"></h1><span class="grow"></span><button data-doc="copy" id="dc" disabled>${tx`Скопировать отчёт для ИИ`}</button><button data-doc="again">${tx`Проверить заново`}</button></div><p class="mist s">${tx`Если причина не нашлась, отдайте отчёт любому ИИ или автору программы. Текста игры, путей и ключей в нём нет.`}</p></div><div class="checks" id="dl"></div></div>`;
+  $('#main').innerHTML = `<div class="view"><div class="pad" style="flex:none"><div class="row"><h1 id="dt"></h1><span class="grow"></span><button data-doc="copy" id="dc" disabled>${ic('share')}${tx`Скопировать отчёт для ИИ`}</button><button data-doc="again">${ic('again')}${tx`Проверить заново`}</button></div><p class="mist s">${tx`Если причина не нашлась, отдайте отчёт любому ИИ или автору программы. Текста игры, путей и ключей в нём нет.`}</p></div><div class="checks" id="dl"></div></div>`;
   doctorRun();
 }
 async function doctorRun() {
@@ -39,7 +39,7 @@ function doctorView() {
   const list = checks(), top = Math.max(0, ...list.map(c => c.level));
   $('#dt').textContent = !DOC.r ? tx`Проверяем` : top > 1 ? tx`Причина нашлась` : !DOC.net ? tx`Проверяем переводчик` : top ? tx`Явных помех нет, но есть что проверить` : tx`Помех не нашлось`;
   $('#dc').disabled = !DOC.net;
-  $('#dl').innerHTML = (DOC.r?.error ? `<p class="note">${esc(told(DOC.r.error))}</p>` : '') + list.map(c => `<div class="check l${c.level}"><b>${LEVEL()[c.level]}</b><span>${esc(told(c.text))}</span>${c.fix ? `<button data-fix="${c.fix}">${FIX[c.fix][0]}</button>` : ''}</div>`).join('');
+  $('#dl').innerHTML = (DOC.r?.error ? `<p class="note">${esc(told(DOC.r.error))}</p>` : '') + list.map(c => `<div class="check l${c.level}"><b>${LEVEL()[c.level]}</b><span>${esc(told(c.text))}</span>${c.fix ? `<button data-fix="${c.fix}">${ic('tools')}${FIX[c.fix][0]}</button>` : ''}</div>`).join('');
 }
 function doctorReport() {
   const f = DOC.r.facts, s = f.stats;

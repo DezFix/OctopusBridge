@@ -195,6 +195,8 @@ fn finds_bad_translations() {
     p.sync(vec![Found::new("The door is open now", "a")]);
     p.set_machine(0, "The door is open now".into());
     assert!(p.flaw(&p.entries[0]).is_some());
+    assert_eq!((p.counts(0, 9), p.counts(1, 9)), ((0, 1), (0, 0)));
     p.edit(0, "The door is open now".into()).unwrap();
     assert!(p.flaw(&p.entries[0]).is_none(), "человек так решил сам");
+    assert_eq!(p.counts(0, 9), (1, 0));
 }

@@ -8,6 +8,7 @@ use crate::rpa::Rpa;
 use crate::{asar::Asar, files, godot, gres, kirikiri, project, rgss, rpgm, tyrano, unity, wolf, zip::Zip};
 use regex::Regex;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -35,6 +36,8 @@ pub struct Mark {
     pub local: bool,
     /// Код вокруг: номер строки, текст и отмечена ли она. Пустой текст с номером 0: пропуск.
     pub near: Vec<(usize, String, bool)>,
+    /// Подпись файла. По ней отметка «проверено» отличает тот же файл от подменённого.
+    pub stamp: String,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -190,11 +193,11 @@ impl Scan {
             if m.file == file {
                 m.count += 1;
             } else if m.line == 0 && line > 0 {
-                *m = Mark { kind, level: level(kind), file: file.into(), line, count: 1, code, local: false, near: vec![] };
+                *m = Mark { kind, level: level(kind), file: file.into(), line, count: 1, code, local: false, near: vec![], stamp: String::new() };
             }
             return;
         }
-        self.r.marks.push(Mark { kind, level: level(kind), file: file.into(), line, count: 1, code, local: false, near: vec![] });
+        self.r.marks.push(Mark { kind, level: level(kind), file: file.into(), line, count: 1, code, local: false, near: vec![], stamp: String::new() });
     }
 
     fn code(&mut self, lang: Lang, file: &str, text: &str, numbered: bool) {
@@ -244,11 +247,13 @@ impl Scan {
             return;
         }
         let lines: Vec<&str> = text.lines().collect();
+        let stamp = hex(Sha256::digest(text));
         let outside = rx!(r#"(?i)\b(?:https?|wss?|ftp)://([^\s"'`/:]+)"#).captures_iter(text).any(|c| !matches!(&c[1], "127.0.0.1" | "localhost"));
         let home = !outside && (text.contains("127.0.0.1") || text.contains("localhost"));
         for m in self.r.marks.iter_mut().filter(|m| m.file == file && m.near.is_empty()) {
             let places: Vec<(usize, usize)> = hits.iter().filter(|h| h.0 == m.kind).map(|h| (h.1, h.2)).collect();
             m.near = around(&lines, &places);
+            m.stamp = stamp.clone();
             m.local = m.kind == "net" && home;
         }
     }
@@ -346,6 +351,39 @@ fn disk(s: &mut Scan, game: &Game) {
                     s.mark("fake", &rel, 0, String::new());
                 }
             }
+        }
+    }
+}
+
+fn hex(d: impl AsRef<[u8]>) -> String {
+    d.as_ref().iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Подпись файла по его содержимому. Читаем частями: программы бывают на сотни мегабайт.
+fn stamp(p: &Path) -> std::io::Result<String> {
+    let (mut f, mut h, mut part) = (File::open(p)?, Sha256::new(), vec![0; 1 << 20]);
+    loop {
+        match f.read(&mut part)? {
+            0 => return Ok(hex(h.finalize())),
+            n => h.update(&part[..n]),
+        }
+    }
+}
+
+/// Подписи находок без кода. Архив целиком не читаем, он бывает на гигабайты: хватает размера и времени.
+fn stamps(s: &mut Scan, game: &Game) {
+    let mut all = None;
+    for m in s.r.marks.iter_mut().filter(|m| m.stamp.is_empty()) {
+        if let Ok(v) = stamp(&game.root.join(&m.file)) {
+            m.stamp = v;
+            continue;
+        }
+        let Some((pack, _)) = m.file.split_once(": ") else { continue };
+        let all = all.get_or_insert_with(|| files::walk(&game.root));
+        let mine = |p: &&std::path::PathBuf| p.ends_with(pack) || pack == "pck" && (files::ext(p) == "pck" || **p == game.start);
+        let seen: Vec<String> = all.iter().filter(mine).filter_map(|p| p.metadata().ok()).map(|d| format!("{} {:?}", d.len(), d.modified().ok())).collect();
+        if !seen.is_empty() {
+            m.stamp = hex(Sha256::digest(seen.join("\n")));
         }
     }
 }
@@ -467,6 +505,7 @@ pub fn check(game: &Game) -> Report {
     }
     if game.engine != Engine::Twine {
         disk(&mut s, game);
+        stamps(&mut s, game);
     }
     let mut r = s.r;
     // Скачать и тут же запустить: так ведёт себя загрузчик вирусов. Поодиночке это обычное дело
@@ -548,6 +587,19 @@ mod tests {
             s.code(Lang::Js, "a", t, true);
             assert_eq!(s.r.marks.iter().find(|m| m.kind == "net").map(|m| m.local), want, "{t}");
         }
+    }
+
+    #[test]
+    fn stamp_follows_the_file() {
+        let stamp = |t: &str| {
+            let mut s = Scan::default();
+            s.code(Lang::Py, "a", t, true);
+            s.r.marks[0].stamp.clone()
+        };
+        // Отметка человека держится на этой подписи: любое изменение файла должно её менять
+        let a = stamp("os.system('x')\n");
+        assert!(!a.is_empty() && a == stamp("os.system('x')\n"));
+        assert_ne!(a, stamp("os.system('x')\ny = 1\n"));
     }
 
     #[test]

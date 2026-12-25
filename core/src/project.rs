@@ -402,6 +402,12 @@ impl Project {
         s
     }
 
+    /// Сколько строк исправил человек и сколько подозрительных: числа на фильтрах таблицы.
+    /// Отдельно от `stats` и по кускам: проверка строк дорогая, а игра в это время ждёт перевод.
+    pub fn counts(&self, from: usize, count: usize) -> (usize, usize) {
+        self.entries.iter().skip(from).take(count).fold((0, 0), |(edited, bad), e| (edited + (e.status == Status::Edited) as usize, bad + self.flaw(e).is_some() as usize))
+    }
+
     /// Словарь для игры: только проверенные переводы.
     pub fn dict(&self) -> serde_json::Map<String, serde_json::Value> {
         self.entries.iter().filter(|e| e.live()).map(|e| (e.src.clone(), e.tr.clone().into())).collect()

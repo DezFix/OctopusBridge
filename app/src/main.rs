@@ -290,6 +290,11 @@ fn show_folder(app: A, handle: tauri::AppHandle, id: String) -> Out<()> {
 }
 
 #[tauri::command(async)]
+fn counts(app: A, id: String) -> Out<(usize, usize)> {
+    Ok(app.open(&id)?.counts())
+}
+
+#[tauri::command(async)]
 fn places(app: A, id: String) -> Out<Vec<(String, usize, usize)>> {
     Ok(app.open(&id)?.places())
 }
@@ -493,7 +498,7 @@ fn main() {
     let commands = main_only(tauri::generate_handler![
         library, add, forget, clean, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, translate_again, cast, set_person, set_brief, memory_size, memory_clear, play, cheat,
         set_shown, set_mouse, ready_words, words_load, words_save, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
-        places, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
+        places, counts, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
         ocr_langs, ocr_setup, ocr, phrases, picture_save, movie, file_open, guard, sensor_setup,
         replace, replace_undo, cost, share_save, share_load, terms, set_terms, slots, slot, slot_set, slot_restore, doctor, reinstall, set_locale,
         screen_windows, screen_start, screen_stop, screen_state,

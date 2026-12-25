@@ -4,7 +4,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const num = n => Number(n || 0).toLocaleString(LOCALE);
-const RH = 28, RHEAD = 26, SORT = {};
+const RH = 32, RHEAD = 30, SORT = {};
 
 /** cols: {t, w, k|get, html, num, check, set, pick}; rows: массив или {total, at(n)}. */
 function grid(host, key, cols, rows, opt = {}) {
@@ -36,6 +36,8 @@ function gridOrder(g) {
       return s[1] * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), 'ru', { numeric: true }));
     });
   }
+  // Отмеченное человеком стоит сверху при любой сортировке
+  if (g.opt.top) g.rows = [...g.rows.filter(g.opt.top), ...g.rows.filter(x => !g.opt.top(x))];
   g.total = g.rows.length;
   if (id !== undefined) { const n = g.rows.findIndex(x => x.id === id); g.cur = n < 0 ? null : n; }
   else if (g.cur >= g.total) g.cur = null;
@@ -54,6 +56,7 @@ function gridLines(host) {
     h += `<div class="r ${n === g.cur ? 'cur' : ''} ${x && g.opt.cls?.(x) || ''}" role="row" data-n="${n}" style="top:${n * RH}px">${g.cols.map((c, i) => {
       if (!x) return '<div></div>';
       const v = cellOf(c, x), at = n === g.cur && i === g.col ? ' at' : '';
+      if (c.icon) return `<div class="mid${at}" data-c="${i}"><span class="mark ${v ? 'on' : ''}" role="checkbox" aria-checked="${!!v}" aria-label="${esc(c.name)}" title="${esc(c.name)}">${ic(c.icon)}</span></div>`;
       if (c.check) return `<div class="mid${at}" data-c="${i}"><input type="checkbox" tabindex="-1" aria-label="${esc(c.t)}" ${v ? 'checked' : ''}></div>`;
       return `<div class="${c.num ? 'num ' : ''}${c.cls ? (typeof c.cls === 'function' ? c.cls(x) : c.cls) : ''} ${c.set || c.pick ? 'e' : ''}${at}" data-c="${i}">${c.html ? c.html(x, n) : `<span>${esc(v)}</span>`}</div>`;
     }).join('')}</div>`;
@@ -194,14 +197,14 @@ document.addEventListener('keydown', e => {
 function copy(v) { navigator.clipboard.writeText(String(v ?? '')); }
 
 /* ── Меню правой кнопки ── */
-/** items: '-' черта, строка — подпись, [название, действие, {off, on, key}]. */
+/** items: '-' черта, строка — подпись, [название, действие, {off, on, key, ic, about}]. */
 let menuFrom = null;
 function menu(x, y, items, search) {
   const el = $('#menu');
   if (el.hidden) menuFrom = document.activeElement;
   menu.items = items;
   el.innerHTML = (search && items.length > 15 ? `<input type="search" placeholder="${tx`Найти`}" aria-label="${tx`Найти`}">` : '') + items.map((m, i) => m === '-' ? '<hr>' : typeof m === 'string' ? `<p>${esc(m)}</p>`
-    : `<button role="menuitem" data-m="${i}" class="${m[2]?.on ? 'sel' : ''}" ${m[2]?.off ? 'disabled' : ''}><span>${esc(m[0])}</span>${m[2]?.key ? `<i>${m[2].key}</i>` : Array.isArray(m[1]) ? '<i>›</i>' : ''}</button>`).join('');
+    : `<button role="menuitem" data-m="${i}" class="${m[2]?.on ? 'sel' : ''}" ${m[2]?.off ? 'disabled' : ''}>${m[2]?.ic ? ic(m[2].ic) : ''}<span>${esc(m[0])}${m[2]?.about ? `<small>${esc(m[2].about)}</small>` : ''}</span>${m[2]?.key ? `<i>${m[2].key}</i>` : Array.isArray(m[1]) ? '<i>›</i>' : ''}</button>`).join('');
   el.hidden = false;
   el.style.left = Math.max(4, Math.min(x, innerWidth - el.offsetWidth - 4)) + 'px';
   el.style.top = Math.max(4, Math.min(y, innerHeight - el.offsetHeight - 4)) + 'px';
