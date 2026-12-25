@@ -123,7 +123,21 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
 {
   const kinds = new Set([...read('core/src/guard.rs').split('#[cfg(test)]')[0].matchAll(/(?:\(|mark\()"([a-z]+)",\s*(?:r[#"]|&)/g)].map(m => m[1]).filter(k => k !== 'pck')), src = read('ui/guard.js').replace(/^const SENSOR.*/m, '');
   assert.ok(kinds.size >= 14, [...kinds].join());
-  for (const k of kinds) assert.equal(src.match(RegExp(`\\b${k}: tx`, 'g'))?.length, 2, `guard.js: нет названия или пояснения для ${k}`);
+  for (const k of kinds) assert.equal(src.match(RegExp(`\\b${k}: tx`, 'g'))?.length, 3, `guard.js: нет названия или пояснения для ${k}`);
+}
+// Отчёт для ИИ: важное первым, код вместе с номерами строк, слишком длинное обрезано честно
+{
+  const w = { localStorage: { getItem: () => 'ru' }, navigator: { language: 'ru' }, document: { documentElement: {}, querySelectorAll: () => [], addEventListener() {} }, num: String, game: { name: 'Гавань', label: 'Godot 4' } };
+  vm.createContext(w);
+  vm.runInContext(read('ui/lang.js') + read('ui/guard.js') + ';Object.assign(globalThis, { guardReport, verdict });', w);
+  const mark = (o = {}) => ({ kind: 'run', level: 2, file: 'a.gd', line: 21, count: 1, code: 'OS.create_process', local: false, near: [[20, 'func go():', false], [21, '    OS.create_process("x")', true], [0, '', false]], ...o });
+  const r = { scripts: 5, files: 3, unread: 0, marks: [mark(), mark({ kind: 'net', level: 1, local: true, line: 0 })] }, t = w.guardReport(r, r.marks);
+  assert.ok(t.includes('Игра: Гавань') && t.includes('## 1. Запускает другие программы (Уточнить)') && t.includes('Файл: a.gd, строка 21'), t);
+  assert.ok(t.includes('    20  func go():\n>   21      OS.create_process("x")\n  …'), t);
+  assert.ok(t.includes('## 2. Связь внутри этого компьютера (Обычное)') && t.includes('\n>     OS.create_process'), t);
+  const big = Array.from({ length: 90 }, () => mark({ near: [[1, 'я'.repeat(1000), true]] })), long = w.guardReport({ ...r, marks: big }, big);
+  assert.ok(long.length < 42000 && /Ещё находок, которые сюда не вошли: \d+$/.test(long));
+  assert.deepEqual([[3, 1], [2], [1], []].map(l => w.verdict({ unread: 0, marks: l.map(level => ({ level })) })[0]), ['Похоже на опасное', 'Нужно уточнить', 'Опасного не найдено', 'Опасного не найдено']);
 }
 // Надписи на картинках: расчёты над точками, окно для них не нужно
 {

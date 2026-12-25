@@ -27,6 +27,7 @@ Everything the program adds to a game can be removed from the same window.
 
 - **Before launch** the program reads the code and files of the game and shows what it can do: start other programs, download files, use the camera or microphone, go online, run hidden code. If it finds something an ordinary game does not need, it asks you first.
 - **While the game runs** the program watches the Windows log and tells you if the game turned on the camera or microphone. It cannot block them.
+- **Not sure?** Press **Copy a report for AI** on the Safety tab and paste it into a chat with any AI. It holds the question, the findings and the code around them.
 - **This is not an antivirus.** The check knows typical signs. What it could not read is counted separately, and files of the engine itself are not compared with the originals.
 
 ## Text on pictures

@@ -521,31 +521,113 @@ fn keeps_codes() {
     assert!(mask::same_codes("godot", "Gold: {0}", "Золото: {0}") && !mask::same_codes("godot", "Gold: %d", "Золото"));
 }
 
-/// Собранный скрипт с одной строкой `OS.execute`.
-fn runner(new: bool) -> Vec<u8> {
-    let mut c = vec![];
-    for n in [2, 0, 1, 3] {
-        p32(&mut c, n);
+/// Собранный скрипт: строки (номер, отступ, слова). Номера слов как в самом Godot:
+/// 13 это Godot 3, 100 это 4.3, 101 с версии 4.5.
+fn compiled(version: u32, rows: &[(u32, u32, &str)]) -> Vec<u8> {
+    let new = version >= 100;
+    let sign = |w: &str| -> Option<u32> {
+        let known = [("func", 50, 60), ("var", 61, 70), ("(", 82, 77), (")", 83, 78), (".", 86, 81), (":", 88, 84), (",", 84, 79), ("=", 23, 28), ("if", 40, 40)];
+        let k = known.iter().find(|k| k.0 == w)?;
+        // В 4.3 ещё не было знака «...», поэтому всё после него сдвинуто
+        Some(if !new { k.1 } else if version == 100 && k.2 > 83 { k.2 - 1 } else { k.2 })
+    };
+    let (mut names, mut values): (Vec<&str>, Vec<&str>) = (vec![], vec![]);
+    let (mut lines, mut cols, mut tokens): (Vec<u8>, Vec<u8>, Vec<u32>) = (vec![], vec![], vec![]);
+    for (row, tabs, text) in rows {
+        if !new && !tokens.is_empty() {
+            tokens.push(91 | tabs << 8);
+        }
+        for (v, n) in [(&mut lines, *row), (&mut cols, tabs * 4 + 1)] {
+            p32(v, tokens.len() as u32);
+            p32(v, n);
+        }
+        for w in text.split(' ') {
+            let mut at = |list: &mut Vec<&'static str>, kind: u32| {
+                let w: &'static str = Box::leak(w.to_string().into_boxed_str());
+                let i = list.iter().position(|x| *x == w).unwrap_or_else(|| {
+                    list.push(w);
+                    list.len() - 1
+                });
+                kind | (i as u32) << 8 | 0x80
+            };
+            let t = sign(w).unwrap_or_else(|| if w.starts_with('"') || w.starts_with(char::is_numeric) { at(&mut values, if new { 3 } else { 2 }) } else { at(&mut names, if new { 2 } else { 1 }) });
+            tokens.push(t);
+        }
     }
-    for w in ["OS", "execute"] {
+    let mut c = vec![];
+    for n in [names.len(), values.len(), rows.len(), tokens.len()] {
+        p32(&mut c, n as u32);
+    }
+    for w in names {
         p32(&mut c, w.len() as u32);
         for ch in w.chars() {
             c.extend((ch as u32).to_le_bytes()[..if new { 4 } else { 1 }].iter().map(|b| b ^ 0xb6));
         }
     }
-    c.extend(vec![0; if new { 16 } else { 8 }]);
-    let name = if new { 2u32 } else { 1 };
-    for t in [name | 0x80, 20, name | 0x80 | 1 << 8] {
-        if t & 0x80 != 0 { p32(&mut c, t) } else { c.push(t as u8) }
+    for v in values {
+        if let Some(s) = v.strip_prefix('"') {
+            let s = s.trim_end_matches('"');
+            p32(&mut c, 4);
+            p32(&mut c, s.len() as u32);
+            c.extend(s.bytes());
+            c.extend(vec![0; (4 - s.len() % 4) % 4]);
+        } else {
+            p32(&mut c, 2);
+            p32(&mut c, v.parse().unwrap());
+        }
+    }
+    c.extend(lines);
+    if new {
+        c.extend(cols);
+    }
+    for t in tokens {
+        // У перевода строки в Godot 3 отступ лежит в старших битах
+        if t > 0x7f { p32(&mut c, t | 0x80) } else { c.push(t as u8) }
         if new { p32(&mut c, 1) }
     }
     let mut v = b"GDSC".to_vec();
-    p32(&mut v, if new { 101 } else { 13 });
+    p32(&mut v, version);
     if new {
         p32(&mut v, 0);
     }
     v.extend(c);
     v
+}
+
+#[test]
+fn compiled_script_reads_like_code() {
+    let rows = [(3, 0, "var port = 8080"), (5, 0, "func open_page ( url , n ) :"), (6, 1, "if n :"), (9, 2, "OS . create_process ( \"browser.exe\" , url )")];
+    for v in [13, 100, 101] {
+        let (t, numbered) = ob_core::gres::code(&compiled(v, &rows)).unwrap();
+        assert!(numbered);
+        assert_eq!(t, "\n\nvar port = 8080\n\nfunc open_page(url, n):\n\tif n:\n\n\n\t\tOS.create_process(\"browser.exe\", url)", "{v}");
+    }
+    // Незнакомая версия: имена и строки всё равно видны, номеров строк нет
+    let (t, numbered) = ob_core::gres::code(&compiled(12, &rows)).unwrap();
+    assert!(!numbered && t.contains("OS.create_process") && t.contains("browser.exe"));
+}
+
+/// Находка показывает код вокруг, и видно, что связь не выходит за пределы компьютера.
+#[test]
+fn guard_shows_code_around() {
+    let d = tempfile::tempdir().unwrap();
+    game(d.path(), 2);
+    let g = detect(d.path()).unwrap();
+    let rows = |host: &'static str| [(2, 0, "func start ( ) :".to_string()), (3, 1, "var s = TCPServer . new ( )".into()), (4, 1, format!("s . listen ( 8080 , \"{host}\" )")), (20, 0, "func go ( ) :".into()), (21, 1, "OS . create_process ( \"browser.exe\" , 1 )".into())];
+    let make = |host| {
+        let r = rows(host);
+        compiled(101, &r.iter().map(|r| (r.0, r.1, r.2.as_str())).collect::<Vec<_>>())
+    };
+    let mut l = list();
+    l.extend([("res://a.gdc", make("127.0.0.1")), ("res://b.gdc", make("*"))]);
+    fs::write(d.path().join("Harbor.pck"), pack(2, &l, 0)).unwrap();
+    let r = ob_core::guard::check(&g);
+    let of = |kind: &str, file: &str| r.marks.iter().find(|m| m.kind == kind && m.file == file).unwrap();
+    let run = of("run", "a.gdc");
+    assert_eq!((run.line, run.level, run.near.len()), (21, 2, 5));
+    assert_eq!(run.near[4], (21, "    OS.create_process(\"browser.exe\", 1)".to_string(), true));
+    assert_eq!(run.near[0], (2, "func start():".to_string(), false));
+    assert_eq!((of("net", "a.gdc").local, of("net", "b.gdc").local), (true, false));
 }
 
 #[test]
@@ -556,9 +638,9 @@ fn guard_reads_compiled_scripts() {
     let r = ob_core::guard::check(&g);
     assert!(r.marks.is_empty() && r.scripts == 4 && r.unread == 0, "честная игра: {:?}", r);
     let mut l = list();
-    l.extend([("res://a.gdc", runner(true)), ("res://b.gdc", runner(false)), ("res://c.gdc", b"GDSC??".to_vec()), ("res://d.gd", b"func f():\n\tHTTPRequest.new()\n".to_vec())]);
+    l.extend([("res://a.gdc", compiled(101, &[(1, 0, "OS . execute")])), ("res://b.gdc", compiled(13, &[(1, 0, "OS . execute")])), ("res://c.gdc", b"GDSC??".to_vec()), ("res://d.gd", b"func f():\n\tHTTPRequest.new()\n".to_vec())]);
     fs::write(d.path().join("Harbor.pck"), pack(2, &l, 0)).unwrap();
     let r = ob_core::guard::check(&g);
-    assert_eq!(r.marks.iter().map(|m| (m.kind, m.file.as_str(), m.line)).collect::<Vec<_>>(), [("run", "a.gdc", 0), ("run", "b.gdc", 0), ("net", "d.gd", 2)]);
+    assert_eq!(r.marks.iter().map(|m| (m.kind, m.file.as_str(), m.line)).collect::<Vec<_>>(), [("run", "a.gdc", 1), ("run", "b.gdc", 1), ("net", "d.gd", 2)]);
     assert_eq!(r.unread, 1);
 }

@@ -6,6 +6,12 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+- **The Safety tab explains itself.** On top is a plain answer: nothing dangerous, worth a closer look or looks dangerous, and what to do next. Every finding shows when it is ordinary, when to be careful and the code around it.
+- **A report for AI.** One button copies the question, all findings and their code; paste it into a chat with any AI and ask if it is safe to play. The report holds pieces of the game's code, but no paths from your computer.
+- **Godot: compiled scripts are read as real code** (Godot 3.1 and newer, 4.3 and newer), with line numbers and what exactly is started or opened. Before, only names such as `OS.create_process` were visible.
+- A connection that stays inside the computer is no longer called going online. Code that both downloads and starts programs is now marked as dangerous.
+
 ## [8.0.0-beta.1] - 2026-12-25
 
 ### Added

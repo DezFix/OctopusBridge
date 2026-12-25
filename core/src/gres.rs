@@ -363,13 +363,44 @@ pub fn script(d: &[u8]) -> Option<Vec<(String, String)>> {
     compiled(d, &mut code).map(|x| x.0)
 }
 
-/// Имена собранного скрипта так, как они стоят в коде: `OS.execute`, и его строки.
-/// `None`, если сам код разобрать не вышло: молчать об этом нельзя.
-pub fn code(d: &[u8]) -> Option<String> {
+/// Собранный скрипт обратно в виде кода, по нему видно, что игра делает. Комментариев
+/// в нём нет. `true`: строки стоят на своих местах, как у автора. Для незнакомых
+/// версий остаются только имена вида `OS.execute` и сами строки.
+pub fn code(d: &[u8]) -> Option<(String, bool)> {
     let mut code = String::new();
     let (strings, whole) = compiled(d, &mut code)?;
-    strings.iter().for_each(|(s, _)| code += &format!("\n{s:?}"));
-    whole.then_some(code)
+    let known = signs(u32::from_le_bytes(d.get(4..8)?.try_into().unwrap())).is_some();
+    if !known {
+        strings.iter().for_each(|(s, _)| code += &format!("\n{s:?}"));
+    }
+    whole.then_some((code, known))
+}
+
+/// Слова и знаки GDScript по номерам, из `gdscript_tokenizer.cpp`. `#`: у знака
+/// своё значение или в коде его не видно.
+const SIGNS3: &str = "# # # self # # in == != < <= > >= and or not + - * / % << >> = += -= *= /= %= <<= >>= &= |= ^= & | ^ ~ ++ -- if elif else for while break continue pass return match func class class_name extends is onready tool static export setget const var as void enum preload assert yield signal breakpoint rpc sync master puppet slave remotesync mastersync puppetsync [ ] { } ( ) , ; . ? : $ -> # PI TAU _ INF NAN";
+const SIGNS4: &str = "# # # # < <= > >= == != and or not && || ! & | ~ ^ << >> + - * ** / % = += -= *= **= /= %= <<= >>= &= |= ^= if elif else for while break continue pass return match when as assert await breakpoint class class_name const enum extends func in is namespace preload self signal static super trait var void yield [ ] { } ( ) , ; . .. ... : $ -> _ # # # PI TAU INF NAN";
+const TYPES3: [&str; 27] = ["null", "bool", "int", "float", "String", "Vector2", "Rect2", "Vector3", "Transform2D", "Plane", "Quat", "AABB", "Basis", "Transform", "Color", "NodePath", "RID", "Object", "Dictionary", "Array", "PoolByteArray", "PoolIntArray", "PoolRealArray", "PoolStringArray", "PoolVector2Array", "PoolVector3Array", "PoolColorArray"];
+
+/// Список знаков для версии файла: 13 это Godot 3.1 и новее, 100 это 4.3 и 4.4, 101 с 4.5.
+fn signs(version: u32) -> Option<Vec<&'static str>> {
+    let list = |s: &'static str| s.split(' ').map(|w| if w == "#" { "" } else { w }).collect::<Vec<_>>();
+    match version {
+        13 => Some(list(SIGNS3)),
+        100 => Some(list(SIGNS4).into_iter().filter(|s| *s != "...").collect()),
+        101 => Some(list(SIGNS4)),
+        _ => None,
+    }
+}
+
+/// Дописать слово в строку кода, с пробелом там, где его ставят люди.
+fn put(code: &mut String, w: &str) {
+    let last = code.chars().next_back().unwrap_or('\n');
+    let glued = matches!(w, "." | ")" | "]" | "}" | "," | ":" | ";") || matches!(w, "(" | "[") && (last.is_alphanumeric() || "_)]\"".contains(last));
+    if !glued && !last.is_whitespace() && !".([{$!~@".contains(last) {
+        code.push(' ');
+    }
+    code.push_str(w);
 }
 
 type Strings = Vec<(String, String)>;
@@ -403,29 +434,48 @@ fn compiled(d: &[u8], code: &mut String) -> Option<(Strings, bool)> {
         });
     }
     let mut out = vec![];
+    // Те же значения так, как их пишут в коде
+    let mut shown = vec![];
     let mut whole = true;
     for _ in 0..count {
         let Some(v) = encoded(&mut b) else {
             whole = false;
             break;
         };
+        shown.push(match &v {
+            Var::Nil => "null".into(),
+            Var::Bool(b) => b.to_string(),
+            Var::Int(n) => n.to_string(),
+            Var::Float(n) => format!("{n:?}"),
+            Var::Str(s) => format!("{s:?}"),
+            Var::Name(s) => format!("&{s:?}"),
+            _ => "…".into(),
+        });
         out.push(if let Var::Str(s) = v { Some((s, String::new())) } else { None });
     }
     // Дальше идёт сам код. Не разобрали его: строки всё равно есть, просто без имён
     if whole {
-        whole = owners(&mut b, version, lines, tokens, &words, &mut out, code).is_some();
+        whole = owners(&mut b, version, lines, tokens, &words, &shown, &mut out, code).is_some();
     }
     Some((out.into_iter().flatten().collect(), whole))
 }
 
-/// Ищем в коде тройки «имя, знак, строка».
-fn owners(b: &mut Bin, version: u32, lines: u32, tokens: u32, words: &[String], out: &mut [Option<(String, String)>], code: &mut String) -> Option<()> {
+/// Ищем в коде тройки «имя, знак, строка» и заодно записываем сам код.
+#[allow(clippy::too_many_arguments)]
+fn owners(b: &mut Bin, version: u32, lines: u32, tokens: u32, words: &[String], shown: &[String], out: &mut [Option<(String, String)>], code: &mut String) -> Option<()> {
     let new = version >= 100;
     // Номера строк: в новых версиях за ними ещё и столбцы
-    b.take((lines as usize).checked_mul(if new { 16 } else { 8 })?)?;
+    let mut at = b.take((lines as usize).checked_mul(if new { 16 } else { 8 })?)?.chunks_exact(8).map(|c| {
+        let n = |i: usize| u32::from_le_bytes(c[i..i + 4].try_into().unwrap());
+        (n(0), n(4) & 0xff_ffff)
+    });
+    let rows: std::collections::HashMap<u32, u32> = at.by_ref().take(lines as usize).collect();
+    let cols: std::collections::HashMap<u32, u32> = at.collect();
+    let signs = signs(version);
+    let (mut row, mut indent) = (1, 0);
     let (name, value) = if new { (2, 3) } else { (1, 2) };
     let mut last: [Option<usize>; 2] = [None, None];
-    for _ in 0..tokens {
+    for n in 0..tokens {
         let long = b.d.get(b.i)? & 0x80 != 0;
         let t = if long { b.u32()? } else { b.take(1)?[0] as u32 };
         if new {
@@ -439,7 +489,30 @@ fn owners(b: &mut Bin, version: u32, lines: u32, tokens: u32, words: &[String], 
                 }
             }
         }
-        if let Some(w) = words.get(i).filter(|_| long && kind == name) {
+        if let Some(signs) = &signs {
+            // Пропущенные строки оставляем пустыми: тогда номера те же, что у автора
+            if let Some(to) = rows.get(&n).copied().filter(|r| *r > row && *r < 200_000) {
+                (row..to).for_each(|_| code.push('\n'));
+                row = to;
+                let tabs = if new { cols.get(&n).map_or(0, |c| c.saturating_sub(1) / 4) } else { indent };
+                (0..tabs.min(20)).for_each(|_| code.push('\t'));
+            }
+            let sign = signs.get(kind as usize).copied().unwrap_or("");
+            if long && (kind == name || new && kind == 1) {
+                put(code, words.get(i)?);
+            } else if long && kind == value {
+                put(code, shown.get(i)?);
+            } else if !new && kind == 4 {
+                put(code, TYPES3.get(i).unwrap_or(&"?"));
+            } else if !new && kind == 5 {
+                // Номера встроенных функций менялись от версии к версии, имя угадывать не будем
+                put(code, "builtin");
+            } else if !new && kind == 91 {
+                indent = i as u32;
+            } else if !sign.is_empty() {
+                put(code, sign);
+            }
+        } else if let Some(w) = words.get(i).filter(|_| long && kind == name) {
             // Между двумя именами один знак: почти всегда это точка
             code.push(if last[0].is_some() && last[1].is_none() { '.' } else { '\n' });
             code.push_str(w);
