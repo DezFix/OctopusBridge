@@ -1,12 +1,13 @@
 //! Перевод с экрана: для игр, чей движок программа не знает. Снимаем окно игры,
-//! читаем текст средствами Windows и показываем перевод в своём прозрачном окне сверху.
+//! читаем текст своей сетью и показываем перевод в своём прозрачном окне сверху.
 //! В саму игру ничего не попадает, её файлы не меняются.
 
 use crate::games::App;
-use crate::ocr;
+use crate::ocr::Reader;
 use ob_core::mask;
+use ob_core::ocr::{Eye, Found, Pic};
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -123,32 +124,82 @@ impl Shot {
         }).collect()
     }
 
-    /// Файл BMP. Мелкую картинку старой игры увеличиваем: так Windows читает её лучше.
-    fn bmp(&self) -> (Vec<u8>, usize) {
-        let k = if self.w < 700 { 3 } else if self.w < 1100 { 2 } else { 1 };
-        let (w, h) = (self.w * k, self.h * k);
-        let mut out = b"BM".to_vec();
-        for n in [54 + w * h * 4, 0, 54, 40, w, h, 1 | 32 << 16, 0, w * h * 4, 0, 0, 0, 0] {
-            out.extend((n as u32).to_le_bytes());
-        }
-        for y in (0..h).rev() {
-            for x in 0..w {
-                out.extend(self.at(x / k, y / k));
-                out.push(255);
+    /// Чем закрыть оригинал и каким цветом писать. Фон под буквами достраиваем по краям надписи:
+    /// ровная плашка сидела бы на картинке игры заплаткой.
+    fn patch(&self, b: &Block) -> Patch {
+        let pad = (b.line * 0.22).max(3.0);
+        let (x0, y0) = ((b.x - pad).max(0.0), (b.y - pad).max(0.0));
+        let (x1, y1) = ((b.x + b.w + pad).min(self.w as f32), (b.y + b.h + pad).min(self.h as f32));
+        let (w, h) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
+        let (gw, gh) = (((w / 8.0) as usize).clamp(2, 120), ((h / 6.0) as usize).clamp(2, 40));
+        // Середина, а не среднее: соседняя буква или линия рамки цвет не портит
+        let side = |x: f32, y: f32, out: (f32, f32)| -> [f32; 3] {
+            let mut v: Vec<&[u8]> = (0..15).map(|i| {
+                let (along, away) = ((i % 5) as f32 * 2.0 - 4.0, (i / 5) as f32 + 1.0);
+                let at = |v: f32, o: f32, max: usize| (v + if o == 0.0 { along } else { o * away }).clamp(0.0, max as f32 - 1.0) as usize;
+                self.at(at(x, out.0, self.w), at(y, out.1, self.h))
+            }).collect();
+            v.sort_by_key(|p| lum(p));
+            [2, 1, 0].map(|i| v[7][i] as f32)
+        };
+        let (cx, cy) = (|i: usize| (i as f32 + 0.5) / gw as f32 * w, |j: usize| (j as f32 + 0.5) / gh as f32 * h);
+        let rows: Vec<_> = (0..gw).map(|i| (side(x0 + cx(i), y0, (0.0, -1.0)), side(x0 + cx(i), y1, (0.0, 1.0)))).collect();
+        let cols: Vec<_> = (0..gh).map(|j| (side(x0, y0 + cy(j), (-1.0, 0.0)), side(x1, y0 + cy(j), (1.0, 0.0)))).collect();
+        let mut px = Vec::with_capacity(gw * gh);
+        for (j, (l, r)) in cols.iter().enumerate() {
+            for (i, (t, d)) in rows.iter().enumerate() {
+                // Чем ближе край, тем он важнее
+                let near = [(l, 1.0 / cx(i)), (r, 1.0 / (w - cx(i))), (t, 1.0 / cy(j)), (d, 1.0 / (h - cy(j)))];
+                let sum: f32 = near.iter().map(|n| n.1).sum();
+                px.push([0, 1, 2].map(|c| (near.iter().map(|n| n.0[c] * n.1).sum::<f32>() / sum) as u8));
             }
         }
-        (out, k)
+        let ink = self.ink(b, |x, y| px[((y - y0) / h * gh as f32).clamp(0.0, gh as f32 - 1.0) as usize * gw + ((x - x0) / w * gw as f32).clamp(0.0, gw as f32 - 1.0) as usize]);
+        Patch { x: x0, y: y0, w, h, gw, gh, px, ink }
     }
 
-    /// Цвет вокруг надписи: им закрываем оригинал.
-    fn around(&self, b: &Block) -> [u8; 3] {
-        let (x, y, w, h) = (b.x as usize, b.y as usize, b.w as usize, b.h as usize);
-        let mut all: Vec<&[u8]> = (0..24).flat_map(|i| [self.at(x + w * i / 24, y.saturating_sub(3)), self.at(x + w * i / 24, y + h + 3)]).collect();
-        // Середина, а не среднее: одна яркая точка фон не меняет
-        all.sort_by_key(|p| p[0] as u32 + p[1] as u32 * 2 + p[2] as u32);
-        let p = all[all.len() / 2];
-        [p[2], p[1], p[0]]
+    /// Цвет букв: самый частый среди точек, дальше всего ушедших от фона.
+    fn ink(&self, b: &Block, bg: impl Fn(f32, f32) -> [u8; 3]) -> [u8; 3] {
+        let far = |p: [u8; 3], q: [u8; 3]| (0..3).map(|i| p[i].abs_diff(q[i]) as u32).sum::<u32>();
+        let step = ((b.w * b.h / 6000.0).sqrt() as usize).max(1);
+        let mut all = vec![];
+        for y in (b.y as usize..(b.y + b.h) as usize).step_by(step) {
+            for x in (b.x as usize..(b.x + b.w) as usize).step_by(step) {
+                let (p, back) = (self.at(x, y), bg(x as f32, y as f32));
+                let p = [p[2], p[1], p[0]];
+                all.push((far(p, back), p, back));
+            }
+        }
+        let most = all.iter().map(|a| a.0).max().unwrap_or(0);
+        let mut bins: HashMap<[u8; 3], (u32, [u32; 3], u32)> = HashMap::new();
+        for (_, p, back) in all.iter().filter(|a| a.0 * 5 >= most * 3) {
+            let e = bins.entry(p.map(|v| v >> 5)).or_default();
+            e.0 += 1;
+            (0..3).for_each(|i| e.1[i] += p[i] as u32);
+            e.2 += lum(back);
+        }
+        // Среди равных берём меньший ключ: порядок в таблице случайный, а цвет мигать не должен
+        let Some((_, (n, sum, back))) = bins.into_iter().max_by_key(|(k, v)| (v.0, std::cmp::Reverse(*k))) else { return [255; 3] };
+        let (c, back) = (sum.map(|v| (v / n) as u8), back / n);
+        if lum(&c).abs_diff(back) >= 70 { c } else if back > 130 { [17; 3] } else { [255; 3] }
     }
+}
+
+fn lum(p: &[u8]) -> u32 {
+    (p[0] as u32 + p[1] as u32 * 2 + p[2] as u32) / 4
+}
+
+/// Заплатка по цвету картинки: сетка gw на gh, окно перевода плавно растянет её на w на h.
+#[derive(Debug, Serialize)]
+struct Patch {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    gw: usize,
+    gh: usize,
+    px: Vec<[u8; 3]>,
+    ink: [u8; 3],
 }
 
 /// Снять окно. Игру, которая рисует мимо Windows, снимаем прямо с экрана.
@@ -191,7 +242,7 @@ struct Block {
     line: f32,
 }
 
-/// Слова Windows отдаёт по одному, а в японском ещё и по знаку.
+/// Между строками нужен пробел, но не в японском и китайском.
 fn join(a: &mut String, b: &str) {
     if let (Some(x), Some(y)) = (a.chars().last(), b.chars().next()) {
         if !(mask::is_cjk(x) && mask::is_cjk(y)) {
@@ -203,21 +254,8 @@ fn join(a: &mut String, b: &str) {
 
 /// Строки одной реплики собираем вместе: переводить их по отдельности нельзя.
 /// Пункты меню тоже стоят друг под другом, но они короткие.
-fn blocks(lines: &[ocr::Line], wide: f32) -> Vec<Block> {
-    let mut rows: Vec<Block> = lines.iter().filter_map(|l| {
-        let mut b = Block { text: String::new(), x: f32::MAX, y: f32::MAX, w: 0.0, h: 0.0, line: 0.0 };
-        let (mut right, mut low) = (0f32, 0f32);
-        for w in l {
-            let (t, x, y, ww, h) = w.parts();
-            join(&mut b.text, t);
-            b.x = b.x.min(x);
-            b.y = b.y.min(y);
-            right = right.max(x + ww);
-            low = low.max(y + h);
-        }
-        (b.w, b.h, b.line) = (right - b.x, low - b.y, low - b.y);
-        (!b.text.trim().is_empty()).then_some(b)
-    }).collect();
+fn blocks(lines: &[Found], wide: f32) -> Vec<Block> {
+    let mut rows: Vec<Block> = lines.iter().map(|l| Block { text: l.text.clone(), x: l.x, y: l.y, w: l.w, h: l.h, line: l.h }).collect();
     rows.sort_by(|a, b| a.y.total_cmp(&b.y));
     let mut out: Vec<Block> = vec![];
     for r in rows {
@@ -248,9 +286,40 @@ fn blocks(lines: &[ocr::Line], wide: f32) -> Vec<Block> {
     out
 }
 
-/// Язык переводчика по языку чтения Windows.
-fn source(tag: &str) -> &str {
-    if tag.starts_with("zh") { "zh-CN" } else { tag.split('-').next().unwrap_or("auto") }
+/// Та же надпись, прочитанная чуть иначе: на живом фоне одна буква может мигать.
+fn alike(a: &str, b: &str) -> bool {
+    let digits = |s: &str| s.chars().filter(|c| c.is_ascii_digit()).collect::<String>();
+    if a == b {
+        return true;
+    }
+    // Другое число это уже другая надпись: счёт денег или здоровья
+    if digits(a) != digits(b) {
+        return false;
+    }
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let long = a.len().max(b.len());
+    if a.len().abs_diff(b.len()) * 7 > long || long > 400 {
+        return false;
+    }
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut left = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.iter().enumerate() {
+            let next = (left + (x != y) as usize).min(row[j] + 1).min(row[j + 1] + 1);
+            left = std::mem::replace(&mut row[j + 1], next);
+        }
+    }
+    row[b.len()] * 7 <= long
+}
+
+/// Надпись стоит на прежнем месте: берём прошлое прочтение, чтобы перевод не прыгал и не менялся.
+fn steady(now: &mut [Block], was: &[Block]) {
+    for b in now {
+        let near = |p: &&Block, k: f32| [(p.x, b.x), (p.y, b.y), (p.w, b.w), (p.h, b.h)].iter().all(|(a, c)| (a - c).abs() < b.line * k);
+        if let Some(p) = was.iter().find(|p| near(p, 1.0) && alike(&p.text, &b.text)) {
+            if near(&p, 0.3) { *b = p.clone() } else { b.text.clone_from(&p.text) }
+        }
+    }
 }
 
 // ── Работа ──
@@ -283,21 +352,19 @@ impl Screen {
         self.state.lock().unwrap().on = false;
     }
 
-    pub fn start(&self, h: &AppHandle, app: Arc<App>, id: isize, lang: String) -> Out<()> {
+    pub fn start(&self, h: &AppHandle, app: Arc<App>, reader: &Reader, id: isize, lang: String) -> Out<()> {
         self.stop();
         if unsafe { IsWindow(id as Ptr) } == 0 {
             return Err("Этого окна уже нет. Обновите список.".into());
         }
-        if !ocr::langs().iter().any(|l| l.0 == lang) {
-            return Err("Windows не умеет читать этот язык: его нужно добавить в параметрах.".into());
-        }
+        let eye = reader.eye(&lang)?;
         let title = windows().into_iter().find(|w| w.id == id).map(|w| w.title).unwrap_or_default();
         let stop = Arc::new(AtomicBool::new(false));
         *self.stop.lock().unwrap() = Some(stop.clone());
         *self.state.lock().unwrap() = State { on: true, title, shown: true, ..Default::default() };
         let (h, state) = (h.clone(), self.state.clone());
         std::thread::spawn(move || {
-            let r = watch(&h, &app, id, &lang, &stop, &state);
+            let r = watch(&h, &app, &eye, id, &lang, &stop, &state);
             // Пока закрывались, человек мог запустить перевод другого окна
             if !stop.swap(true, Relaxed) {
                 let mut s = state.lock().unwrap();
@@ -340,20 +407,21 @@ fn overlay(h: &AppHandle, stop: &AtomicBool) -> Out<WebviewWindow> {
     Ok(w)
 }
 
-fn watch(h: &AppHandle, app: &App, id: isize, lang: &str, stop: &AtomicBool, state: &Mutex<State>) -> Out<()> {
+fn watch(h: &AppHandle, app: &App, eye: &Eye, id: isize, lang: &str, stop: &AtomicBool, state: &Mutex<State>) -> Out<()> {
     let w = overlay(h, stop)?;
-    let r = follow(&w, app, id, lang, stop, state);
+    let r = follow(&w, app, eye, id, lang, stop, state);
     let _ = w.destroy();
     r
 }
 
-fn follow(w: &WebviewWindow, app: &App, id: isize, lang: &str, stop: &AtomicBool, state: &Mutex<State>) -> Out<()> {
+fn follow(w: &WebviewWindow, app: &App, eye: &Eye, id: isize, lang: &str, stop: &AtomicBool, state: &Mutex<State>) -> Out<()> {
     let mut known: HashMap<String, String> = HashMap::new();
     let (mut at, mut visible, mut show, mut held) = ([0; 4], false, true, false);
     let (mut last, mut done): (Vec<u8>, Vec<u8>) = (vec![], vec![]);
     let (mut looked, mut read) = (Instant::now(), Instant::now());
     let (mut from_screen, mut sent) = (false, String::new());
     let target = app.settings().target;
+    let mut was: Vec<Block> = vec![];
     loop {
         std::thread::sleep(Duration::from_millis(40));
         if stop.load(Relaxed) {
@@ -410,27 +478,20 @@ fn follow(w: &WebviewWindow, app: &App, id: isize, lang: &str, stop: &AtomicBool
         }
         done.clone_from(&last);
         read = Instant::now();
-        let (bmp, k) = shot.bmp();
-        let mut list = blocks(&ocr::read(&bmp, lang)?, (shot.w * k) as f32);
-        for b in &mut list {
-            for v in [&mut b.x, &mut b.y, &mut b.w, &mut b.h, &mut b.line] {
-                *v /= k as f32;
-            }
-        }
+        let mut list = blocks(&eye.see(&Pic { w: shot.w, h: shot.h, px: &shot.px, bgr: true })?, shot.w as f32);
         list.retain(|b| mask::worth_translating(&target, &b.text) && b.text.chars().filter(|c| c.is_alphabetic()).count() > 1);
+        steady(&mut list, &was);
+        was.clone_from(&list);
         let fresh: Vec<String> = list.iter().map(|b| b.text.clone()).filter(|t| !known.contains_key(t)).collect();
         if !fresh.is_empty() {
-            let (got, e) = app.quick(&fresh, source(lang), stop);
+            let (got, e) = app.quick(&fresh, lang, stop);
             got.into_iter().for_each(|(i, t)| drop(known.insert(fresh[i].clone(), t)));
             state.lock().unwrap().error = e;
             if known.len() > 20_000 {
                 known.clear();
             }
         }
-        let boxes: Vec<_> = list.iter().filter_map(|b| {
-            let bg = shot.around(b);
-            Some(json!({"x": b.x, "y": b.y, "w": b.w, "h": b.h, "line": b.line, "text": known.get(&b.text)?, "bg": bg}))
-        }).collect();
+        let boxes: Vec<Value> = list.iter().filter_map(|b| Some(json!({"x": b.x, "y": b.y, "w": b.w, "h": b.h, "line": b.line, "text": known.get(&b.text)?, "patch": shot.patch(b)}))).collect();
         state.lock().unwrap().lines = boxes.len();
         let text = json!(boxes).to_string();
         if text != sent {
@@ -448,9 +509,8 @@ pub fn close(h: &AppHandle) {
 mod tests {
     use super::*;
 
-    fn line(t: &str, x: f32, y: f32, w: f32) -> ocr::Line {
-        let n = t.split(' ').count() as f32;
-        t.split(' ').enumerate().map(|(i, s)| ocr::Word::new(s, x + w / n * i as f32, y, w / n, 20.0)).collect()
+    fn line(t: &str, x: f32, y: f32, w: f32) -> Found {
+        Found { text: t.into(), x, y, w, h: 20.0, sure: 0.9 }
     }
 
     #[test]
@@ -461,19 +521,71 @@ mod tests {
         ], 640.0);
         assert_eq!(v.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(), ["New Game", "Load", "The old key does not fit the rusty door."]);
         assert_eq!((v[2].x, v[2].y, v[2].w, v[2].h, v[2].line), (40.0, 400.0, 500.0, 46.0, 20.0));
-        let mut s = String::from("古");
-        ["い", "鍵", "key"].iter().for_each(|p| join(&mut s, p));
+        let mut s = String::from("古い");
+        ["鍵", "key"].iter().for_each(|p| join(&mut s, p));
         assert_eq!(s, "古い鍵 key");
-        assert_eq!((source("ja"), source("en-US"), source("zh-Hans-CN")), ("ja", "en", "zh-CN"));
     }
 
     #[test]
-    fn picture_for_windows() {
-        let s = Shot { w: 2, h: 2, px: vec![1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0] };
-        let (b, k) = s.bmp();
-        assert_eq!((k, b.len()), (3, 54 + 6 * 6 * 4));
-        // Строки в BMP идут снизу вверх
-        assert_eq!((&b[54..58], &b[b.len() - 4..]), (&[7, 8, 9, 255][..], &[4, 5, 6, 255][..]));
-        assert!(!s.blank() && Shot { px: vec![5; 16], ..s }.blank());
+    fn flicker_is_the_same_text() {
+        assert!(alike("The old key does not fit", "The old kcy does not fit"));
+        assert!(alike("古い鍵は錆びた扉に", "古い鍵は錆びた扉こ"));
+        // Короткое слово, другое число и другая фраза
+        assert!(!alike("Load", "Lord") && !alike("Gold in the bag 1250", "Gold in the bag 1251") && !alike("The old key does not fit", "The old key fits well now"));
+        let b = |t: &str, x: f32| blocks(&[line(t, x, 50.0, 200.0)], 640.0);
+        let was = b("The old key does not fit", 40.0);
+        let mut now = b("The old kcy does not fit", 42.0);
+        steady(&mut now, &was);
+        assert_eq!(now, was, "дрожание не меняет ни текст, ни место");
+        let mut now = b("The old kcy does not fit", 300.0);
+        steady(&mut now, &was);
+        assert_eq!(now[0].x, 300.0);
+        assert!(now[0].text.contains("kcy"), "в другом месте это другая надпись");
+    }
+
+    #[test]
+    fn patch_continues_the_picture() {
+        // Плавный фон слева направо и белые «буквы» 60..140 на 30..50
+        let (w, h) = (200, 80);
+        let back = |x: usize| [x as u8, 60, 200 - x as u8];
+        let mut px = vec![];
+        for y in 0..h {
+            for x in 0..w {
+                let ink = (60..140).contains(&x) && (30..50).contains(&y) && x % 10 < 5;
+                let [r, g, b] = if ink { [250, 240, 230] } else { back(x) };
+                px.extend([b, g, r, 0]);
+            }
+        }
+        let s = Shot { w, h, px };
+        assert!(!s.blank());
+        let p = s.patch(&Block { text: "x".into(), x: 60.0, y: 30.0, w: 80.0, h: 20.0, line: 20.0 });
+        assert_eq!(p.px.len(), p.gw * p.gh);
+        for (i, c) in p.px.iter().enumerate() {
+            let want = back((p.x + ((i % p.gw) as f32 + 0.5) * p.w / p.gw as f32) as usize);
+            assert!((0..3).all(|k| c[k].abs_diff(want[k]) < 14), "{c:?} вместо {want:?}");
+        }
+        assert_eq!(p.ink, [250, 240, 230]);
+        // У края окна и на пустом снимке ничего не падает, а буквы видно
+        let s = Shot { w: 60, h: 30, px: vec![250; 60 * 30 * 4] };
+        assert_eq!(s.patch(&Block { text: "x".into(), x: 0.0, y: 0.0, w: 60.0, h: 30.0, line: 30.0 }).ink, [17; 3]);
+    }
+
+    /// Вид перевода на своих картинках, как в `own_pictures` ядра: рядом с каждой ложится список для overlay.js.
+    #[test]
+    #[ignore]
+    fn own_overlay() {
+        let reader = Reader::new(std::env::var("OCR_DIR").unwrap().into());
+        for f in std::fs::read_dir(std::env::var("OCR_PICS").unwrap()).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "rgba")) {
+            let d = std::fs::read(&f).unwrap();
+            let n = |i: usize| u32::from_le_bytes(d[i..i + 4].try_into().unwrap()) as usize;
+            let s = Shot { w: n(0), h: n(4), px: d[8..].chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 0]).collect() };
+            let eye = reader.eye(f.file_stem().unwrap().to_string_lossy().split('_').next().unwrap()).unwrap();
+            let t = Instant::now();
+            let list = blocks(&eye.see(&Pic { w: s.w, h: s.h, px: &s.px, bgr: true }).unwrap(), s.w as f32);
+            let read = t.elapsed();
+            let out: Vec<Value> = list.iter().map(|b| json!({"x": b.x, "y": b.y, "w": b.w, "h": b.h, "line": b.line, "src": b.text, "patch": s.patch(b)})).collect();
+            println!("{:?} чтение {read:?}, всё {:?}, фраз {}", f.file_stem().unwrap(), t.elapsed(), out.len());
+            std::fs::write(f.with_extension("json"), json!(out).to_string()).unwrap();
+        }
     }
 }

@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -19,15 +19,22 @@ struct Inner {
 }
 
 type OnMissed = Box<dyn Fn(Vec<String>) + Send + Sync>;
+type OnCopy = Box<dyn Fn(&Value) + Send + Sync>;
 
 pub struct Session {
     inner: Mutex<Inner>,
     missed: OnMissed,
+    copy: OnceLock<OnCopy>,
 }
 
 impl Session {
     pub fn new(missed: OnMissed) -> Arc<Self> {
-        Arc::new(Session { inner: Mutex::default(), missed })
+        Arc::new(Session { inner: Mutex::default(), missed, copy: OnceLock::new() })
+    }
+
+    /// Что делать с автосохранением, которое прислала игра.
+    pub fn on_copy(&self, f: OnCopy) {
+        let _ = self.copy.set(f);
     }
 
     pub fn connected(&self) -> bool {
@@ -85,6 +92,9 @@ impl Session {
             let tr: Vec<_> = i.log[rev..end].iter().map(|(a, b)| json!([a, b])).collect();
             json!({"tr": tr, "rev": end, "cmds": std::mem::take(&mut i.cmds), "want": i.want})
         };
+        if let (Some(f), true) = (self.copy.get(), req["copy"].is_object()) {
+            f(&req["copy"]);
+        }
         if !missed.is_empty() {
             (self.missed)(missed);
         }

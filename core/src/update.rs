@@ -128,35 +128,50 @@ fn sum(mut from: impl Read, mut each: impl FnMut(&[u8]) -> Res<()>) -> Res<Strin
     }
 }
 
-/// Скачать новую версию рядом с программой: оттуда её можно подставить одним переименованием.
-pub fn download(r: &Release, exe: &Path, stop: &AtomicBool, progress: &dyn Fn(u64)) -> Res<()> {
-    let to = fresh(exe);
+/// Что скачать и с чем сверить. Без суммы сверяется только размер.
+pub(crate) struct Want<'a> {
+    pub url: &'a str,
+    pub size: u64,
+    pub sha: Option<&'a str>,
+    /// Что сказать, когда сеть подвела и когда файл не тот.
+    pub net: fn(ureq::Error) -> String,
+    pub bad: &'a str,
+}
+
+/// Скачать файл со сверкой. Не вышло, значит на диске ничего не остаётся.
+pub(crate) fn fetch(w: &Want, to: &Path, stop: &AtomicBool, progress: &dyn Fn(u64)) -> Res<()> {
     let work = || -> Res<()> {
         // Файл создаём до загрузки: о закрытой папке лучше узнать сразу
-        let mut f = fs::File::create(&to).map_err(|e| files::err("Не удалось записать", &to, e))?;
-        let from = agent().get(&r.url).call().map_err(net)?.into_reader().take(r.size + 1);
+        let mut f = fs::File::create(to).map_err(|e| files::err("Не удалось записать", to, e))?;
+        let from = agent().get(w.url).call().map_err(w.net)?.into_reader().take(w.size + 1);
         let mut got = 0;
         let sha = sum(from, |d| {
             if stop.load(Relaxed) {
                 return Err("Загрузка отменена.".into());
             }
-            f.write_all(d).map_err(|e| files::err("Не удалось записать", &to, e))?;
+            f.write_all(d).map_err(|e| files::err("Не удалось записать", to, e))?;
             got += d.len() as u64;
-            progress(got.min(r.size));
+            progress(got.min(w.size));
             Ok(())
         })?;
-        f.sync_all().map_err(|e| files::err("Не удалось записать", &to, e))?;
+        f.sync_all().map_err(|e| files::err("Не удалось записать", to, e))?;
         drop(f);
         // Сверяем и то, что пришло, и то, что легло на диск
-        let disk = fs::File::open(&to).map_err(|e| files::err("Не удалось прочитать", &to, e))?;
-        if got != r.size || sha != r.sha || sum(disk, |_| Ok(()))? != r.sha {
-            return Err("Скачанный файл не совпал с выложенным. Программа не изменена.".into());
+        let disk = fs::File::open(to).map_err(|e| files::err("Не удалось прочитать", to, e))?;
+        if got != w.size || w.sha.is_some_and(|s| s != sha) || sum(disk, |_| Ok(()))? != sha {
+            return Err(w.bad.into());
         }
         Ok(())
     };
     work().inspect_err(|_| {
-        let _ = fs::remove_file(&to);
+        let _ = fs::remove_file(to);
     })
+}
+
+/// Скачать новую версию рядом с программой: оттуда её можно подставить одним переименованием.
+pub fn download(r: &Release, exe: &Path, stop: &AtomicBool, progress: &dyn Fn(u64)) -> Res<()> {
+    let w = Want { url: &r.url, size: r.size, sha: Some(&r.sha), net, bad: "Скачанный файл не совпал с выложенным. Программа не изменена." };
+    fetch(&w, &fresh(exe), stop, progress)
 }
 
 /// Поставить скачанное на место программы. Работающий exe Windows удалить не даёт,

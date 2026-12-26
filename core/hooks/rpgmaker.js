@@ -389,7 +389,7 @@
   if (!LINK) return;
 
   // ── Читы: только когда игру запустила программа ──
-  window.__octopus = { state: snapshot, run: run };
+  window.__octopus = { state: snapshot, run: run, poll: poll };
   wrap(SceneManager, 'updateScene', function (old) {
     return function () {
       old.call(this);
@@ -534,7 +534,9 @@
     var x;
     if (c.op === 'speed') speed = Math.max(1, Math.min(8, c.value | 0));
     else if (c.op === 'noclip') noclip = !!c.value;
+    else if (c.op === 'auto') auto = !!c.value;
     if (!window.$gameParty) return;
+    if (c.op === 'back') return back(c.data);
     if (c.op === 'set' || c.op === 'item') { put(c.id, c.value); if (c.id in frozen) frozen[c.id] = c.value; }
     else if (c.op === 'freeze') { if (c.on) frozen[c.id] = c.value; else delete frozen[c.id]; }
     else if (c.op === 'watch') watch = c.ids;
@@ -552,6 +554,52 @@
     else if (!onMap()) return;
     else if (place[c.op]) place[c.op](c);
   }
+  // ── Автосохранения: копии уходят программе, места игрока в игре не занимают ──
+  var auto = false, copy = null, copyAt = 0, copyMap = 0, copySteps = -1;
+  function steps() { return $gameParty.steps ? $gameParty.steps() : 0; }
+  function keep() {
+    copyAt = Date.now(); copyMap = $gameMap.mapId(); copySteps = steps();
+    var n = $gameSystem._saveCount;
+    try {
+      $gameSystem.onBeforeSave();
+      var data = JsonEx.stringify(DataManager.makeSaveContents());
+      // Мост больше не примет, а повторять отправку без конца нельзя
+      copy = data.length > 1e7 ? { failed: true } : { data: data, map: copyMap, place: tr($gameMap.displayName(), true) || nm((($dataMapInfos || [])[copyMap] || {}).name), gold: $gameParty.gold(), level: ($gameParty.members()[0] || {}).level || 0 };
+    } catch (e) { copy = { failed: true }; }
+    // Число сохранений игра показывает игроку: наши копии в него не входят
+    $gameSystem._saveCount = n;
+  }
+  setInterval(function () {
+    if (!auto || copy || !window.$gameParty || !window.$gameMap || !$gameMap.mapId()) return;
+    var t = Date.now() - copyAt;
+    // Герой должен ходить сам: копия зависшей сцены никому не нужна
+    if (!onMap() || !$gamePlayer.canMove() || steps() === copySteps) return;
+    if (t > 300000 || t > 60000 && $gameMap.mapId() !== copyMap) keep();
+  }, 1000);
+  function back(text) {
+    var data;
+    try { data = JsonEx.parse(text); } catch (e) { return; }
+    // Прежняя карта рисуется ещё несколько кадров и с чужими данными упала бы: меняем их в пустой сцене
+    function Back() { this.initialize.apply(this, arguments); }
+    Back.prototype = Object.create(Scene_Base.prototype);
+    Back.prototype.constructor = Back;
+    Back.prototype.start = function () {
+      Scene_Base.prototype.start.call(this);
+      DataManager.createGameObjects();
+      DataManager.extractSaveContents(data);
+      // Игру обновили: движок в этом случае перечитывает карту, делаем то же
+      if ($gameSystem.versionId() !== $dataSystem.versionId) {
+        $gamePlayer.reserveTransfer($gameMap.mapId(), $gamePlayer.x, $gamePlayer.y);
+        $gamePlayer.requestMapReload();
+      }
+      $gameSystem.onAfterLoad();
+      copyAt = Date.now(); copyMap = $gameMap.mapId(); copySteps = steps();
+      SceneManager.goto(Scene_Map);
+    };
+    SceneManager.clearStack();
+    SceneManager.goto(Back);
+  }
+
   // Один герой отряда
   var who = {
     level: function (a, c) { a.changeLevel(Math.max(1, Math.min(c.value | 0, a.maxLevel())), false); },
@@ -577,6 +625,7 @@
     erase: function (c) { var e = $gameMap.event(c.id); if (e) e.erase(); },
     commons: function (c) { $dataCommonEvents[c.id] = c.event; },
     title: function () { SceneManager.goto(Scene_Title); },
+    keep: keep,
     scene: function (c) {
       var S = window[c.id];
       if (typeof S !== 'function' || !(S.prototype instanceof Scene_Base)) return;
@@ -630,6 +679,8 @@
     sent = true;
     var body = { rev: rev }, batch = missed.splice(0, 300);
     if (batch.length) body.missed = batch;
+    var mine = copy;
+    if (mine) body.copy = mine;
     // Большой список шлём, только когда в нём что-то изменилось
     if (want) try {
       var state = snapshot(want), text = want + JSON.stringify(state);
@@ -642,6 +693,7 @@
       try {
         var r = JSON.parse(x.responseText);
         fails = 0; rev = r.rev; want = r.want;
+        if (copy === mine) copy = null;
         r.tr.forEach(function (p) { learn(p[0], p[1]); });
         if (r.tr.length) late = 0;
         if (r.tr.length && booted) { apply(); redraw(); }

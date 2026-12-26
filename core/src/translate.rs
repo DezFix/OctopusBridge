@@ -107,7 +107,7 @@ fn tired(i: usize, e: &str) {
     }
 }
 
-fn net(service: &str, e: ureq::Error) -> String {
+pub(crate) fn net(service: &str, e: ureq::Error) -> String {
     match e {
         ureq::Error::Status(429, _) => format!("{service} просит подождать: слишком много запросов."),
         ureq::Error::Status(401 | 403, _) => format!("{service} отказал в доступе. Проверьте ключ."),

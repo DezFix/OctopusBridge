@@ -49,9 +49,11 @@ In **Cheats**, press the flag to the left of a variable or switch. It stays on t
 
 The **Saves** tab opens save files of RPG Maker 2000 to MZ: money, items, hero values, variables and switches. The first edit makes a backup, and **Restore the game's version** brings it back. To see an edit, load that save in the game. Encrypted saves are not opened.
 
+**Autosaves (RPG Maker MV and MZ).** Tick the box in **Saves → Autosaves**. The program makes a copy every five minutes and on a new map, but only when the hero can walk and has moved, so a stuck scene does not get into the copies. Double-click a copy while the game runs to go back to it.
+
 ## Games with an unknown engine
 
-On the start screen press **Translate from the screen**, start the game in a window and choose it in the list. Windows reads the text, and the translation appears over the game. **F8** hides it. Nothing is added to the game. Small and handwritten letters are read poorly, and the language of the game must be installed in Windows.
+On the start screen press **Translate from the screen**, start the game in a window and choose it in the list. Choose the language of the game: the first time the program downloads it from Hugging Face (13 to 22 MB) and then reads without the internet. Pictures are not sent anywhere, only the text that was read goes to the translator. The translation appears over the game, **F8** hides it. Nothing is added to the game. Handwritten and very small letters are read poorly, vertical Japanese lines and Arabic are not read. On a weak computer the translation comes with a delay.
 
 ## Translation quality
 
@@ -73,13 +75,13 @@ On the start screen press **Translate from the screen**, start the game in a win
 
 ## Text on pictures
 
-Open the **Pictures** tab, or **Tools → Picture translation** on the Translation tab.
+Open **Tools → Picture translation** on the Translation tab.
 
 1. The program finds pictures with lettering and translates it.
 2. It erases the old lettering and draws the new one.
 3. You compare "before" and "after" and confirm each picture.
 
-- Text is read by Windows itself, in the languages installed in it. Others, such as Japanese, are added in the Windows settings.
+- The program reads the text by itself. Choose the language on the pictures and download it with the button, once.
 - Buttons, menus and signs on an even background come out well. If the background is too busy, the program warns you.
 - Drawn logos and handwriting are often not recognized. Drag a frame around them and type the translation.
 - Formats: `.png`, `.jpg`, `.webp` and `.bmp`. Pictures inside archives can be changed only in Ren'Py.

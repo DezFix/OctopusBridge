@@ -10,7 +10,7 @@ mod sensors;
 mod update;
 
 use games::{App, Look, Settings};
-use ob_core::{saves::{Field, Slot}, share::Plan};
+use ob_core::{copies::Copy, saves::{Field, Slot}, share::Plan};
 use screen::Screen;
 use ob_core::project::{Person, Status};
 use ob_core::translate::{self, Provider};
@@ -175,8 +175,8 @@ fn screen_windows() -> Vec<screen::Window> {
 }
 
 #[tauri::command(async)]
-fn screen_start(app: A, screen: State<Screen>, handle: tauri::AppHandle, window: isize, lang: String) -> Out<()> {
-    screen.start(&handle, app.inner().clone(), window, lang)
+fn screen_start(app: A, screen: State<Screen>, reader: State<Arc<ocr::Reader>>, handle: tauri::AppHandle, window: isize, lang: String) -> Out<()> {
+    screen.start(&handle, app.inner().clone(), &reader, window, lang)
 }
 
 #[tauri::command(async)]
@@ -279,6 +279,21 @@ fn saves(app: A, id: String) -> Out<Vec<String>> {
 }
 
 #[tauri::command(async)]
+fn set_auto(app: A, id: String, on: bool) -> Out<()> {
+    app.open(&id)?.set_auto(on)
+}
+
+#[tauri::command(async)]
+fn copies(app: A, id: String) -> Out<Vec<Copy>> {
+    Ok(app.open(&id)?.copies())
+}
+
+#[tauri::command(async)]
+fn copy_back(app: A, id: String, copy: String) -> Out<()> {
+    app.open(&id)?.copy_back(&copy)
+}
+
+#[tauri::command(async)]
 fn save_restore(app: A, id: String, name: String) -> Out<()> {
     app.open(&id)?.save_restore(&name)
 }
@@ -377,18 +392,6 @@ fn event_restore(app: A, id: String, map: u32) -> Out<()> {
     app.open(&id)?.event_restore(map)
 }
 
-/// Языки, с которых Windows умеет читать картинки: код и название.
-#[tauri::command(async)]
-fn ocr_langs() -> Vec<(String, String)> {
-    ocr::langs()
-}
-
-/// Где в Windows добавляют языки.
-#[tauri::command(async)]
-fn ocr_setup(handle: tauri::AppHandle) -> Out<()> {
-    handle.opener().open_url("ms-settings:regionlanguage", None::<&str>).map_err(|e| e.to_string())
-}
-
 fn raw<'a>(r: &'a tauri::ipc::Request) -> Out<&'a [u8]> {
     match r.body() {
         tauri::ipc::InvokeBody::Raw(d) => Ok(d),
@@ -398,12 +401,6 @@ fn raw<'a>(r: &'a tauri::ipc::Request) -> Out<&'a [u8]> {
 
 fn head(r: &tauri::ipc::Request, name: &str) -> String {
     r.headers().get(name).and_then(|v| v.to_str().ok()).map(page::decode).unwrap_or_default()
-}
-
-/// Прочитать текст с картинки. Сама картинка приходит телом запроса.
-#[tauri::command(async)]
-fn ocr(request: tauri::ipc::Request) -> Out<Vec<ocr::Line>> {
-    ocr::read(raw(&request)?, &head(&request, "x-lang"))
 }
 
 #[tauri::command(async)]
@@ -497,9 +494,9 @@ fn main() {
     }
     let commands = main_only(tauri::generate_handler![
         library, add, forget, clean, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, translate_again, cast, set_person, set_brief, memory_size, memory_clear, play, cheat,
-        set_shown, set_mouse, ready_words, words_load, words_save, export, saves, save_restore, show_folder, settings, set_settings, set_key, ai_models, check,
+        set_shown, set_mouse, ready_words, words_load, words_save, export, saves, save_restore, set_auto, copies, copy_back, show_folder, settings, set_settings, set_key, ai_models, check,
         places, counts, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
-        ocr_langs, ocr_setup, ocr, phrases, picture_save, movie, file_open, guard, sensor_setup,
+        ocr::ocr_langs, ocr::ocr_get, ocr::ocr_stop, ocr::ocr, phrases, picture_save, movie, file_open, guard, sensor_setup,
         replace, replace_undo, cost, share_save, share_load, terms, set_terms, slots, slot, slot_set, slot_restore, doctor, reinstall, set_locale,
         screen_windows, screen_start, screen_stop, screen_state,
         update::update_check, update::update_ready, update::update_install, update::update_stop
@@ -512,6 +509,7 @@ fn main() {
             app.manage(app_state);
             app.manage(update::Updater::new()?);
             app.manage(Screen::default());
+            app.manage(ocr::Reader::new(app.path().app_local_data_dir()?.join("ocr")));
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("obgame", |ctx, req, answer| {

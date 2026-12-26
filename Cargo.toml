@@ -3,7 +3,7 @@ members = ["core", "app", "rpyc"]
 resolver = "2"
 
 [workspace.package]
-version = "8.0.1"
+version = "8.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
@@ -14,10 +14,53 @@ debug = "line-tables-only"
 [profile.dev.package.theora-rs]
 opt-level = 3
 
+# Сети для чтения текста: без ускорения один снимок читался бы минуту
+[profile.dev.package.rten]
+opt-level = 3
+
+[profile.dev.package.rten-gemm]
+opt-level = 3
+
+[profile.dev.package.rten-simd]
+opt-level = 3
+
+[profile.dev.package.rten-vecmath]
+opt-level = 3
+
+[profile.dev.package.rten-tensor]
+opt-level = 3
+
+[profile.dev.package.rten-base]
+opt-level = 3
+
+[profile.dev.package.rten-parallel]
+opt-level = 3
+
 [profile.release.package.theora-rs]
 opt-level = 3
 
 [profile.release.package.jpeg-encoder]
+opt-level = 3
+
+[profile.release.package.rten]
+opt-level = 3
+
+[profile.release.package.rten-gemm]
+opt-level = 3
+
+[profile.release.package.rten-simd]
+opt-level = 3
+
+[profile.release.package.rten-vecmath]
+opt-level = 3
+
+[profile.release.package.rten-tensor]
+opt-level = 3
+
+[profile.release.package.rten-base]
+opt-level = 3
+
+[profile.release.package.rten-parallel]
 opt-level = 3
 
 [profile.release]

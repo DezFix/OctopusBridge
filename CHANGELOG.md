@@ -6,6 +6,16 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [8.1.0] - 2026-12-26
+
+### Added
+- **Its own text reading for the translation over the game.** The program no longer needs the Windows text recognition: it reads Japanese, Chinese, Korean, English, Russian and 16 more languages by itself, on your computer. A language is downloaded with a button, from 13 to 22 MB, and after that reading works without the internet. Thai, Hindi and Bulgarian are **not checked yet**. The same reading is used for text on pictures. **Not checked on real games yet.**
+- **Autosaves for RPG Maker MV and MZ.** Tick the box in **Saves → Autosaves**, and while you play the program keeps a copy every five minutes and on a new map. The last 20 are kept next to the translation, the saves inside the game do not change. Any copy can be loaded with one click. **Not checked on real games yet.**
+
+### Changed
+- **The translation over the game covers less.** Instead of a solid plate the old letters are erased by continuing the picture around them, and the translation keeps the colour of the letters and gets an outline. On a moving background the text no longer jumps.
+- **The Pictures tab is gone from the top bar.** Picture translation opens from **Tools** on the Translation tab, and from the Files tab as before.
+
 ## [8.0.1] - 2026-12-26
 
 ### Fixed

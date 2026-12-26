@@ -118,7 +118,7 @@ function engine(kind, dict) {
     function Game_Actor() {} Game_Actor.prototype.name = function () { return 'Rin'; };
     function Game_Player() {} Game_Player.prototype.isThrough = function () { return false; };
     function Scene_Boot() {} Scene_Boot.prototype.start = function () {};
-    function Scene_Base() {} function Scene_MenuBase() {} Scene_MenuBase.prototype = Object.create(Scene_Base.prototype);
+    function Scene_Base() {} Scene_Base.prototype.initialize = Scene_Base.prototype.start = function () {}; function Scene_MenuBase() {} Scene_MenuBase.prototype = Object.create(Scene_Base.prototype);
     function kid(n) { n.prototype = Object.create(Scene_MenuBase.prototype); } function Scene_Map() {} function Scene_Menu() {} function Scene_Shop() {} function Scene_Gallery() {} [Scene_Menu, Scene_Shop, Scene_Gallery].forEach(kid);
     var goods = null, Input = { isPressed: function () { return true; } }, TouchInput = { x: 5, y: 6, isTriggered: function () { return true; } };
     Scene_Map.prototype.processMapTouch = function () { log.push('walk'); };
@@ -241,6 +241,47 @@ for (const kind of ['mv', 'mz']) {
   js(`log = []; new Scene_Map().processMapTouch(); ['crit', 'clicktp'].forEach(function (i) { __octopus.run({ op: 'mode', id: i, value: true }); }); __octopus.run({ op: 'mode', id: 'gold', value: 5 }); new Scene_Map().processMapTouch()`);
   assert.deepEqual([modes(), plain('log')], [[1, 0, 50], ['walk', 'at56']]);
   assert.deepEqual(plain(`[__octopus.state('party').others, __octopus.state('vars').vars[0].name]`), [[[2, 'Тор']], 'Тайна']);
+
+  // Автосохранение: только по просьбе и только когда герой ходит сам
+  js(`var busy = false, can = true, walked = 1, log = [], ip = $gameMap._interpreter;
+    $gameMessage.isBusy = function () { return busy; }; $gameMessage.clear = function () { busy = false; };
+    $gameMap.isEventRunning = function () { return ip.isRunning(); }; ip.l = null; ip._eventId = 0; ip.clear = function () { this.l = null; this._eventId = 0; };
+    Object.assign($gamePlayer, { x: 3, y: 4, canMove: function () { return can && !busy && !ip.isRunning() && !this._moveRouteForcing; }, isMoveRouteForcing: function () { return !!this._moveRouteForcing; } });
+    $gameParty.steps = function () { return walked; };
+    var made = { system: { v: 1 } }, loaded = null, $gameSystem = { _saveCount: 4, onBeforeSave: function () { this._saveCount++; }, onAfterLoad: function () { log.push('after'); }, versionId: function () { return 7; } };
+    $dataSystem.versionId = 7;
+    var JsonEx = { stringify: JSON.stringify, parse: JSON.parse }, DataManager = { makeSaveContents: function () { return made; }, createGameObjects: function () { log.push('new'); }, extractSaveContents: function (c) { loaded = c; } };
+    SceneManager._scene = sceneMap; SceneManager.clearStack = function () {}; SceneManager.goto = function (S) { log.push('goto'); this.next = S; };`);
+  const beat = () => js(`ticks.forEach(function (f) { f(); })`), got = () => { g.answer({}); js('ask()'); return g.sent.at(-1).b.copy; };
+  js(`var ask = __octopus.poll; clock += 1e7`); beat();
+  assert.equal(got(), undefined, 'без галочки копий нет');
+  js(`ip.l = [1]; ip._eventId = 1; __octopus.run({ op: 'auto', value: true })`); beat();
+  assert.equal(got(), undefined, 'во время сцены не сохраняем');
+  js('ip.clear(); SceneManager._scene = {}'); beat();
+  assert.equal(got(), undefined, 'в меню не сохраняем');
+  js('SceneManager._scene = sceneMap'); beat();
+  const first = got();
+  assert.deepEqual([JSON.parse(first.data), first.map, first.gold, js('$gameSystem._saveCount')], [{ system: { v: 1 } }, 1, 1, 4]);
+  g.sent.at(-1).onerror(); js('ask()');
+  assert.equal(g.sent.at(-1).b.copy?.data, first.data, 'связь пропала: копия не потерялась');
+  clockUp(); beat(); assert.equal(got(), undefined, 'герой не сделал ни шага: копия была бы такой же');
+  js('walked = 9'); beat(); assert.ok(got(), 'прошло время и герой ходил');
+  js('walked = 10; clock += 60001'); beat(); assert.equal(got(), undefined, 'ещё рано');
+  js('$gameMap.mapId = function () { return 2; }'); beat(); assert.equal(got()?.map, 2, 'новая карта: не ждём пять минут');
+  // Игра с необычным сохранением не падает, а говорит об этом
+  g.answer({});
+  js(`walked = 11; clock += 1e7; DataManager.makeSaveContents = function () { throw new Error('x'); }`); beat();
+  assert.deepEqual(got(), { failed: true });
+  js(`DataManager.makeSaveContents = function () { return made; }`);
+
+  // Возврат копии идёт через пустую сцену: старая карта не должна увидеть новые данные
+  js(`log = []; __octopus.run({ op: 'back', data: '{"a":1}' })`);
+  assert.deepEqual([plain('log'), js('loaded')], [['goto'], null]);
+  js('new SceneManager.next().start()');
+  assert.deepEqual([plain('log'), plain('loaded'), js('SceneManager.next === Scene_Map')], [['goto', 'new', 'after', 'goto'], { a: 1 }, true]);
+  js(`log = []; __octopus.run({ op: 'back', data: '{"a":' })`);
+  assert.deepEqual(plain('log'), [], 'испорченная копия игру не трогает');
+  function clockUp() { js('clock += 1e7'); }
 }
 new vm.Script(readFileSync(new URL('../hooks/twine.js', import.meta.url), 'utf8').replace('__LINK__', 'null').replace('__DICT__', '{}'));
 // Несколько языков автора: файл подменяется при загрузке, остальные адреса не тронуты

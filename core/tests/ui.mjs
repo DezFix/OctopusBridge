@@ -135,6 +135,12 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
   const have = item('rpgmaker'), none = item('unity');
   assert.deepEqual([have.slice(0, 2), none[0]], [[false, true], true]);
   assert.notEqual(have[2], none[2]);
+  // Своей вкладки у картинок нет: полоса вкладок, меню и Ctrl+цифра берут один и тот же список, а подсвечен «Перевод»
+  const bar = vm.runInNewContext(`${tabs} ${/const barTabs = [^\n]+/.exec(app)?.[0] ?? ''} Object.keys(TABS).map(barTabs)`);
+  assert.ok(bar.every(t => t.includes('text') && !t.includes('pics')), 'вкладка картинок снова на панели');
+  assert.equal(app.match(/TABS\[game\.engine\]/g).length, 1, 'список вкладок взят мимо barTabs');
+  assert.match(app, /aria-selected="\$\{t === \(tab === 'pics' \? 'text' : tab\)\}"/);
+  assert.match(read('ui/pictures.js'), /data-tab="text"/, 'из картинок нет пути назад');
 }
 // Отмеченные флажком строки стоят сверху при любой сортировке, а выделение остаётся на своей строке
 {

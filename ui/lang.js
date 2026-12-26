@@ -39,6 +39,12 @@ const EN = new Map(`
 Итальянский | Italian
 Вьетнамский | Vietnamese
 Индонезийский | Indonesian
+Болгарский | Bulgarian
+Румынский | Romanian
+Скачать язык: {0} | Download the language: {0}
+Скачано {0}%. Отменить | {0}% downloaded. Cancel
+Язык скачан, интернет для чтения больше не нужен | The language is downloaded, reading no longer needs the internet
+Сначала скачайте язык: кнопка слева | Download the language first: the button on the left
 {0}, упрощённый | {0}, simplified
 {0}, традиционный | {0}, traditional
 Определить сам | Detect automatically
@@ -88,17 +94,12 @@ const EN = new Map(`
 Не прочитано картинок: {0} | Pictures that could not be read: {0}
 Картинка записана. Игра покажет её после перезапуска | The picture is written. The game will show it after a restart
 Язык на картинках | Language on pictures
-Добавить язык | Add a language
-Добавить язык для чтения картинок? | Add a language for reading pictures?
-Откроются параметры Windows. Нажмите «Добавить язык», найдите нужный, например японский, и отметьте распознавание текста. Потом вернитесь сюда: язык появится в списке. | Windows settings will open. Press “Add a language”, find the one you need, Japanese for example, and tick text recognition. Then come back here: the language will appear in the list.
-Открыть параметры | Open settings
 Было | Before
 Станет | After
 Пропустить | Skip
 Вернуть исходную | Restore the original
 Просмотрено {0} из {1}, с текстом: {2} | Looked through {0} of {1}, with text: {2}
 Найти текст на картинках: {0} | Find text on pictures: {0}
-Windows пока не умеет читать картинки ни на одном языке. | Windows cannot read pictures in any language yet.
 Здесь появятся картинки, на которых есть текст. | Pictures that have text will appear here.
 Менять | Change
 На картинке | On the picture
@@ -1102,11 +1103,9 @@ DeepL: свой ключ | DeepL: your own key
 Я пользуюсь программой OctopusBridge, она переводит игры. Перевод или связь с игрой не работает. Ниже то, что программа проверила сама. Объясни простыми словами, в чём может быть причина и что попробовать по шагам. Если данных мало, напиши, что ещё посмотреть. | I use OctopusBridge, a program that translates games. The translation or the connection to the game does not work. Below is what the program checked by itself. Explain in simple words what the cause may be and what to try, step by step. If there is not enough data, tell me what else to look at.
 Явных помех нет, но есть что проверить | No clear problems, but some things to check
 F8 прячет и возвращает перевод. Игра должна быть в окне, а не на весь экран. Рукописные и очень мелкие буквы читаются плохо. | F8 hides the translation and brings it back. The game must run in a window, not full screen. Handwritten and very small letters are read poorly.
-Windows пока не умеет читать ни одного языка. | Windows cannot read any language yet.
 В игру ничего не попадает, её файлы не меняются | Nothing gets into the game and its files stay unchanged
 Вернитесь в игру: перевод появится над ней | Go back to the game: the translation will appear over it
 Для игр, движок которых программа не знает. Она читает текст с картинки и показывает перевод сверху. | For games whose engine the program does not know. It reads the text from the picture and shows the translation on top.
-Добавить язык в Windows | Add a language to Windows
 Запустите игру и выберите её окно | Start the game and choose its window
 Надписей на экране: {0} | Texts on screen: {0}
 Обновить список | Refresh the list
@@ -1154,6 +1153,20 @@ Windows пока не умеет читать ни одного языка. | Wi
 Что заменить в переводе | Find in the translation
 Это оценка: модели, которые рассуждают, тратят в несколько раз больше. | This is an estimate: reasoning models use several times more.
 меньше цента | less than a cent
+Из игры | From the game
+Автосохранения | Autosaves
+Сохранять автоматически, пока я играю | Save automatically while I play
+Сделать копию сейчас | Make a copy now
+Раз в пять минут и на новой карте, когда герой ходит сам. Хранятся последние 20 копий, сохранения в самой игре не меняются. | Every five minutes and on a new map, when the hero can walk. The last 20 copies are kept, the saves inside the game do not change.
+Копий пока нет. Первая появится, когда герой пройдёт несколько шагов. | No copies yet. The first one appears when the hero walks a few steps.
+Копий пока нет. Поставьте галочку сверху, и они появятся во время игры. | No copies yet. Tick the box above and they will appear while you play.
+Вернуться сюда | Go back to this point
+Вернуться к этой копии? | Go back to this copy?
+Всё, что было в игре после неё и не сохранено, пропадёт. | Everything that happened after it and was not saved will be lost.
+Вернуться | Go back
+Игра загружает копию | The game is loading the copy
+Автосохранения включены | Autosaves are on
+Автосохранения выключены | Autosaves are off
 Вернуть сохранение, как его записала игра? | Restore the save as the game wrote it?
 Вернуть, как записала игра | Restore the game's version
 Все ваши правки в этом файле пропадут. | All your edits in this file will be lost.
@@ -1355,8 +1368,12 @@ Google, второй адрес | Google, second address
 В папке игры RPG Maker нет exe. | The RPG Maker game folder has no exe.
 В папке игры Wolf RPG нет exe. | The Wolf RPG game folder has no exe.
 Картинка не дошла до программы. | The picture did not reach the program.
-Windows не прочитала картинку: {0} | Windows could not read the picture: {0}
-Windows не умеет читать этот язык: его нужно добавить в параметрах. | Windows cannot read this language: add it in the settings.
+Этот язык программа читать не умеет. | The program cannot read this language.
+Этот язык ещё не скачан. | This language is not downloaded yet.
+Файл языка повреждён. Скачайте его ещё раз. | The language file is damaged. Download it again.
+Другой язык уже скачивается. | Another language is already being downloaded.
+Скачанный файл не совпал с выложенным. Попробуйте ещё раз. | The downloaded file does not match the published one. Try again.
+Распознавание не сработало: {0} | Text recognition failed: {0}
 В игре нет данных RPG Maker. | The game has no RPG Maker data.
 В папке Data нет файлов игры. | The Data folder has no game files.
 Скрипты игры не читаются: подключить перевод некуда. | The game scripts cannot be read, so there is nowhere to connect the translation.
@@ -1476,6 +1493,7 @@ Windows не дала сменить язык для игры. | Windows did not
 Такого значения в сохранении нет. | There is no such value in the save.
 Такого сохранения уже нет. | This save is gone.
 Такое значение в сохранение не поместится. | This value does not fit into the save.
+Игра не отдала сохранение: автор сохраняет её по-своему. | The game did not give a save: its author saves in a different way.
 В таблице нет перевода. Оригинал должен стоять в первом столбце, перевод во втором. | The table has no translation. The original must be in the first column and the translation in the second.
 Таблица не читается. Сохраните её в Excel ещё раз, в формате xlsx. | The table cannot be read. Save it in Excel again, in the xlsx format.
 Это не файл перевода OctopusBridge. | This is not an OctopusBridge translation file.

@@ -115,4 +115,4 @@ OctopusBridge бесплатный. Если он вам пригодился, �
 
 ## Лицензия
 
-[GPL-3.0](LICENSE).
+[GPL-3.0](LICENSE). Текст с экрана читают сети [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR), Apache-2.0: программа скачивает их отдельно.

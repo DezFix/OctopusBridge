@@ -23,6 +23,8 @@ const LOCAL = [
 const isLocal = u => /^\w+:\/\/(localhost|127\.|192\.168\.|10\.)/.test(u);
 let models = { url: '', list: [], error: '' };
 const TABS = { rpgmaker: ['home', 'text', 'pics', 'cheats', 'saves', 'map', 'files', 'guard'], renpy: ['home', 'text', 'pics', 'cheats', 'files', 'guard'], godot: ['home', 'text', 'cheats', 'files', 'guard'], twine: ['home', 'text', 'pics', 'cheats', 'saves', 'files', 'guard'], tyrano: ['home', 'text', 'pics', 'cheats', 'files', 'guard'], rgss: ['home', 'text', 'pics', 'cheats', 'saves', 'files', 'guard'], unity: ['home', 'text', 'cheats', 'guard'], wolf: ['home', 'text', 'pics', 'files', 'guard'], rm2k: ['home', 'text', 'saves', 'guard'], kirikiri: ['home', 'text', 'guard'] };
+/** Картинки открываются из «Инструментов» перевода, поэтому своей вкладки на панели у них нет. */
+const barTabs = e => TABS[e].filter(t => t !== 'pics');
 const TITLES = { home: tx`Обзор`, text: tx`Перевод`, pics: tx`Картинки`, cheats: tx`Читы`, map: tx`Карта`, files: tx`Файлы`, guard: tx`Безопасность`, saves: tx`Сохранения` };
 const STATUS = { new: tx`Ждёт`, done: tx`Готово`, edited: tx`Исправлено`, skip: tx`Пропущено`, broken: tx`Коды потеряны` };
 
@@ -111,11 +113,11 @@ function capbar(title, act = '', tabs = '', back = null) {
 const win = () => window.__TAURI__.window.getCurrentWindow();
 const hint = t => { const h = $('#hint'); if (h && h.textContent !== t) h.textContent = t; };
 /** Вкладки одного смысла стоят рядом: перевод, сама игра, её файлы. */
-const GROUPS = [['home'], ['text', 'pics'], ['cheats', 'saves', 'map'], ['files', 'guard']];
+const GROUPS = [['home'], ['text'], ['cheats', 'saves', 'map'], ['files', 'guard']];
 const playButton = (cls = 'go') => `<button class="${cls}" data-a="play" ${st.running ? 'disabled' : ''}>${ic('play')}${tx`Играть`}</button>`;
 function head() {
-  const [cls, text] = st.connected ? ['on', tx`Игра на связи`] : st.running ? ['wait', tx`Игра запускается`] : ['', tx`Игра не запущена`], p = pct(st.stats), have = TABS[game.engine];
-  const one = t => `<button role="tab" data-tab="${t}" aria-selected="${t === tab}">${ic(t)}${TITLES[t]}${t === 'text' && CNT.bad ? `<sup title="${tx`Подозрительные строки`}">${num(CNT.bad)}</sup>` : ''}</button>`;
+  const [cls, text] = st.connected ? ['on', tx`Игра на связи`] : st.running ? ['wait', tx`Игра запускается`] : ['', tx`Игра не запущена`], p = pct(st.stats), have = barTabs(game.engine);
+  const one = t => `<button role="tab" data-tab="${t}" aria-selected="${t === (tab === 'pics' ? 'text' : tab)}">${ic(t)}${TITLES[t]}${t === 'text' && CNT.bad ? `<sup title="${tx`Подозрительные строки`}">${num(CNT.bad)}</sup>` : ''}</button>`;
   // На «Обзоре» своя большая кнопка «Играть»
   capbar(st.title || game.name, `<span class="dot s ${cls}">${text}</span>${tab === 'home' ? '' : playButton()}`,
     `<div class="tabs" role="tablist">${GROUPS.map(g => g.filter(t => have.includes(t)).map(one).join('')).filter(Boolean).join('<hr aria-hidden="true">')}</div>`, ['data-a="home"', tx`Все игры`]);
@@ -127,7 +129,7 @@ function head() {
 /** Меню на пустом месте: главное, что можно сделать отсюда. */
 function appMenu() {
   if (!id) return [[tx`Добавить папку игры`, A.folder], [tx`Добавить exe или html`, A.file], '-', [tx`Настройки`, A.settings]];
-  return [[tx`Играть`, A.play, { off: st?.running }], st?.busy ? [tx`Остановить перевод`, A.stop] : [tx`Перевести игру`, A.translate], '-', ...TABS[game.engine].map(t => [TITLES[t], () => openTab(t), { on: t === tab }]), '-', [tx`Открыть папку игры`, A.reveal], [tx`Все игры`, A.home], [tx`Настройки`, A.settings]];
+  return [[tx`Играть`, A.play, { off: st?.running }], st?.busy ? [tx`Остановить перевод`, A.stop] : [tx`Перевести игру`, A.translate], '-', ...barTabs(game.engine).map(t => [TITLES[t], () => openTab(t), { on: t === tab }]), '-', [tx`Открыть папку игры`, A.reveal], [tx`Все игры`, A.home], [tx`Настройки`, A.settings]];
 }
 
 /* ── Главное меню ── */
@@ -627,7 +629,7 @@ document.addEventListener('keydown', e => {
     if (/0$/.test(e.code)) zoomSet(100); else zoomStep(/Equal|Add/.test(e.code) ? 1 : -1);
   }
   if (e.ctrlKey && e.code === 'KeyF') { e.preventDefault(); const q = $('#main input[type=search]'); q?.focus(); q?.select(); }
-  if (e.ctrlKey && id && /^Digit[1-9]$/.test(e.code) && TABS[game.engine][+e.code[5] - 1]) { e.preventDefault(); openTab(TABS[game.engine][+e.code[5] - 1]); }
+  if (e.ctrlKey && id && /^Digit[1-9]$/.test(e.code) && barTabs(game.engine)[+e.code[5] - 1]) { e.preventDefault(); openTab(barTabs(game.engine)[+e.code[5] - 1]); }
 });
 addEventListener('wheel', e => {
   if (!e.ctrlKey) return;
@@ -650,5 +652,6 @@ addEventListener('resize', () => document.querySelectorAll('.grid').forEach(g =>
   on('tauri://drag-leave', () => over(false));
   on('tauri://drag-drop', e => { over(false); const p = e.payload.paths?.[0]; if (p) add(p); });
   on('update', e => updateStep(e.payload));
+  on('ocr', e => { EYE.p = e.payload; eyeDraw(); });
   if (cfg.updates) updateLook();
 })();

@@ -3,9 +3,34 @@
 const S = { of: null, list: [], cur: null, time: 0, fields: null, group: 'main', q: '', error: '' };
 const SGROUP = { main: tx`Герои и деньги`, items: tx`Предметы`, vars: tx`Переменные`, flags: tx`Переключатели` };
 
+/* Автосохранения: копии делает сама игра, пока человек играет. */
+const COPY = { tab: 'own' };
+const copyPills = () => pills('copytab', [['own', tx`Из игры`, 'saves'], ['auto', tx`Автосохранения`, 'wait']], COPY.tab);
+async function copiesView() {
+  const mine = id, list = await run('copies', { id });
+  if (!list || id !== mine || tab !== 'saves' || COPY.tab !== 'auto' || shape === 'settings') return;
+  paint('copies' + st.connected + st.auto + st.error, `<div class="view"><div class="bar">${copyPills()}<label class="chk"><input type="checkbox" data-auto ${st.auto ? 'checked' : ''}>${tx`Сохранять автоматически, пока я играю`}</label><span class="grow"></span><button data-cmd='{"op":"keep"}' ${st.connected ? '' : 'disabled'}>${ic('plus')}${tx`Сделать копию сейчас`}</button></div>
+    ${st.error ? `<p class="note s pad" style="flex:none">${esc(told(st.error))}</p>` : ''}<div id="g"></div><p class="mist s pad" style="flex:none">${tx`Раз в пять минут и на новой карте, когда герой ходит сам. Хранятся последние 20 копий, сохранения в самой игре не меняются.`}</p></div>`);
+  grid($('#g'), 'copies', [{ t: tx`Время`, w: '200px', k: 'id', html: x => `<span>${when(+x.id)}</span>` }, { t: tx`Место`, k: 'place' }, { t: tx`Уровень`, w: '100px', num: true, k: 'level' }, { t: tx`Деньги`, w: '120px', num: true, k: 'gold' }], list, {
+    empty: st.auto ? tx`Копий пока нет. Первая появится, когда герой пройдёт несколько шагов.` : tx`Копий пока нет. Поставьте галочку сверху, и они появятся во время игры.`,
+    open: copyBack, menu: x => [[tx`Вернуться сюда`, () => copyBack(x), { off: !st.connected }]]
+  });
+}
+async function copyBack(x) {
+  if (!st.connected) return toast(tx`Сначала запустите игру.`);
+  if (await ask(tx`Вернуться к этой копии?`, tx`Всё, что было в игре после неё и не сохранено, пропадёт.`, tx`Вернуться`) && await run('copy_back', { id, copy: x.id }) !== undefined) toast(tx`Игра загружает копию`);
+}
+document.addEventListener('change', async e => {
+  if (!('auto' in e.target.dataset)) return;
+  const on = e.target.checked;
+  if (await run('set_auto', { id, on }) !== undefined) toast(on ? tx`Автосохранения включены` : tx`Автосохранения выключены`);
+  tick();
+});
+
 async function slotsView() {
+  if (game.engine === 'rpgmaker' && COPY.tab === 'auto') return copiesView();
   if (S.of !== id) Object.assign(S, { of: id, list: [], cur: null, time: 0, fields: null, group: 'main', q: '', error: '' });
-  if (paint('slots', `<div class="split"><div class="pane" ${wide('slots', 340)}><div class="bar"><h2>${tx`Сохранения`}</h2></div><div id="sl"></div></div>${grip(1)}<div class="pane grow"><div class="bar" id="sb"></div><div id="g"></div><p class="mist s pad" style="flex:none">${tx`Правка записывается в файл. Чтобы увидеть её, загрузите это сохранение в игре. Перед первой правкой программа делает копию.`}</p></div></div>`)) S.bar = '';
+  if (paint('slots', `<div class="split"><div class="pane" ${wide('slots', 340)}><div class="bar">${game.engine === 'rpgmaker' ? copyPills() : `<h2>${tx`Сохранения`}</h2>`}</div><div id="sl"></div></div>${grip(1)}<div class="pane grow"><div class="bar" id="sb"></div><div id="g"></div><p class="mist s pad" style="flex:none">${tx`Правка записывается в файл. Чтобы увидеть её, загрузите это сохранение в игре. Перед первой правкой программа делает копию.`}</p></div></div>`)) S.bar = '';
   const mine = id, list = await run('slots', { id });
   if (!list || id !== mine || tab !== 'saves' || shape !== 'slots') return;
   S.list = list;
@@ -59,8 +84,9 @@ async function slotBack(x) {
   S.time = 0; slotsView();
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-sg],[data-slot]');
+  const b = e.target.closest('[data-sg],[data-slot],[data-copytab]');
   if (!b) return;
+  if (b.dataset.copytab) { COPY.tab = b.dataset.copytab; shape = ''; return draw(); }
   if (b.dataset.slot) return slotBack(S.list.find(x => x.id === S.cur));
   S.group = b.dataset.sg; S.q = ''; slotFields();
 });

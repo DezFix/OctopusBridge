@@ -17,6 +17,7 @@ use ob_core::{files, font, godot, guard, kirikiri, launch, locale, mask, renpy, 
 use crate::sensors;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use ob_core::copies;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
@@ -82,6 +83,9 @@ struct Item {
     /// Мышь в играх на Wolf RPG.
     #[serde(default)]
     mouse: bool,
+    /// Автосохранения в играх на RPG Maker MV и MZ.
+    #[serde(default)]
+    auto: bool,
     /// Язык Windows, который увидит игра: пусто сам, `off` как есть, иначе код языка.
     #[serde(default)]
     locale: String,
@@ -246,8 +250,8 @@ impl App {
         let id = game.start.display().to_string();
         self.change(|s| {
             let old = s.games.iter().position(|i| i.game.start == game.start).map(|p| s.games.remove(p));
-            let (stats, hidden, title, mouse, locale) = old.map(|o| (o.stats, o.hidden, o.title, o.mouse, o.locale)).unwrap_or_default();
-            s.games.insert(0, Item { game, title, stats, hidden, mouse, locale });
+            let (stats, hidden, title, mouse, auto, locale) = old.map(|o| (o.stats, o.hidden, o.title, o.mouse, o.auto, o.locale)).unwrap_or_default();
+            s.games.insert(0, Item { game, title, stats, hidden, mouse, auto, locale });
         })?;
         Ok(id)
     }
@@ -289,6 +293,7 @@ impl App {
             project: Mutex::new(project),
             hidden: AtomicBool::new(item.hidden),
             mouse: AtomicBool::new(item.mouse),
+            auto: AtomicBool::new(item.auto),
             locale: Mutex::new(item.locale),
             undo: Mutex::default(),
             met: AtomicU8::new(NEVER),
@@ -427,6 +432,7 @@ pub struct Open {
     project: Mutex<Project>,
     hidden: AtomicBool,
     mouse: AtomicBool,
+    auto: AtomicBool,
     locale: Mutex<String>,
     /// Строки до последней замены.
     undo: Mutex<Vec<Entry>>,
@@ -466,7 +472,7 @@ impl Open {
         json!({
             "title": title, "stale": stale, "service": translate::used(),
             "stats": stats, "busy": self.busy.load(Relaxed), "error": *self.error.lock().unwrap(),
-            "hidden": self.hidden.load(Relaxed), "mouse": self.mouse.load(Relaxed), "locale": *self.locale.lock().unwrap(), "undo": self.undo.lock().unwrap().len(), "running": live.is_some(),
+            "hidden": self.hidden.load(Relaxed), "mouse": self.mouse.load(Relaxed), "auto": self.auto.load(Relaxed), "locale": *self.locale.lock().unwrap(), "undo": self.undo.lock().unwrap().len(), "running": live.is_some(),
             "connected": live.as_ref().is_some_and(|s| s.connected()),
             "sensors": self.sensors(),
             "state": live.map(|s| s.state(want))
@@ -1366,6 +1372,28 @@ impl Open {
         })
     }
 
+    /// Автосохранения. Идущая игра узнаёт об этом сразу.
+    pub fn set_auto(&self, on: bool) -> Out<()> {
+        self.app()?.change(|s| {
+            if let Some(i) = s.games.iter_mut().find(|i| i.game.start == self.game.start) {
+                i.auto = on;
+            }
+        })?;
+        self.auto.store(on, Relaxed);
+        if let Some(s) = self.live() {
+            s.send(json!({"op": "auto", "value": on}));
+        }
+        Ok(())
+    }
+
+    pub fn copies(&self) -> Vec<copies::Copy> {
+        copies::list(&self.game.root)
+    }
+
+    pub fn copy_back(&self, id: &str) -> Out<()> {
+        self.cheat(json!({"op": "back", "data": copies::data(&self.game.root, id)?}))
+    }
+
     pub fn set_shown(&self, on: bool) -> Out<()> {
         self.hidden.store(!on, Relaxed);
         let token = self.live.lock().unwrap().as_ref().map(|l| l.token.clone());
@@ -1393,6 +1421,19 @@ impl Open {
             let session = Session::new(Box::new(move |m| {
                 let _ = tx.lock().unwrap().send(m);
             }));
+            if self.game.engine == Engine::Rpgm {
+                let g = Arc::downgrade(self);
+                session.on_copy(Box::new(move |c| {
+                    if let Some(g) = g.upgrade() {
+                        if let Err(e) = copies::keep(&g.game.root, c) {
+                            *g.error.lock().unwrap() = Some(e);
+                        }
+                    }
+                }));
+                if self.auto.load(Relaxed) {
+                    session.send(json!({"op": "auto", "value": true}));
+                }
+            }
             let token = app.server.add(session.clone());
             *live = Some(Live { token: token.clone(), session });
             token

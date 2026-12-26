@@ -115,4 +115,4 @@ OctopusBridge is free. If you find it useful, you can support it on [Ko-fi](http
 
 ## License
 
-[GPL-3.0](LICENSE).
+[GPL-3.0](LICENSE). Text on the screen is read by the [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR) networks, Apache-2.0: the program downloads them separately.

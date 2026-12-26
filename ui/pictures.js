@@ -1,6 +1,6 @@
 'use strict';
 /* Перевод картинок: найти надписи, показать «было» и «станет», записать в игру по кнопке. */
-const P = { dir: '', g: null, list: [], cur: null, row: null, langs: null, lang: localStorage.getItem('ocr') || '', scan: null, gen: 0, pick: null };
+const P = { dir: '', g: null, list: [], cur: null, row: null, lang: localStorage.getItem('ocr') || '', scan: null, gen: 0, pick: null };
 const FACES = [['Segoe UI', tx`Обычный`], ['bold Segoe UI', tx`Жирный`], ['bold Bahnschrift Condensed, Arial Narrow', tx`Узкий`], ['Georgia', tx`С засечками`], ['Segoe Print', tx`Рукописный`], ['Consolas', tx`Машинопись`]];
 const PSTATE = { new: tx`Проверьте`, saved: tx`В игре`, skip: tx`Пропущена` };
 const canDraw = f => f.kind === 'image' && canSwap(f) && /\.(png|jpe?g|webp|bmp)$/i.test(f.name);
@@ -10,14 +10,11 @@ const pixels = c => c.getContext('2d', { willReadFrequently: true });
 const post = (name, body, head) => window.__TAURI__.core.invoke(name, body, { headers: Object.fromEntries(Object.entries(head).map(([k, v]) => ['x-' + k, encodeURIComponent(v || '')])) });
 
 function picReset() { Object.assign(P, { dir: '', g: id, list: [], cur: null, row: null, scan: null, gen: P.gen + 1 }); }
-async function picLangs() {
-  P.langs = await run('ocr_langs') || [];
-  if (!P.langs.some(l => l[0] === P.lang)) P.lang = P.langs[0]?.[0] || '';
-}
+async function picLangs() { await eyeLoad(); P.lang = eyePick(P.lang); }
 async function picOpen(f) {
   if (P.g !== id) { const { dir } = P; picReset(); P.dir = dir; }
   if (tab !== 'pics') { await openTab('pics'); if (tab !== 'pics') return; }
-  if (!P.langs) await picLangs();
+  if (!EYE.list) await picLangs();
   if (f) { let p = P.list.find(x => x.id === f.id); if (!p) P.list.unshift(p = { id: f.id, f, blocks: null, state: 'new' }); picShow(p); }
   draw();
 }
@@ -31,11 +28,11 @@ function picDirs() {
 }
 function picsView() {
   if (P.g !== id) picReset();
-  if (X.list && P.langs) return picView();
+  if (X.list && EYE.list) { P.lang = eyePick(P.lang); return picView(); }
   paint('picsw', `<p class="empty">${tx`Читаем список файлов.`}</p>`);
   if (picsView.wait) return;
   picsView.wait = true;
-  Promise.all([X.list || loadFiles(), P.langs || picLangs()]).finally(() => { picsView.wait = false; if (tab === 'pics' && X.list && P.langs) draw(); });
+  Promise.all([X.list || loadFiles(), EYE.list || picLangs()]).finally(() => { picsView.wait = false; if (tab === 'pics' && X.list && EYE.list) draw(); });
 }
 /** Исходная картинка, даже если в игре уже стоит переведённая. */
 function picLoad(f) {
@@ -47,9 +44,9 @@ function picLoad(f) {
     i.src = fileUrl(f) + '&orig=1';
   });
 }
-/** Распознать кусок картинки. Мелкое увеличиваем, под прозрачное кладём непохожий цвет. */
+/** Распознать кусок картинки. Под прозрачное кладём непохожий цвет, вокруг оставляем поле. */
 async function picRead(src, x = 0, y = 0, w = src.width, h = src.height) {
-  const k = Math.min(4, Math.max(Math.min(1, 4000 / Math.max(w, h)), 48 / Math.min(w, h), Math.min(3, 1800 / Math.max(w, h)))), pad = 16;
+  const k = Math.min(1, 4000 / Math.max(w, h)), pad = 16;
   const c = canvas(Math.round(w * k) + pad * 2, Math.round(h * k) + pad * 2), g = pixels(c), small = canvas(32, 32), s = pixels(small);
   s.drawImage(src, x, y, w, h, 0, 0, 32, 32);
   let sum = 0, all = 0;
@@ -59,13 +56,12 @@ async function picRead(src, x = 0, y = 0, w = src.width, h = src.height) {
   g.fillRect(0, 0, c.width, c.height);
   g.imageSmoothingQuality = 'high';
   g.drawImage(src, x, y, w, h, pad, pad, w * k, h * k);
-  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  const lines = await post('ocr', new Uint8Array(await blob.arrayBuffer()), { lang: P.lang });
-  return lines.map(l => l.map(([t, a, b, e, f]) => [t, (a - pad) / k + x, (b - pad) / k + y, e / k, f / k]));
+  const found = await post('ocr', new Uint8Array(g.getImageData(0, 0, c.width, c.height).data.buffer), { lang: P.lang, w: String(c.width), h: String(c.height) });
+  return found.map(f => [[f.text, (f.x - pad) / k + x, (f.y - pad) / k + y, f.w / k, f.h / k]]);
 }
 let picId = 0;
 const asBlock = b => ({ ...b, id: ++picId, src: b.text, tr: '', on: true, scale: 100, fg: '', edge: null, align: '' });
-function picBlocks(p) { p.blocks = toBlocks(p.lines, p.alone).filter(b => texty(b.text, cfg.target)).map(asBlock); }
+function picBlocks(p) { p.blocks = toBlocks(p.lines || [], p.alone).filter(b => texty(b.text, cfg.target)).map(asBlock); }
 /** Перевести всё, у чего перевода ещё нет: одной пачкой, а не по картинке. */
 async function picTranslate(list) {
   const left = list.flatMap(p => p.blocks || []).filter(b => b.src && !b.tr);
@@ -109,7 +105,7 @@ async function picShow(p) {
   if (picLive()) { shape = ''; draw(); }
   try {
     p.src ||= await picLoad(p.f);
-    if (!p.blocks) { p.lines = P.lang ? await picRead(p.src) : []; picBlocks(p); P.row = p.blocks[0]?.id ?? null; }
+    if (!p.blocks) { p.lines = eyeLeft(P.lang) ? null : await picRead(p.src); if (p.lines) picBlocks(p); else p.blocks = []; P.row = p.blocks[0]?.id ?? null; }
   } catch (e) { p.blocks ||= []; toast(e); }
   // Исходные точки больших картинок держим только у открытой
   for (const x of P.list) if (x !== p) x.src = x.out = null;
@@ -165,13 +161,14 @@ async function picSave() {
 function picView() {
   if (P.g !== id) picReset();
   const p = P.cur, ready = p?.out && p.blocks, scan = P.scan, todo = picLeft().length;
-  if (paint('pics' + (p ? p.id : ''), `<div class="view"><div class="bar"><label class="chk">${tx`Папка`}<select data-pdir>${options(picDirs(), esc(P.dir))}</select></label><label class="chk">${tx`Язык на картинках`}<select data-plang>${options(P.langs || [], P.lang)}</select></label><button data-p="lang">${ic('plus')}${tx`Добавить язык`}</button><span id="pscan" class="row"></span><span class="mist s" id="pnote"></span></div>
+  if (paint('pics' + (p ? p.id : ''), `<div class="view"><div class="bar"><button data-tab="text">${ic('back')}${tx`К переводу`}</button><label class="chk">${tx`Папка`}<select data-pdir>${options(picDirs(), esc(P.dir))}</select></label><label class="chk">${tx`Язык на картинках`}<select data-plang>${eyeOptions(P.lang)}</select></label><span id="peye"></span><span id="pscan" class="row"></span></div>
     <div class="split"><div class="pane" ${wide('pics', 280)}><div id="gp"></div></div>${grip(1)}<div class="pane grow" id="pmain">${p ? `<div class="two"><figure><figcaption>${tx`Было`}</figcaption><div class="shot"><canvas id="pa"></canvas></div></figure><figure><figcaption>${tx`Станет`}</figcaption><div class="shot"><canvas id="pb"></canvas></div></figure></div>
       <div class="bar" id="ptool"></div><div id="g" style="flex:0 0 170px"></div><div class="bar"><button class="go" data-p="save">${ic('check')}${tx`Записать в игру`}</button><button data-p="skip">${ic('foot')}${tx`Пропустить`}</button><button data-p="back">${ic('undo')}${tx`Вернуть исходную`}</button><span class="mist s" id="psay"></span></div>`
     : `<p class="empty" id="pempty"></p>`}</div></div></div>`)) { P.drawn = P.tool = null; }
-  const line = scan ? `<button data-p="stop">${ic('stop')}${tx`Остановить`}</button><span class="s n">${tx`Просмотрено ${num(scan.n)} из ${num(scan.all)}, с текстом: ${num(P.list.length)}`}</span>` : `<button class="${P.list.length ? '' : 'go'}" data-p="scan" ${todo && P.lang ? '' : 'disabled'}>${ic('eye')}${tx`Найти текст на картинках: ${num(todo)}`}</button>`;
+  const line = scan ? `<button data-p="stop">${ic('stop')}${tx`Остановить`}</button><span class="s n">${tx`Просмотрено ${num(scan.n)} из ${num(scan.all)}, с текстом: ${num(P.list.length)}`}</span>` : `<button class="${P.list.length ? '' : 'go'}" data-p="scan" ${todo && !eyeLeft(P.lang) && !EYE.get ? '' : 'disabled'}>${ic('eye')}${tx`Найти текст на картинках: ${num(todo)}`}</button>`;
   if ($('#pscan')._h !== line) $('#pscan').innerHTML = $('#pscan')._h = line;
-  $('#pnote').textContent = P.langs && !P.langs.length ? tx`Windows пока не умеет читать картинки ни на одном языке.` : '';
+  const eye = eyeButton(P.lang);
+  if ($('#peye')._h !== eye) { $('#peye').innerHTML = $('#peye')._h = eye; $('[data-plang]').innerHTML = eyeOptions(P.lang); $('[data-plang]').disabled = !!EYE.get; }
   grid($('#gp'), 'pics', [{ t: tx`Картинка`, w: 'minmax(0,1fr)', get: x => x.f.name }, { t: '', w: '88px', get: x => PSTATE[x.state], cls: x => x.state === 'new' ? 'no' : x.state === 'saved' ? 'ok' : 'mist' }], P.list, { select: x => { if (x !== P.cur) picShow(x); }, empty: tx`Здесь появятся картинки, на которых есть текст.` });
   if (!p) { $('#pempty').textContent = tx`Программа найдёт картинки с надписями и переведёт их. Чтобы искать быстрее, выберите вверху нужную папку. Каждую картинку вы проверяете сами: без вашей кнопки в игру ничего не записывается.`; return; }
   if (!ready) return;
@@ -190,7 +187,7 @@ function picView() {
   $('#pmain [data-p=back]').disabled = !p.f.changed;
   $('#psay').textContent = p.hard ? tx`Фон под надписью неровный: посмотрите, не осталось ли пятна.` : p.tight ? tx`Перевод длинный: сократите его или уменьшите размер.` : tx`Пропущенную надпись можно обвести мышью на картинке «Станет».`;
 }
-/** Рамка мышью: добавляет надпись, которую Windows не заметила. */
+/** Рамка мышью: добавляет надпись, которую программа не заметила. */
 async function picAdd(p, x, y, w, h) {
   let text = '', lines = 1, lh = h, em = h * 0.85;
   try { const got = toBlocks(await picRead(p.src, x, y, w, h)); if (got.length) { text = got.map(b => b.text).join(' '); lines = got.reduce((s, b) => s + b.lines, 0); lh = got[0].lh; em = got[0].em; } } catch { /* Прочитать не вышло: человек впишет сам */ }
@@ -220,7 +217,6 @@ document.addEventListener('pointerdown', e => {
   };
 });
 const PICS = {
-  lang: async () => { if (await ask(tx`Добавить язык для чтения картинок?`, tx`Откроются параметры Windows. Нажмите «Добавить язык», найдите нужный, например японский, и отметьте распознавание текста. Потом вернитесь сюда: язык появится в списке.`, tx`Открыть параметры`)) { P.langs = null; run('ocr_setup'); } },
   scan: picScan,
   stop: () => { P.gen++; P.scan = null; draw(); },
   save: picSave,
@@ -228,7 +224,6 @@ const PICS = {
   back: async () => { const p = P.cur; if (await run('file_restore', { id, path: p.f.path }) === undefined) return; await loadFiles(true); M.img.clear(); p.f = X.list.find(f => f.path === p.f.path) || p.f; p.id = p.f.id; p.state = 'new'; toast(tx`Исходный файл возвращён`); draw(); }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) PICS[b.dataset.p](); });
-window.addEventListener('focus', async () => { if (tab === 'pics' && id && !P.langs) { await picLangs(); if (shape !== 'settings') { shape = ''; draw(); } } });
 document.addEventListener('change', async e => {
   const t = e.target, d = t.dataset, p = P.cur, row = p?.blocks?.find(x => x.id === P.row);
   if ('pdir' in d) { P.dir = t.value; return draw(); }

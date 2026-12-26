@@ -478,6 +478,13 @@ fn bridge_over_http() {
     assert_eq!(r, json!({"tr": [["a", "б"]], "rev": 1, "cmds": [{"op": "heal"}], "want": "main"}));
     assert_eq!(*got.lock().unwrap(), ["New line"]);
     assert_eq!(s.state("main")["main"]["gold"], 5);
+    // Автосохранение уходит своему получателю, в значения игры не попадает
+    let kept = Arc::new(Mutex::new(vec![]));
+    let k = kept.clone();
+    s.on_copy(Box::new(move |c| k.lock().unwrap().push(c["map"].clone())));
+    call(&token, r#"{"rev":1,"copy":{"map":3,"data":"{}"}}"#);
+    assert_eq!(*kept.lock().unwrap(), [3]);
+    assert!(s.state("main")["copy"].is_null());
     assert!(s.connected());
     let (_, r) = call(&token, r#"{"rev":1}"#);
     assert_eq!((r["tr"].as_array().unwrap().len(), r["cmds"].as_array().unwrap().len()), (0, 0));

@@ -21,6 +21,9 @@ lzma-rs = "0.3"
 # Видео .ogv: окно Windows его больше не показывает, а Godot других роликов не знает
 theora-rs = "0.1"
 jpeg-encoder = "0.7"
+# Чтение текста с картинок: сети PP-OCR считаются без чужих библиотек
+rten = "0.28"
+rten-tensor = "0.28"
 
 [dev-dependencies]
 tempfile = "3"
