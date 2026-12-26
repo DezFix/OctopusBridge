@@ -99,34 +99,83 @@
 
   // Переносы: перевод почти всегда длиннее оригинала.
   var inside = 0;
+  // Меряем по кускам: \{ и \} меняют размер букв посреди реплики. Последний размер
+  // остаётся в холсте, с него начинается следующая строка.
   function measure(w, s) {
-    var icons = 0;
-    s = w.convertEscapeCharacters(s).replace(/\x1b[IV]\[\d+\]/gi, function () { icons++; return ''; })
-      .replace(/\x1b(?:[A-Za-z]+(?:\[[^\]]*\]|<[^>]*>)?|.)/g, '');
-    return w.contents.measureTextWidth(s) + icons * 36;
+    var c = w.contents, sum = 0, re = /\x1b(?:([{}])|(FS|[A-Za-z]+)(?:\[([^\]]*)\]|<[^>]*>)?|[^A-Za-z{}])/gi, at = 0, m;
+    s = w.convertEscapeCharacters(s);
+    while ((m = re.exec(s))) {
+      if (m.index > at) sum += c.measureTextWidth(s.slice(at, m.index));
+      at = re.lastIndex;
+      if (m[1] === '{' && c.fontSize <= 96) c.fontSize += 12;
+      else if (m[1] === '}' && c.fontSize >= 24) c.fontSize -= 12;
+      else if (/^FS$/i.test(m[2]) && +m[3] > 0) c.fontSize = +m[3];
+      else if (/^[IV]$/i.test(m[2])) sum += 36;
+    }
+    return at < s.length ? sum + c.measureTextWidth(s.slice(at)) : sum;
   }
-  function fold(w, s, width, scale) {
-    if (!w || !w.contents || width < 100 || /<wordwrap>/i.test(s)) return s;
-    // Меряем обычным шрифтом окна, затем возвращаем то, что было
-    var c = w.contents, face = c.fontFace, size = c.fontSize, color = c.textColor, res;
+  var atom = /\\[A-Za-z]+(?:\[[^\]]*\]|<[^>]*>)?|\\[^A-Za-z]|[\ud800-\udbff][\udc00-\udfff]|[\s\S]/g;
+  // Меряем обычным шрифтом окна, затем возвращаем то, что было
+  function measured(w, scale, f) {
+    var c = w.contents, face = c.fontFace, size = c.fontSize, color = c.textColor, before = w.__obScale;
     inside++;
     try {
+      w.__obScale = 0;
       w.resetFontSettings();
       if (scale) c.fontSize = Math.floor(c.fontSize * scale);
-      res = s.split('\n').map(function (line) {
-        var out = [], cur = '';
-        line.split(' ').forEach(function (word) {
-          var next = cur ? cur + ' ' + word : word;
-          if (cur && measure(w, next) > width) { out.push(cur); cur = word; } else cur = next;
-        });
-        out.push(cur);
-        return out.join('\n');
-      }).join('\n');
+      return f(c);
     } finally {
       inside--;
+      w.__obScale = before;
       c.fontFace = face; c.fontSize = size; c.textColor = color;
     }
-    return res;
+  }
+  // Плагин YEP с этой меткой переносит сам, а наши переносы вырезал бы вместе с пробелом
+  var selfWrap = /<wordwrap>/gi;
+  function fold(w, s, width, scale) {
+    if (!w || !w.contents || width < 100 || s.search(selfWrap) >= 0) return s;
+    return measured(w, scale, function (c) {
+      var from = c.fontSize;
+      function fits(x) { c.fontSize = from; return measure(w, x) <= width; }
+      return s.split('\n').map(function (line) {
+        var out = [], cur = '';
+        function push(x) { c.fontSize = from; measure(w, x); from = c.fontSize; out.push(x); }
+        line.split(' ').forEach(function (word) {
+          var next = cur ? cur + ' ' + word : word;
+          if (fits(next)) { cur = next; return; }
+          if (cur) push(cur);
+          cur = word;
+          if (fits(cur)) return;
+          // Слово длиннее строки или язык без пробелов: режем по буквам, код остаётся целым
+          cur = '';
+          word.match(atom).forEach(function (x) {
+            if (cur && !fits(cur + x)) { push(cur); cur = x; } else cur += x;
+          });
+        });
+        push(cur);
+        return out.join('\n');
+      }).join('\n');
+    });
+  }
+  function widest(w, s, scale) {
+    return measured(w, scale, function () { return Math.max.apply(null, s.split('\n').map(function (l) { return measure(w, l); })); });
+  }
+  // Перевод внутри окна: переносим, а если не хватает места, уменьшаем буквы.
+  function fitBox(w, src, t, x, y, room) {
+    var c = w.contents, help = typeof Window_Help === 'function' && w instanceof Window_Help, many = help || src.indexOf('\n') >= 0;
+    var width = c.width - (x || 0), steps = [1, 0.85, 0.7, 0.6], k, f, high, size;
+    // За нижним краем MV только меряет ширину, там всё должно остаться как есть
+    if (!(width > 0) || y >= c.height || t.search(selfWrap) >= 0) return [t, 1];
+    if (room > 0 && room < width) width = room;
+    size = measured(w, 0, function (c) { return c.fontSize; }) || 28;
+    high = Math.max(c.height - (y || 0), help ? 0 : src.split('\n').length * (size + 8)) + 2;
+    for (k = 0; k < steps.length; k++) {
+      // Одна строка чаще всего стоит в списке: перенос залез бы на соседнюю
+      if (!many) { f = t; if (widest(w, t, steps[k]) <= width + 1) return [t, steps[k]]; continue; }
+      f = fold(w, t, width - 8, steps[k]);
+      if (f.split('\n').length * (size * steps[k] + 8) <= high) return [f, steps[k]];
+    }
+    return [many ? f : fold(w, t, width, 0.6), 0.6];
   }
 
   // Японские шрифты часто рисуют кириллицу шириной с иероглиф: «П р и в е т».
@@ -160,8 +209,10 @@
   var rawText = Game_Message.prototype.allText;
   wrap(Game_Message.prototype, 'allText', function (old) {
     return function () {
-      var s = old.call(this), t = find(s);
-      if (t === null) t = parts(s);
+      var s = old.call(this), bare = s.replace(selfWrap, ''), t = find(bare);
+      if (t === null) t = parts(bare);
+      if (t === null && done[key(bare)]) t = bare;
+      if (t !== null && bare !== s) { done[key(t)] = 1; return '<WordWrap>' + names(t); }
       if (t === null) { tr(s); return names(s); }
       done[key(t)] = 1;
       t = names(t);
@@ -187,32 +238,29 @@
   });
   wrap(Window_Base.prototype, 'textWidth', function (old) { return function (s) { return old.call(this, tr(s, true)); }; });
   wrap(Window_Base.prototype, 'drawTextEx', function (old) {
-    return function (s, x) {
-      var a = [].slice.call(arguments), scale = this.__obScale;
+    return function (s, x, y, room) {
+      var a = [].slice.call(arguments), scale = this.__obScale, fit = null, normal;
       this.__obScale = 0;
-      if (typeof s === 'string') {
+      if (typeof s === 'string' && s) {
         var t = find(s);
         if (t === null) t = parts(s);
+        // Описания в таблицах и имена уже переведены: место им нужно так же
+        if (t === null && done[key(s)]) t = s;
         if (t === null) tr(s);
         else {
           done[key(t)] = 1;
-          try {
-            var width = this.contents.width - (x || 0) - 8;
-            if (typeof Window_Help === 'function' && this instanceof Window_Help) {
-              // Окно описания маленькое: не влезло, значит уменьшаем буквы
-              var steps = [1, 0.85, 0.7, 0.6], k, f;
-              for (k = 0; k < steps.length; k++) {
-                f = fold(this, t, width, steps[k]);
-                if (f.split('\n').length * (28 * steps[k] + 8) <= this.contents.height + 2) break;
-              }
-              t = f;
-              this.__obScale = steps[Math.min(k, 3)];
-            } else if (s.indexOf('\n') >= 0) t = fold(this, t, width);
-          } catch (e) {}
-          a[0] = t;
+          try { fit = fitBox(this, s, t, x, y, room); } catch (e) {}
+          a[0] = fit ? fit[0] : t;
+          if (fit && fit[1] < 1) {
+            normal = measured(this, 0, function (c) { return c.fontSize; });
+            this.__obScale = fit[1];
+          }
         }
       }
-      try { return old.apply(this, a); } finally { this.__obScale = scale; }
+      try { return old.apply(this, a); } finally {
+        this.__obScale = scale;
+        if (normal) this.contents.fontSize = normal;
+      }
     };
   });
   wrap(Window_Base.prototype, 'resetFontSettings', function (old) {
@@ -259,9 +307,23 @@
   });
   wrap(Bitmap.prototype, 'drawText', function (old) {
     return function (s) {
-      var a = [].slice.call(arguments);
-      if (!inside) a[0] = tr(s);
-      return old.apply(this, a);
+      var a = [].slice.call(arguments), size = this.fontSize, t, room;
+      if (inside) return old.apply(this, a);
+      t = a[0] = tr(s);
+      if (typeof t !== 'string' || t.length < 2 || !done[key(t)]) return old.apply(this, a);
+      room = a[3] > 0 ? a[3] : Infinity;
+      if (!a[5] || a[5] === 'left') room = Math.min(room, this.width - (a[1] || 0));
+      try {
+        // Холст сплющивает длинную строку так, что её не прочесть. Сначала уменьшаем буквы
+        if (room > 20 && isFinite(room)) {
+          inside++;
+          try {
+            while (this.fontSize > Math.max(10, size * 0.6) && this.measureTextWidth(t) * 0.85 > room) this.fontSize--;
+            if (!(a[3] > 0 && a[3] <= room) && this.measureTextWidth(t) > room) a[3] = room;
+          } finally { inside--; }
+        }
+        return old.apply(this, a);
+      } finally { if (this.fontSize !== size) this.fontSize = size; }
     };
   });
   wrap(Bitmap.prototype, 'measureTextWidth', function (old) {

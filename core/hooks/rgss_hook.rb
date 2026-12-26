@@ -121,27 +121,73 @@ module OctopusBridge
       s.gsub(/\\[Vv]\[(\d+)\]/) { $game_variables ? $game_variables[$1.to_i].to_s : '' }.gsub(/\\[A-Za-z]+(\[[^\]]*\]|<[^>]*>)?|\\[^A-Za-z]/, '')
     end
 
+    # Width of a line. \{ and \} change the size of letters on the way;
+    # the last size stays in the bitmap, the next line starts with it.
+    def measure(bitmap, s)
+      sum = 0
+      s.split(/(\\[{}])/).each do |part|
+        size = bitmap.font.size
+        if part == '\\{'
+          bitmap.font.size = size + 8 if size <= 64
+        elsif part == '\\}'
+          bitmap.font.size = size - 8 if size >= 16
+        else
+          sum += part.scan(/\\[Ii]\[\d+\]/).size * 24
+          t = plain(part)
+          sum += bitmap.text_size(t).width unless t.empty?
+        end
+      end
+      sum
+    end
+
+    # Measure and leave the letters as they were
+    def measured(bitmap, scale)
+      size = bitmap.font.size
+      bitmap.font.size = (size * scale).to_i if scale < 1
+      inside { yield }
+    ensure
+      bitmap.font.size = size
+    end
+
     def fold(s, bitmap, width, scale = 1.0)
       return s if width < 80
       out = []
-      inside do
+      measured(bitmap, scale) do
+        from = bitmap.font.size
+        fits = lambda { |x| bitmap.font.size = from; measure(bitmap, x) <= width }
+        push = lambda { |x| fits.call(x); from = bitmap.font.size; out.push(x) }
         s.split("\n").each do |line|
           cur = ''
           line.split(' ').each do |word|
             nxt = cur.empty? ? word : cur + ' ' + word
-            if !cur.empty? && bitmap.text_size(plain(nxt)).width * scale > width
-              out.push(cur)
-              cur = word
-            else
+            if fits.call(nxt)
               cur = nxt
+              next
+            end
+            push.call(cur) unless cur.empty?
+            cur = word
+            next if fits.call(cur)
+            # Longer than a line, or a language without spaces: cut between letters
+            cur = ''
+            word.scan(/\\[A-Za-z]+(?:\[[^\]]*\]|<[^>]*>)?|\\[^A-Za-z]|./mu) do |x|
+              if !cur.empty? && !fits.call(cur + x)
+                push.call(cur)
+                cur = x
+              else
+                cur += x
+              end
             end
           end
-          out.push(cur)
+          push.call(cur)
         end
       end
       out.join("\n")
     rescue StandardError
       s
+    end
+
+    def known?(s)
+      @done[key(s)] ? true : false
     end
 
     # A whole message: nil when there is no translation yet
@@ -153,6 +199,7 @@ module OctopusBridge
         rest = list.size > 1 ? find(list[1..-1].join("\n")) : nil
         t = tr(list[0]) + "\n" + rest if rest
       end
+      t = s if t.nil? && known?(s)
       return (miss(s); nil) if t.nil?
       @done[key(t)] = true
       names(t.strip)
@@ -497,7 +544,10 @@ if defined?(Game_Message) && Game_Message.method_defined?(:all_text)
       return s if t.nil?
       begin
         w = SceneManager.scene.instance_variable_get(:@message_window)
-        if w && w.contents && !(respond_to?(:scroll_mode) && scroll_mode)
+        if respond_to?(:scroll_mode) && scroll_mode
+          # Titles: the window is as wide as the screen
+          t = OctopusBridge.fold(t, w.contents, Graphics.width - 36) if w && w.contents
+        elsif w && w.contents
           t = OctopusBridge.fold(t, w.contents, w.contents.width - w.new_line_x - 4)
         end
       rescue StandardError
@@ -617,24 +667,34 @@ if defined?(Window_Base) && Window_Base.method_defined?(:draw_text_ex)
 
     def draw_text_ex(x, y, text)
       s = text.to_s
+      size = nil
       t = OctopusBridge.find(s)
+      # The text may come already translated: it needs the room all the same
+      t = s if t.nil? && OctopusBridge.known?(s)
       if t.nil?
         OctopusBridge.tr(s)
       else
         begin
-          width = contents.width - x - 4
-          if defined?(Window_Help) && is_a?(Window_Help)
-            # The help window has two lines: smaller letters when there is not enough room
-            [1.0, 0.85, 0.7, 0.6].each do |k|
-              @ob_scale = k
-              f = OctopusBridge.fold(t, contents, width, k)
-              if f.split("\n").size * line_height * k <= contents.height + 2 || k == 0.6
+          reset_font_settings if respond_to?(:reset_font_settings)
+          size = contents.font.size
+          width = contents.width - x
+          help = defined?(Window_Help) && is_a?(Window_Help)
+          many = help || s.include?("\n")
+          [1.0, 0.85, 0.7, 0.6].each do |k|
+            @ob_scale = k
+            if many
+              f = OctopusBridge.fold(t, contents, width - 4, k)
+              high = [contents.height - y, help ? 0 : s.split("\n").size * line_height].max + 2
+              if f.split("\n").size * line_height * k <= high || k == 0.6
                 t = f
                 break
               end
+            else
+              # One line mostly stands in a list: a second one would cover its neighbour
+              wide = OctopusBridge.measured(contents, k) { OctopusBridge.measure(contents, t) }
+              break if wide <= width + 1
+              t = OctopusBridge.fold(t, contents, width, k) if k == 0.6
             end
-          elsif s.include?("\n")
-            t = OctopusBridge.fold(t, contents, width)
           end
         rescue StandardError
           nil
@@ -643,6 +703,7 @@ if defined?(Window_Base) && Window_Base.method_defined?(:draw_text_ex)
       end
       ob_draw_text_ex(x, y, text)
     ensure
+      contents.font.size = size if size && @ob_scale && @ob_scale < 1
       @ob_scale = nil
     end
 

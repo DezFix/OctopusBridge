@@ -88,7 +88,7 @@ function engine(kind, dict) {
     var MZ = ${kind === 'mz'};
     String.prototype.format = function () { var a = arguments; return this.replace(/%([0-9]+)/g, function (s, n) { return a[Number(n) - 1]; }); };
     function Bitmap(w, h) { this.width = w || 816; this.height = h || 72; this.fontFace = 'Plain'; this.fontSize = 28; this.textColor = '#fff'; }
-    Bitmap.prototype.drawText = function (s) { drawn.push(s); };
+    Bitmap.prototype.drawText = function (s) { drawn.push(s); this.drew = this.fontSize; };
     Bitmap.prototype.measureTextWidth = function (s) { return s.length * this.fontSize / 2; };
     Bitmap.prototype._makeFontNameText = function () { return this.fontSize + 'px ' + this.fontFace; };
     function Window_Base() { this.contents = new Bitmap(); this.visible = true; }
@@ -130,7 +130,7 @@ function engine(kind, dict) {
     SceneManager._scene._messageWindow = new Window_Message();
     SceneManager._scene.endCommandSelection = function () { log.push('end'); };
     var BattleManager = { _phase: 'input', startTurn: function () { this._phase = 'turn'; }, processAbort: function () { log.push('abort'); } };
-    var $dataItems = [null, { id: 1, name: 'Fire', description: '' }], $dataActors = [null, { id: 1, name: 'Rin' }, { id: 2, name: 'Thor' }];
+    var $dataItems = [null, { id: 1, name: 'Fire', description: 'Heals.' }], $dataActors = [null, { id: 1, name: 'Rin' }, { id: 2, name: 'Thor' }];
     var $dataCommonEvents = [null, { id: 1, name: 'Gallery', list: [1, 2] }, { id: 2, name: '', list: [1, 2] }], $dataMapInfos = [null, { id: 1, name: 'Village' }, { id: 2, name: 'Cave' }];
     var $dataTilesets = [null, { flags: [16, 0, 15] }];
     var $dataSystem = { currencyUnit: 'G', gameTitle: 'Village', elements: [], skillTypes: [], weaponTypes: [], armorTypes: [], equipTypes: [], terms: { basic: [], commands: [], params: [], messages: {} }, variables: ['', 'Secret'], switches: [''] };
@@ -156,7 +156,7 @@ function engine(kind, dict) {
 for (const kind of ['mv', 'mz']) {
   const g = engine(kind, {
     'Long story': 'слово '.repeat(40).trim(), 'First part': 'Первая часть', 'Second\npart': 'Вторая часть', 'Red key': 'Красный ключ', Village: 'Деревня', Cave: 'Пещера', Secret: 'Тайна',
-    Fire: 'Огонь', '%1 used %2!': '%1: %2!', 'Old man': 'Старик', 'Help me': 'описание '.repeat(30).trim(), Title: 'Титры', Gallery: 'Галерея', Thor: 'Тор', "It's\\C[1]you": "Это \\C[1]ты"
+    Fire: 'Огонь', '%1 used %2!': '%1: %2!', 'Old man': 'Старик', 'Help me': 'описание '.repeat(30).trim(), Title: 'Титры', 'Heals.': 'лечит '.repeat(30).trim(), 'Long answer': 'ответ '.repeat(14).trim(), 'Huge answer': 'ответ '.repeat(24).trim(), Shout: '\\{' + 'крик '.repeat(40).trim(), Solid: '字'.repeat(150), Label: 'надпись '.repeat(8).trim(), Gallery: 'Галерея', Thor: 'Тор', "It's\\C[1]you": "Это \\C[1]ты"
   });
   const { js } = g, plain = s => JSON.parse(js(`JSON.stringify(${s})`));
   // Перенос учитывает портрет, и ни одна строка не вылезает за окно
@@ -167,6 +167,30 @@ for (const kind of ['mv', 'mz']) {
   assert.equal(js(`$gameMessage.t = ['First part', 'Unknown words']; $gameMessage.allText()`), 'First part\nUnknown words', 'половину не переводим');
   assert.equal(js(`var h = new Window_Help(); h.drawTextEx('Help me', 0, 0); h.size < 28 && h.last.split('\\n').length`) > 1, true, 'описание уменьшилось');
   assert.equal(js(`h.drawTextEx('Ok', 0, 0); h.size`), kind === 'mz' ? 26 : 28, 'размер вернулся');
+  // Описания в таблицах уже переведены, окно получает готовый перевод и всё равно его переносит
+  assert.equal(js(`$dataItems[1].description`), 'лечит '.repeat(30).trim());
+  js(`h.drawTextEx($dataItems[1].description, 0, 0)`);
+  assert.ok(js(`h.last.split('\\n').every(function (l) { return l.length * h.size / 2 <= 816; })`), 'описание из таблицы влезло в ширину');
+  assert.ok(js(`h.last.split('\\n').length * (h.size + 8) <= 74`), 'и в высоту');
+  // Длинный ответ в одну строку уменьшается, а размер букв окна потом прежний
+  js(`var cw = new Window_Base(); cw.drawTextEx('Long answer', 0, 0)`);
+  assert.ok(js(`cw.last.indexOf('\\n') < 0 && cw.last.length * cw.size / 2 <= 816`), 'ответ влез');
+  assert.equal(js(`cw.contents.fontSize`), kind === 'mz' ? 26 : 28);
+  js(`cw.drawTextEx('Huge answer', 0, 0)`);
+  assert.ok(js(`cw.last.split('\\n').every(function (l) { return l.length * cw.size / 2 <= 816; })`), 'совсем длинный перенёсся');
+  // Так MV меряет ширину текста: за нижним краем, уменьшать нельзя
+  js(`cw.drawTextEx('Long answer', 0, 72)`);
+  assert.equal(js(`cw.size`), kind === 'mz' ? 26 : 28, 'замер без уменьшения');
+  // Крупные буквы и язык без пробелов
+  assert.ok(js(`$gameMessage.t = ['Shout']; $gameMessage.allText()`).split('\n').every(l => l.replace('\\{', '').length * (size + 6) <= 816), 'крупные буквы');
+  const solid = js(`$gameMessage.t = ['Solid']; $gameMessage.allText()`);
+  assert.ok(longest(solid) <= 816 && solid.replace(/\n/g, '') === '字'.repeat(150), 'без пробелов');
+  // Плагин YEP переносит сам: лишние переносы он вырезал бы вместе с пробелом
+  assert.equal(js(`$gameMessage.t = ['<WordWrap>Long story']; $gameMessage.allText()`), '<WordWrap>' + 'слово '.repeat(40).trim());
+  // Надпись в узком месте: буквы меньше, а не сплющены
+  js(`var bm = new Bitmap(); bm.drawText('Label', 0, 0, 500, 36, 'left')`);
+  assert.ok(js(`bm.drew`) < 28 && js(`bm.fontSize`) === 28, 'надпись уменьшилась');
+  assert.equal(js(`bm.drawText('Label', 0, 0, 1000, 36, 'left'); bm.drew`), 28);
   assert.equal(js(`h.drawTextEx('Got \\\\V[1]', 0, 0); h.last`), 'Got Красный ключ');
   assert.equal(js(`'%1 used %2!'.format('Rin', 'Fire')`), 'Rin: Огонь!');
   assert.equal(js(`'img/%1.png'.format('Fire') + '%1_big'.format('Fire')`), 'img/Fire.pngFire_big', 'пути к файлам не тронуты');

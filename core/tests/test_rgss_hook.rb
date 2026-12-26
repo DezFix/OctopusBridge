@@ -52,6 +52,10 @@ module Graphics
   @n = 0
   class << self
     attr_reader :n
+    def width
+      544
+    end
+
     def update
       @n += 1
     end
@@ -172,10 +176,18 @@ when 'ace'
       24
     end
 
+    def reset_font_settings
+      contents.font.size = 20
+    end
+
     def draw_text_ex(_x, _y, text)
+      reset_font_settings
+      @drew = contents.font.size
       @texts.push(text)
     end
+    attr_reader :drew
   end
+  class Window_Help < Window_Base; end
   class Scene
     def initialize
       @message_window = Window_Base.new
@@ -188,7 +200,7 @@ when 'ace'
   end
   class Scene_Map; end
   class Game_Message
-    attr_accessor :list
+    attr_accessor :list, :scroll_mode
     def all_text
       @list.map { |x| x + "\n" }.join
     end
@@ -222,7 +234,8 @@ Dir.mktmpdir do |dir|
   Dir.chdir(dir) do
     FileUtils.mkdir_p('ob_translation/live')
     long = 'Сегодня ночью в старом городе очень тихо и только далёкий колокол за рекой звонит без остановки до утра и никто его не слышит'
-    dict = [%w(S cyrillic 1), ['T', 'Herb', 'Трава'], ['T', 'Day %1', 'День %1'], ['T', 'The gate is closed.', long], ['T', 'Yes', 'Да'], ['T', '%s took %d!', '%s: урон %d!'], ['T', 'Anna', 'Анна']]
+    dict = [%w(S cyrillic 1), ['T', 'Herb', 'Трава'], ['T', 'Day %1', 'День %1'], ['T', 'The gate is closed.', long], ['T', 'Yes', 'Да'], ['T', '%s took %d!', '%s: урон %d!'], ['T', 'Anna', 'Анна'],
+            ['T', 'Long answer', 'ответ ' * 8 + 'да'], ['T', 'Solid', '字' * 90], ['T', 'Shout', '\\\\{' + 'крик ' * 12 + 'да']]
     File.binwrite('ob_translation/live/dict.txt', dict.map { |x| x.join("\t") }.join("\n") + "\n")
     File.binwrite('ob_translation/live/link.txt', '1')
     load_hook = lambda { eval(File.open(HOOK, 'rb') { |f| f.read }, TOPLEVEL_BINDING, 'OctopusBridge') }
@@ -248,6 +261,24 @@ Dir.mktmpdir do |dir|
       w = Window_Base.new
       w.draw_text_ex(0, 0, 'Herb')
       same(['Трава'], w.texts, 'ace: описание')
+      # Длинный ответ уменьшается, размер букв окна потом прежний
+      w.draw_text_ex(0, 0, 'Long answer')
+      same(true, !w.texts.last.include?("\n") && w.texts.last.size * (w.drew / 2) <= 400, 'ace: ответ влез')
+      same(20, w.contents.font.size, 'ace: размер вернулся')
+      # Уже переведённое описание
+      h = Window_Help.new
+      h.draw_text_ex(0, 0, long)
+      same(true, h.texts.last.split("\n").all? { |l| l.size * (h.drew / 2) <= 400 }, 'ace: готовый перевод')
+      # Язык без пробелов, крупные буквы, титры
+      $game_message.list = ['Solid']
+      t = $game_message.all_text
+      same(['字' * 90, true], [t.delete("\n"), t.split("\n").all? { |l| l.size * 10 <= 400 }], 'ace: без пробелов')
+      $game_message.list = ['Shout']
+      same(true, $game_message.all_text.split("\n").all? { |l| l.sub('\\{', '').size * 14 <= 400 }, 'ace: крупные буквы')
+      $game_message.list, $game_message.scroll_mode = ['The gate is closed.'], true
+      t = $game_message.all_text.split("\n")
+      same(true, t.size > 1 && t.all? { |l| l.size * 10 <= 544 }, 'ace: титры')
+      $game_message.scroll_mode = false
     when 'vx'
       $game_message = m = Game_Message.new
       m.texts, m.choice_start, m.choice_max, m.face_name = ['The gate is', 'closed.', 'Yes', 'No'], 2, 2, ''

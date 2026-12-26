@@ -6,6 +6,12 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [8.0.1] - 2026-12-26
+
+### Fixed
+- **RPG Maker MV, MZ and VX Ace: the translation stays inside the window.** Descriptions of items and skills, long answers, labels of plugins, lines with big letters and languages without spaces are now wrapped to the width of the window, and the letters get smaller when there is not enough room. In VX Ace scrolling titles are wrapped too. In XP and VX a long word no longer runs past the edge. **Not checked on real games yet.**
+- **RPG Maker MV with the YEP Message Core plugin:** lines with the word wrap of the plugin find their translation, and words in them do not stick together.
+
 ## [8.0.0] - 2026-12-25
 
 ### Added
