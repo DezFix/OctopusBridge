@@ -1,6 +1,7 @@
 //! Чтение текста с картинки без Windows: одна сеть находит строки, вторая читает их.
 //! Модели PP-OCRv5 (Apache-2.0) лежат отдельными файлами и скачиваются по просьбе человека.
 
+use crate::ink;
 use crate::update::{fetch, Want};
 use crate::{files, Res};
 use rten::{Model, RunOptions, ThreadPool};
@@ -120,7 +121,7 @@ pub struct Eye {
 }
 
 /// Место строки: левый верхний и правый нижний угол.
-type Spot = [f32; 4];
+pub type Spot = [f32; 4];
 
 /// До какой длинной стороны уменьшать картинку для поиска. Мелко видны крупные надписи целиком, крупно видны мелкие:
 /// один размер терял либо то, либо другое.
@@ -159,14 +160,49 @@ impl Eye {
         let mut all = self.spots(p, SHORT)?;
         all.extend(self.spots(p, (p.w.max(p.h) as f32).clamp(*LONG.start(), *LONG.end()))?);
         for s in glue(all) {
-            let (text, sure) = self.line(p, s)?;
+            let (text, sure, tight) = self.whole(p, s)?;
             let text = text.trim();
-            if sure > 0.6 && !text.is_empty() {
-                let [x0, y0, x1, y1] = tight(p, s);
+            if sure > 0.7 && !text.is_empty() {
+                let [x0, y0, x1, y1] = tight;
                 out.push(Found { text: text.into(), x: x0, y: y0, w: x1 - x0, h: y1 - y0, sure });
             }
         }
         Ok(out)
+    }
+
+    /// Прочитать строку и найти место самих букв. Обрывок слова дополняем, значок рядом с надписью отрезаем.
+    fn whole(&self, p: &Pic, s: Spot) -> Res<(String, f32, Spot)> {
+        let first = self.line(p, s)?;
+        // Сеть бывает скупа: край места проходит прямо по буквам, а меряем мы от фона
+        let wide = |s: Spot| {
+            let pad = (s[3] - s[1]) * 0.2;
+            [(s[0] - pad).max(0.0), (s[1] - pad).max(0.0), (s[2] + pad).min(p.w as f32), (s[3] + pad).min(p.h as f32)]
+        };
+        let Some(mut l) = ink::letters(p, wide(s)) else { return Ok((first.0, first.1, s)) };
+        let was = l.tight;
+        let mut to = ink::grow(p, &l, s);
+        if to != s {
+            let Some(n) = ink::letters(p, wide(to)) else { return Ok((first.0, first.1, was)) };
+            l = n;
+        }
+        // Значок или чужая надпись попали в то же место: оставляем только свои буквы
+        let high = l.tight[3] - l.tight[1];
+        let cut = l.icon || l.tight[0] - to[0] > high || to[2] - l.tight[2] > high;
+        if cut {
+            let pad = high * 0.25;
+            to = [(l.tight[0] - pad).max(0.0), to[1], (l.tight[2] + pad).min(p.w as f32), to[3]];
+        }
+        if to != s {
+            // Новое место берём, только если читается оно не хуже. Без лишнего пропасть мог только край прежней строки
+            let (t, sure) = self.line(p, to)?;
+            let (new, old) = (t.trim(), first.0.trim());
+            let n = new.chars().count();
+            let fits = n >= old.chars().count() || cut && n > 1 && (old.ends_with(new) || old.starts_with(new));
+            if sure + 0.05 > first.1 && n > 0 && fits {
+                return Ok((t, sure, l.tight));
+            }
+        }
+        Ok((first.0, first.1, was))
     }
 
     fn spots(&self, p: &Pic, long: f32) -> Res<Vec<Spot>> {
@@ -320,30 +356,6 @@ fn glue(mut v: Vec<Spot>) -> Vec<Spot> {
     out
 }
 
-/// Место строки без запаса по краям: по нему считают размер шрифта. На пёстром фоне запас остаётся.
-fn tight(p: &Pic, s: Spot) -> Spot {
-    let (x0, y0) = (s[0] as usize, s[1] as usize);
-    let (x1, y1) = ((s[2].ceil() as usize).min(p.w), (s[3].ceil() as usize).min(p.h));
-    if x1 < x0 + 4 || y1 < y0 + 4 {
-        return s;
-    }
-    let lum = |x: usize, y: usize| {
-        let i = (y * p.w + x) * 4;
-        (p.px[i] as i32 + p.px[i + 1] as i32 * 2 + p.px[i + 2] as i32) / 4
-    };
-    let mut edge: Vec<i32> = (x0..x1).flat_map(|x| [lum(x, y0), lum(x, y1 - 1)]).collect();
-    edge.sort_unstable();
-    let bg = edge[edge.len() / 2];
-    let most = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).map(|(x, y)| (lum(x, y) - bg).abs()).max().unwrap_or(0);
-    let ink = |x: usize, y: usize| (lum(x, y) - bg).abs() * 2 > most;
-    let row = |y: &usize| (x0..x1).any(|x| ink(x, *y));
-    let col = |x: &usize| (y0..y1).any(|y| ink(*x, y));
-    match ((x0..x1).find(col), (y0..y1).find(row), (x0..x1).rev().find(col), (y0..y1).rev().find(row)) {
-        (Some(a), Some(b), Some(c), Some(d)) if c > a && d > b => [a as f32, b as f32, c as f32 + 1.0, d as f32 + 1.0],
-        _ => s,
-    }
-}
-
 /// Ответ сети по столбцам: нулевой знак значит «ничего», повтор подряд это один знак.
 fn spell(v: &[f32], n: usize, signs: &[String]) -> (String, f32) {
     let (mut out, mut last, mut sum, mut k) = (String::new(), 0, 0.0, 0);
@@ -414,14 +426,9 @@ mod tests {
     }
 
     #[test]
-    fn picture_is_scaled_and_trimmed() {
-        // Ровный фон и белая полоска 10..30 на 8..14; синий и красный не путаются
-        let (w, h) = (40, 20);
-        let mut px = [100u8, 50, 20, 0].repeat(w * h);
-        for y in 8..14 {
-            px[(y * w + 10) * 4..(y * w + 30) * 4].fill(255);
-        }
-        assert_eq!(tight(&Pic { w, h, px: &px, bgr: true }, [4.0, 3.0, 36.0, 18.0]), [10.0, 8.0, 30.0, 14.0]);
+    fn picture_is_scaled() {
+        // Синий и красный не путаются
+        let px = [100u8, 50, 20, 0].repeat(64);
         for (bgr, want) in [(true, [100.0, 50.0, 20.0]), (false, [20.0, 50.0, 100.0])] {
             let v = scaled(&Pic { w: 8, h: 8, px: &px, bgr }, [0.0, 0.0, 8.0, 4.0], 4, 2, 6, |_, v| v);
             // Два лишних столбца справа остаются пустыми

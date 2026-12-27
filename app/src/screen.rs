@@ -4,6 +4,8 @@
 
 use crate::games::App;
 use crate::ocr::Reader;
+use base64::Engine;
+use ob_core::ink::{self, Letters};
 use ob_core::mask;
 use ob_core::ocr::{Eye, Found, Pic};
 use serde::Serialize;
@@ -124,82 +126,102 @@ impl Shot {
         }).collect()
     }
 
-    /// Чем закрыть оригинал и каким цветом писать. Фон под буквами достраиваем по краям надписи:
-    /// ровная плашка сидела бы на картинке игры заплаткой.
+    /// Чем закрыть оригинал и каким цветом писать. Закрываем только сами буквы, строку за строкой:
+    /// картинка игры между ними остаётся на месте.
     fn patch(&self, b: &Block) -> Patch {
-        let pad = (b.line * 0.22).max(3.0);
-        let (x0, y0) = ((b.x - pad).max(0.0), (b.y - pad).max(0.0));
-        let (x1, y1) = ((b.x + b.w + pad).min(self.w as f32), (b.y + b.h + pad).min(self.h as f32));
-        let (w, h) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
-        let (gw, gh) = (((w / 8.0) as usize).clamp(2, 120), ((h / 6.0) as usize).clamp(2, 40));
-        // Середина, а не среднее: соседняя буква или линия рамки цвет не портит
-        let side = |x: f32, y: f32, out: (f32, f32)| -> [f32; 3] {
-            let mut v: Vec<&[u8]> = (0..15).map(|i| {
-                let (along, away) = ((i % 5) as f32 * 2.0 - 4.0, (i / 5) as f32 + 1.0);
-                let at = |v: f32, o: f32, max: usize| (v + if o == 0.0 { along } else { o * away }).clamp(0.0, max as f32 - 1.0) as usize;
-                self.at(at(x, out.0, self.w), at(y, out.1, self.h))
-            }).collect();
-            v.sort_by_key(|p| lum(p));
-            [2, 1, 0].map(|i| v[7][i] as f32)
-        };
-        let (cx, cy) = (|i: usize| (i as f32 + 0.5) / gw as f32 * w, |j: usize| (j as f32 + 0.5) / gh as f32 * h);
-        let rows: Vec<_> = (0..gw).map(|i| (side(x0 + cx(i), y0, (0.0, -1.0)), side(x0 + cx(i), y1, (0.0, 1.0)))).collect();
-        let cols: Vec<_> = (0..gh).map(|j| (side(x0, y0 + cy(j), (-1.0, 0.0)), side(x1, y0 + cy(j), (1.0, 0.0)))).collect();
-        let mut px = Vec::with_capacity(gw * gh);
-        for (j, (l, r)) in cols.iter().enumerate() {
-            for (i, (t, d)) in rows.iter().enumerate() {
-                // Чем ближе край, тем он важнее
-                let near = [(l, 1.0 / cx(i)), (r, 1.0 / (w - cx(i))), (t, 1.0 / cy(j)), (d, 1.0 / (h - cy(j)))];
-                let sum: f32 = near.iter().map(|n| n.1).sum();
-                px.push([0, 1, 2].map(|c| (near.iter().map(|n| n.0[c] * n.1).sum::<f32>() / sum) as u8));
+        let pic = Pic { w: self.w, h: self.h, px: &self.px, bgr: true };
+        let all: Vec<Letters> = b.rows.iter().filter_map(|r| {
+            let pad = (r[3] * 0.25).max(3.0);
+            ink::letters(&pic, [r[0] - pad, r[1] - pad, r[0] + r[2] + pad, r[1] + r[3] + pad])
+        }).collect();
+        let ink = all.iter().max_by_key(|l| l.w).map_or([255; 3], |l| l.ink);
+        // Перевод бывает длиннее оригинала, поэтому фон смотрим и чуть правее
+        let (mut bad, mut n) = (0, 0);
+        for l in &all {
+            for y in (l.y..l.y + l.h).step_by(2) {
+                for x in (l.x..(l.x + l.w * 5 / 4).min(self.w)).step_by(2) {
+                    let p = if x < l.x + l.w { l.clean[(y - l.y) * l.w + x - l.x] } else { let p = self.at(x, y); [p[2], p[1], p[0]] };
+                    n += 1;
+                    bad += (lum(&p).abs_diff(lum(&ink)) < 80) as usize;
+                }
             }
         }
-        let ink = self.ink(b, |x, y| px[((y - y0) / h * gh as f32).clamp(0.0, gh as f32 - 1.0) as usize * gw + ((x - x0) / w * gw as f32).clamp(0.0, gw as f32 - 1.0) as usize]);
-        Patch { x: x0, y: y0, w, h, gw, gh, px, ink }
+        let (mut most, ink3) = (0, ink.map(i32::from));
+        for l in &all {
+            most = most.max((0..3).map(|c| (l.clean.iter().map(|p| p[c] as i32).sum::<i32>() / l.clean.len() as i32 - ink3[c]).abs()).max().unwrap_or(0));
+        }
+        Patch { faint: !all.is_empty() && most < 30, ink, halo: bad * 25 > n, erase: all.iter().map(Erase::new).collect() }
     }
 
-    /// Цвет букв: самый частый среди точек, дальше всего ушедших от фона.
-    fn ink(&self, b: &Block, bg: impl Fn(f32, f32) -> [u8; 3]) -> [u8; 3] {
-        let far = |p: [u8; 3], q: [u8; 3]| (0..3).map(|i| p[i].abs_diff(q[i]) as u32).sum::<u32>();
-        let step = ((b.w * b.h / 6000.0).sqrt() as usize).max(1);
-        let mut all = vec![];
-        for y in (b.y as usize..(b.y + b.h) as usize).step_by(step) {
-            for x in (b.x as usize..(b.x + b.w) as usize).step_by(step) {
-                let (p, back) = (self.at(x, y), bg(x as f32, y as f32));
-                let p = [p[2], p[1], p[0]];
-                all.push((far(p, back), p, back));
-            }
-        }
-        let most = all.iter().map(|a| a.0).max().unwrap_or(0);
-        let mut bins: HashMap<[u8; 3], (u32, [u32; 3], u32)> = HashMap::new();
-        for (_, p, back) in all.iter().filter(|a| a.0 * 5 >= most * 3) {
-            let e = bins.entry(p.map(|v| v >> 5)).or_default();
-            e.0 += 1;
-            (0..3).for_each(|i| e.1[i] += p[i] as u32);
-            e.2 += lum(back);
-        }
-        // Среди равных берём меньший ключ: порядок в таблице случайный, а цвет мигать не должен
-        let Some((_, (n, sum, back))) = bins.into_iter().max_by_key(|(k, v)| (v.0, std::cmp::Reverse(*k))) else { return [255; 3] };
-        let (c, back) = (sum.map(|v| (v / n) as u8), back / n);
-        if lum(&c).abs_diff(back) >= 70 { c } else if back > 130 { [17; 3] } else { [255; 3] }
+    /// Отпечаток места надписи: по нему видно, что её там уже нет.
+    fn print(&self, b: &Block) -> Vec<u8> {
+        (0..24 * 6).map(|i| lum(self.at((b.x + b.w * ((i % 24) as f32 + 0.5) / 24.0) as usize, (b.y + b.h * ((i / 24) as f32 + 0.5) / 6.0) as usize)) as u8).collect()
     }
+}
+
+/// Экран сменился под надписью: ждать нового чтения нельзя, старый перевод висел бы на чужом месте.
+fn gone(was: &[u8], now: &[u8]) -> bool {
+    was.iter().zip(now).filter(|(a, b)| a.abs_diff(**b) > 40).count() * 2 > was.len()
 }
 
 fn lum(p: &[u8]) -> u32 {
     (p[0] as u32 + p[1] as u32 * 2 + p[2] as u32) / 4
 }
 
-/// Заплатка по цвету картинки: сетка gw на gh, окно перевода плавно растянет её на w на h.
+/// Как закрыть одну надпись и чем писать поверх.
 #[derive(Debug, Serialize)]
 struct Patch {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    gw: usize,
-    gh: usize,
-    px: Vec<[u8; 3]>,
     ink: [u8; 3],
+    /// Без обводки буквы местами слились бы с фоном.
+    halo: bool,
+    erase: Vec<Erase>,
+    /// Едва видна: это меню, которое игра затемнила под открытым окном. Яркий перевод поверх только мешал бы.
+    #[serde(skip)]
+    faint: bool,
+}
+
+/// Точки, которые закрывают старые буквы. Остальное место прозрачно, поэтому шлём только их.
+#[derive(Debug, Serialize)]
+struct Erase {
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    /// По очереди: сколько точек пропустить и сколько закрасить.
+    runs: Vec<usize>,
+    /// Цвета закрашенных точек подряд, base64.
+    px: String,
+}
+
+impl Erase {
+    fn new(l: &Letters) -> Erase {
+        let (mut runs, mut on) = (vec![0], false);
+        for m in &l.mask {
+            if *m != on {
+                on = *m;
+                runs.push(0);
+            }
+            *runs.last_mut().unwrap() += 1;
+        }
+        let px: Vec<u8> = l.clean.iter().zip(&l.mask).filter(|p| *p.1).flat_map(|p| *p.0).collect();
+        Erase { x: l.x, y: l.y, w: l.w, h: l.h, runs, px: base64::engine::general_purpose::STANDARD.encode(px) }
+    }
+}
+
+/// Кегль по высоте букв: «СОХРАНИТЬ» и «ещё» одного кегля разной высоты, у «ру» хвосты вниз.
+fn em(text: &str, h: f32) -> f32 {
+    if text.chars().any(|c| mask::is_cjk(c) || ('가'..='힣').contains(&c)) {
+        return h / 0.9;
+    }
+    let tall = text.chars().any(|c| c.is_uppercase() || c.is_ascii_digit() || matches!(c, 'b' | 'd' | 'f' | 'h' | 'k' | 'l' | 't' | '|' | '/' | '(' | ')' | '[' | ']' | '!' | '?' | 'б' | 'й' | 'ё' | 'і' | 'ї' | 'à'..='ý'));
+    let low = text.chars().any(|c| matches!(c, 'g' | 'j' | 'p' | 'q' | 'y' | ',' | ';' | '(' | ')' | '[' | ']' | '|' | 'р' | 'у' | 'ф' | 'ц' | 'щ' | 'д' | 'Ц' | 'Щ' | 'Д' | 'ç' | 'ş'));
+    h / (if tall { 0.72 } else { 0.52 } + if low { 0.2 } else { 0.0 })
+}
+
+/// Перевод тот же, что и оригинал: имя, марка или каша из букв. Рисовать поверх нечего.
+fn same(a: &str, b: &str) -> bool {
+    let bare = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    bare(a) == bare(b)
 }
 
 /// Снять окно. Игру, которая рисует мимо Windows, снимаем прямо с экрана.
@@ -240,6 +262,10 @@ struct Block {
     h: f32,
     /// Высота одной строки.
     line: f32,
+    /// Кегль оригинала.
+    size: f32,
+    /// Место каждой строки: слева, сверху, ширина, высота.
+    rows: Vec<[f32; 4]>,
 }
 
 /// Между строками нужен пробел, но не в японском и китайском.
@@ -255,7 +281,7 @@ fn join(a: &mut String, b: &str) {
 /// Строки одной реплики собираем вместе: переводить их по отдельности нельзя.
 /// Пункты меню тоже стоят друг под другом, но они короткие.
 fn blocks(lines: &[Found], wide: f32) -> Vec<Block> {
-    let mut rows: Vec<Block> = lines.iter().map(|l| Block { text: l.text.clone(), x: l.x, y: l.y, w: l.w, h: l.h, line: l.h }).collect();
+    let mut rows: Vec<Block> = lines.iter().map(|l| Block { text: l.text.clone(), x: l.x, y: l.y, w: l.w, h: l.h, line: l.h, size: em(&l.text, l.h), rows: vec![[l.x, l.y, l.w, l.h]] }).collect();
     rows.sort_by(|a, b| a.y.total_cmp(&b.y));
     let mut out: Vec<Block> = vec![];
     for r in rows {
@@ -272,6 +298,8 @@ fn blocks(lines: &[Found], wide: f32) -> Vec<Block> {
                 p.x = p.x.min(r.x);
                 p.w = right - p.x;
                 p.h = r.y + r.h - p.y;
+                p.size = (p.size * p.rows.len() as f32 + r.size) / (p.rows.len() + 1) as f32;
+                p.rows.extend(r.rows);
                 p.text.push('\n');
                 p.text += &r.text;
             }
@@ -282,6 +310,13 @@ fn blocks(lines: &[Found], wide: f32) -> Vec<Block> {
         let mut t = String::new();
         b.text.split('\n').for_each(|l| join(&mut t, l));
         b.text = t;
+    }
+    // Пункты одного меню измерены с ошибкой в точку-другую: пишем их одним кеглем
+    let sizes: Vec<f32> = out.iter().map(|b| b.size).collect();
+    for b in &mut out {
+        let mut near: Vec<f32> = sizes.iter().copied().filter(|s| (s / b.size - 1.0).abs() < 0.15).collect();
+        near.sort_by(f32::total_cmp);
+        b.size = near[near.len() / 2];
     }
     out
 }
@@ -422,6 +457,8 @@ fn follow(w: &WebviewWindow, app: &App, eye: &Eye, id: isize, lang: &str, stop: 
     let (mut from_screen, mut sent) = (false, String::new());
     let target = app.settings().target;
     let mut was: Vec<Block> = vec![];
+    // Что показано сейчас и как это место выглядело в игре
+    let mut shown: Vec<(Vec<u8>, Block, Value)> = vec![];
     loop {
         std::thread::sleep(Duration::from_millis(40));
         if stop.load(Relaxed) {
@@ -464,6 +501,12 @@ fn follow(w: &WebviewWindow, app: &App, eye: &Eye, id: isize, lang: &str, stop: 
             }
         }
         let Some(shot) = shot else { continue };
+        let n = shown.len();
+        shown.retain(|(p, b, _)| !gone(p, &shot.print(b)));
+        if shown.len() < n {
+            draw(w, &shown, &mut sent, state);
+            done.clear();
+        }
         let sign = shot.sign();
         let far = |a: &[u8], b: &[u8]| a.len() != b.len() || a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 12).count() > 6;
         let still = !far(&sign, &last);
@@ -491,13 +534,31 @@ fn follow(w: &WebviewWindow, app: &App, eye: &Eye, id: isize, lang: &str, stop: 
                 known.clear();
             }
         }
-        let boxes: Vec<Value> = list.iter().filter_map(|b| Some(json!({"x": b.x, "y": b.y, "w": b.w, "h": b.h, "line": b.line, "text": known.get(&b.text)?, "patch": shot.patch(b)}))).collect();
-        state.lock().unwrap().lines = boxes.len();
-        let text = json!(boxes).to_string();
-        if text != sent {
-            let _ = w.eval(format!("show({text})"));
-            sent = text;
-        }
+        shown = list.into_iter().filter_map(|b| {
+            let text = known.get(&b.text).filter(|t| !same(t, &b.text))?;
+            let v = view(&b, text, &shot)?;
+            Some((shot.print(&b), b, v))
+        }).collect();
+        draw(w, &shown, &mut sent, state);
+    }
+}
+
+/// Одна надпись для overlay.js.
+fn view(b: &Block, text: &str, shot: &Shot) -> Option<Value> {
+    let patch = shot.patch(b);
+    if patch.faint {
+        return None;
+    }
+    let room = ink::room(&Pic { w: shot.w, h: shot.h, px: &shot.px, bgr: true }, [b.x, b.y, b.w, b.h]);
+    Some(json!({"room": room, "x": b.x, "y": b.y, "w": b.w, "h": b.h, "size": b.size, "rows": b.rows.len(), "text": text, "patch": patch}))
+}
+
+fn draw(w: &WebviewWindow, shown: &[(Vec<u8>, Block, Value)], sent: &mut String, state: &Mutex<State>) {
+    state.lock().unwrap().lines = shown.len();
+    let text = json!(shown.iter().map(|s| &s.2).collect::<Vec<_>>()).to_string();
+    if text != *sent {
+        let _ = w.eval(format!("show({text})"));
+        *sent = text;
     }
 }
 
@@ -544,30 +605,47 @@ mod tests {
     }
 
     #[test]
-    fn patch_continues_the_picture() {
-        // Плавный фон слева направо и белые «буквы» 60..140 на 30..50
+    fn patch_covers_only_letters() {
+        // Плавный фон и белые «буквы» 60..140 на 30..50
         let (w, h) = (200, 80);
-        let back = |x: usize| [x as u8, 60, 200 - x as u8];
         let mut px = vec![];
         for y in 0..h {
             for x in 0..w {
                 let ink = (60..140).contains(&x) && (30..50).contains(&y) && x % 10 < 5;
-                let [r, g, b] = if ink { [250, 240, 230] } else { back(x) };
+                let [r, g, b] = if ink { [250, 240, 230] } else { [x as u8 / 2, 60, 100 - x as u8 / 2] };
                 px.extend([b, g, r, 0]);
             }
         }
         let s = Shot { w, h, px };
         assert!(!s.blank());
-        let p = s.patch(&Block { text: "x".into(), x: 60.0, y: 30.0, w: 80.0, h: 20.0, line: 20.0 });
-        assert_eq!(p.px.len(), p.gw * p.gh);
-        for (i, c) in p.px.iter().enumerate() {
-            let want = back((p.x + ((i % p.gw) as f32 + 0.5) * p.w / p.gw as f32) as usize);
-            assert!((0..3).all(|k| c[k].abs_diff(want[k]) < 14), "{c:?} вместо {want:?}");
+        let b = &blocks(&[line("mmmm", 60.0, 30.0, 80.0)], 640.0)[0];
+        let p = s.patch(b);
+        assert_eq!((p.ink, p.halo, p.erase.len()), ([250, 240, 230], false, 1));
+        let e = &p.erase[0];
+        assert_eq!(e.runs.iter().sum::<usize>(), e.w * e.h);
+        let on: usize = e.runs.iter().skip(1).step_by(2).sum();
+        assert!(on >= 8 * 5 * 20 && on < e.w * e.h * 3 / 4, "{on}");
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(&e.px).unwrap().len(), on * 3);
+        // Надпись исчезла: место стало другим. Дрожание фона не в счёт
+        let other = |v: u8| Shot { w, h, px: vec![v; w * h * 4] };
+        assert!(gone(&other(20).print(b), &other(200).print(b)) && !gone(&other(20).print(b), &other(40).print(b)));
+        // Меню, затемнённое под открытым окном, не переводим
+        let dim = Shot { w, h, px: s.px.iter().map(|v| v / 12).collect() };
+        assert!(dim.patch(b).faint && !p.faint && view(b, "x", &dim).is_none());
+        // На пустом снимке ничего не падает
+        assert!(other(250).patch(b).erase.is_empty());
+    }
+
+    #[test]
+    fn size_comes_from_letters() {
+        // Кегль 100: заглавные 72 точки, строчные 52, хвост ещё 20
+        for (t, h) in [("SAVE", 72.0), ("Save", 72.0), ("Empty", 92.0), ("now", 52.0), ("ура", 72.0), ("буря", 92.0), ("설정", 90.0), ("設定", 90.0)] {
+            assert!((em(t, h) - 100.0).abs() < 1.0, "{t}");
         }
-        assert_eq!(p.ink, [250, 240, 230]);
-        // У края окна и на пустом снимке ничего не падает, а буквы видно
-        let s = Shot { w: 60, h: 30, px: vec![250; 60 * 30 * 4] };
-        assert_eq!(s.patch(&Block { text: "x".into(), x: 0.0, y: 0.0, w: 60.0, h: 30.0, line: 30.0 }).ink, [17; 3]);
+        assert!(same("Saver Load", "saverload!") && !same("Save", "Сохранить"));
+        let mut a = [line("Save", 10.0, 10.0, 50.0), line("Load", 10.0, 60.0, 50.0), line("Quit", 10.0, 110.0, 50.0)];
+        a[1].h = 21.0;
+        assert!(blocks(&a, 640.0).windows(2).all(|p| p[0].size == p[1].size), "меню одним кеглем");
     }
 
     /// Вид перевода на своих картинках, как в `own_pictures` ядра: рядом с каждой ложится список для overlay.js.
@@ -583,7 +661,7 @@ mod tests {
             let t = Instant::now();
             let list = blocks(&eye.see(&Pic { w: s.w, h: s.h, px: &s.px, bgr: true }).unwrap(), s.w as f32);
             let read = t.elapsed();
-            let out: Vec<Value> = list.iter().map(|b| json!({"x": b.x, "y": b.y, "w": b.w, "h": b.h, "line": b.line, "src": b.text, "patch": s.patch(b)})).collect();
+            let out: Vec<Value> = list.iter().filter_map(|b| { let mut v = view(b, &b.text, &s)?; v["src"] = json!(b.text); Some(v) }).collect();
             println!("{:?} чтение {read:?}, всё {:?}, фраз {}", f.file_stem().unwrap(), t.elapsed(), out.len());
             std::fs::write(f.with_extension("json"), json!(out).to_string()).unwrap();
         }

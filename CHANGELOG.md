@@ -6,6 +6,15 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [8.1.1] - 2026-12-27
+
+### Changed
+- **The translation over the game looks cleaner.** Only the letters are erased, not the whole place around them, so buttons, ribbons and the picture stay whole, without blurred spots. The size of the translation comes from the letters of the original, items of one menu are written alike. On a button the translation tries to fit inside it, and the outline appears only where the text cannot be read without it. **Not checked on a running game yet.**
+
+### Fixed
+- **The translation over the game does not cover icons and tick boxes.** A tick box, an arrow or a floppy icon next to the text stays visible.
+- **The translation over the game: less rubbish.** A word found only in part is read whole. Text that the translator returned unchanged and a menu dimmed under an open window are not drawn. When the screen changes, the old translation goes away at once.
+
 ## [8.1.0] - 2026-12-26
 
 ### Added

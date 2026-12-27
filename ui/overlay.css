@@ -1,3 +1,4 @@
 html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:default}
 canvas,div{position:absolute;box-sizing:border-box}
-div{align-content:center;font-family:"Segoe UI",sans-serif;font-weight:600;line-height:1.18;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-text-stroke:.16em var(--halo);paint-order:stroke fill}
+div{width:max-content;font-family:"Segoe UI",sans-serif;font-weight:600;line-height:1.18;overflow-wrap:break-word}
+.halo{-webkit-text-stroke:.13em var(--halo);paint-order:stroke fill}

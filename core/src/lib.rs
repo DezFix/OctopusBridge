@@ -21,6 +21,7 @@ pub mod locale;
 pub mod marshal;
 pub mod mask;
 pub mod memory;
+pub mod ink;
 pub mod ocr;
 pub mod pack;
 pub mod pck;
