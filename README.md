@@ -39,7 +39,7 @@ OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScri
 - **Why doesn't it work?** The program looks for the cause and offers a fix.
 - **Files and maps.** View and replace pictures, sound and fonts, edit events on RPG Maker maps.
 - **Text on pictures.** The program finds lettering, erases it and draws the translation. You confirm every picture.
-- **Check before launch.** You see whether the game can start other programs, go online or use the camera.
+- **Virus check.** The antivirus of your computer checks a new game once, and a clean game gets a mark.
 
 ![Map of a game](docs/screenshots/map-en.png)
 
@@ -82,7 +82,7 @@ The program opens in the language of Windows. You can change it in **Settings â†
 - **Keep a copy of your saves** and change only games you are allowed to change.
 - **Experimental:** Unity games built with IL2CPP (64-bit). Written from the documentation and checked only on a made-up game.
 - **Not supported:** Unity older than 2020.2 (except IL2CPP builds), Wolf RPG Pro and Kirikiri games whose author encrypted the scripts.
-- **The check before launch is not an antivirus.** It can miss well hidden code.
+- **The virus check is not a guarantee.** An antivirus may miss a very new virus.
 - **Lettering on a busy background** may leave a smudge.
 
 ## Privacy

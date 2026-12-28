@@ -32,11 +32,7 @@ pub struct Mark {
     pub line: usize,
     pub count: usize,
     pub code: String,
-    /// Похоже, это связь внутри самого компьютера, а не интернет.
-    pub local: bool,
-    /// Код вокруг: номер строки, текст и отмечена ли она. Пустой текст с номером 0: пропуск.
-    pub near: Vec<(usize, String, bool)>,
-    /// Подпись файла. По ней отметка «проверено» отличает тот же файл от подменённого.
+    /// Подпись файла. По ней согласие «всё равно играть» отличает тот же файл от подменённого.
     pub stamp: String,
 }
 
@@ -140,40 +136,6 @@ fn piece(line: &str, at: usize) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Сколько строк кода показать до находки, после неё и в скольких местах файла.
-const BEFORE: usize = 8;
-const AFTER: usize = 16;
-const PLACES: usize = 3;
-
-/// Код вокруг находок. Пустые строки пропускаем, длинные обрезаем.
-fn around(lines: &[&str], hits: &[(usize, usize)]) -> Vec<(usize, String, bool)> {
-    let full: Vec<usize> = (0..lines.len()).filter(|i| !lines[*i].trim().is_empty()).collect();
-    let mut out: Vec<(usize, String, bool)> = vec![];
-    let mut done = 0;
-    let mut places = hits.to_vec();
-    places.dedup_by_key(|h| h.0);
-    let marked: Vec<usize> = places.iter().map(|h| h.0).collect();
-    for (row, _) in places.iter().take(PLACES) {
-        let Ok(k) = full.binary_search(row) else { continue };
-        let from = k.saturating_sub(BEFORE).max(done);
-        if from > done && !out.is_empty() {
-            out.push((0, String::new(), false));
-        }
-        for &i in full.iter().take(k + AFTER + 1).skip(from) {
-            // В сжатом коде вся игра бывает одной строкой: берём кусок вокруг находки
-            let at = places.iter().find(|h| h.0 == i).map_or(0, |h| h.1.saturating_sub(150));
-            let at = (0..=at).rev().find(|a| lines[i].is_char_boundary(*a)).unwrap_or(0);
-            let cut: String = lines[i][at..].chars().take(if marked.contains(&i) { 500 } else { 160 }).collect();
-            out.push((i + 1, cut.trim_end().replace('\t', "    "), marked.contains(&i)));
-        }
-        done = done.max(k + AFTER + 1);
-    }
-    // Общий отступ ничего не говорит, а место занимает
-    let gap = out.iter().filter(|l| l.0 > 0).map(|l| l.1.len() - l.1.trim_start_matches(' ').len()).min().unwrap_or(0);
-    out.iter_mut().filter(|l| l.0 > 0).for_each(|l| drop(l.1.drain(..gap)));
-    out
-}
-
 /// Обращение к самому компьютеру, а не в интернет: так работает и наш мост.
 fn local(line: &str, at: usize) -> bool {
     let near: String = line[at..].chars().take(90).collect();
@@ -193,17 +155,16 @@ impl Scan {
             if m.file == file {
                 m.count += 1;
             } else if m.line == 0 && line > 0 {
-                *m = Mark { kind, level: level(kind), file: file.into(), line, count: 1, code, local: false, near: vec![], stamp: String::new() };
+                *m = Mark { kind, level: level(kind), file: file.into(), line, count: 1, code, stamp: String::new() };
             }
             return;
         }
-        self.r.marks.push(Mark { kind, level: level(kind), file: file.into(), line, count: 1, code, local: false, near: vec![], stamp: String::new() });
+        self.r.marks.push(Mark { kind, level: level(kind), file: file.into(), line, count: 1, code, stamp: String::new() });
     }
 
     fn code(&mut self, lang: Lang, file: &str, text: &str, numbered: bool) {
         self.r.scripts += 1;
         let (mut net, mut url) = (None, None);
-        let mut hits: Vec<(&'static str, usize, usize)> = vec![];
         for (n, line) in text.lines().enumerate() {
             let t = line.trim_start();
             if t.starts_with(if matches!(lang, Lang::Js | Lang::Tjs) { "//" } else { "#" }) {
@@ -219,20 +180,18 @@ impl Scan {
                         net.get_or_insert((no, piece(line, m.start())));
                     }
                     self.mark(kind, file, no, piece(line, m.start()));
-                    hits.push((kind, n, m.start()));
                 }
             }
             if lang == Lang::Js && url.is_none() {
                 let out = |m: &regex::Match| !local(line, m.start()) && !line[m.start()..].contains("w3.org");
-                url = rx!(r#"['"`]https?://"#).find_iter(line).find(out).map(|m| (no, piece(line, m.start()), n, m.start()));
+                url = rx!(r#"['"`]https?://"#).find_iter(line).find(out).map(|m| (no, piece(line, m.start())));
             }
         }
         // Адрес часто лежит в переменной, а запрос стоит в другой строке
         if net.is_none() && url.is_some() && rx!(r"\bfetch\(|\bXMLHttpRequest\b|\$\.ajax\(").is_match(text) {
-            let (no, code, n, at) = url.unwrap();
+            let (no, code) = url.unwrap();
             net = Some((no, code.clone()));
             self.mark("net", file, no, code);
-            hits.push(("net", n, at));
         }
         let writes = match lang {
             Lang::Js => rx!(r"\bcreateWriteStream\b|\bwriteFile(?:Sync)?\b").is_match(text),
@@ -241,20 +200,10 @@ impl Scan {
         };
         if let (Some((no, code)), true) = (net, writes) {
             self.mark("load", file, no, code);
-            hits.extend(hits.iter().find(|h| h.0 == "net").map(|h| ("load", h.1, h.2)));
         }
-        if hits.is_empty() {
-            return;
-        }
-        let lines: Vec<&str> = text.lines().collect();
         let stamp = hex(Sha256::digest(text));
-        let outside = rx!(r#"(?i)\b(?:https?|wss?|ftp)://([^\s"'`/:]+)"#).captures_iter(text).any(|c| !matches!(&c[1], "127.0.0.1" | "localhost"));
-        let home = !outside && (text.contains("127.0.0.1") || text.contains("localhost"));
-        for m in self.r.marks.iter_mut().filter(|m| m.file == file && m.near.is_empty()) {
-            let places: Vec<(usize, usize)> = hits.iter().filter(|h| h.0 == m.kind).map(|h| (h.1, h.2)).collect();
-            m.near = around(&lines, &places);
+        for m in self.r.marks.iter_mut().filter(|m| m.file == file) {
             m.stamp = stamp.clone();
-            m.local = m.kind == "net" && home;
         }
     }
 
@@ -563,29 +512,6 @@ mod tests {
             (Lang::Py, "p = 'C:/x/Google/Chrome/User Data/Default/Login Data'", vec!["personal"]),
         ] {
             assert_eq!(kinds(l, t), want, "{t}");
-        }
-    }
-
-    #[test]
-    fn code_around_a_finding() {
-        let mut s = Scan::default();
-        let far = "    x = 1\n".repeat(40);
-        s.code(Lang::Py, "a", &format!("    if a:\n\n        os.system('one')\n{far}    os.system('two')\n"), true);
-        let near = &s.r.marks[0].near;
-        // Общий отступ убран, пустых строк нет, между двумя местами пропуск
-        assert_eq!(near[..2], [(1, "if a:".to_string(), false), (3, "    os.system('one')".to_string(), true)]);
-        assert_eq!(near.iter().filter(|l| l.0 == 0).count(), 1);
-        assert_eq!(near.iter().filter(|l| l.2).count(), 2);
-        // Код одной огромной строкой: кусок, а не вся игра
-        let mut s = Scan::default();
-        s.code(Lang::Js, "a", &format!("{}require('child_process').exec('calc'){}", "ж;".repeat(5000), "y;".repeat(5000)), true);
-        let near = &s.r.marks[0].near;
-        assert!(near.len() == 1 && near[0].1.contains("exec('calc')") && near[0].1.chars().count() <= 500);
-        // Адрес лежит далеко от запроса, но других адресов в файле нет
-        for (t, want) in [("new WebSocket(u)\nu = 'ws://127.0.0.1:80'", Some(true)), ("new WebSocket(u)\nu = 'wss://site.example'; v = '127.0.0.1'", Some(false))] {
-            let mut s = Scan::default();
-            s.code(Lang::Js, "a", t, true);
-            assert_eq!(s.r.marks.iter().find(|m| m.kind == "net").map(|m| m.local), want, "{t}");
         }
     }
 

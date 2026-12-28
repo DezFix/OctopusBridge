@@ -10,7 +10,7 @@ async function copiesView() {
   const mine = id, list = await run('copies', { id });
   if (!list || id !== mine || tab !== 'saves' || COPY.tab !== 'auto' || shape === 'settings') return;
   paint('copies' + st.connected + st.auto + st.error, `<div class="view"><div class="bar">${copyPills()}<label class="chk"><input type="checkbox" data-auto ${st.auto ? 'checked' : ''}>${tx`Сохранять автоматически, пока я играю`}</label><span class="grow"></span><button data-cmd='{"op":"keep"}' ${st.connected ? '' : 'disabled'}>${ic('plus')}${tx`Сделать копию сейчас`}</button></div>
-    ${st.error ? `<p class="note s pad" style="flex:none">${esc(told(st.error))}</p>` : ''}<div id="g"></div><p class="mist s pad" style="flex:none">${tx`Раз в пять минут и на новой карте, когда герой ходит сам. Хранятся последние 20 копий, сохранения в самой игре не меняются.`}</p></div>`);
+    ${st.error ? `<p class="note s pad" style="flex:none">${esc(told(st.error))}</p>` : ''}<div id="g"></div><p class="mist s pad" style="flex:none">${tx`Раз в пять минут и на новой карте, когда герой ходит сам. Хранятся последние 20 копий. Самая свежая видна в игре, в конце списка загрузки.`}</p></div>`);
   grid($('#g'), 'copies', [{ t: tx`Время`, w: '200px', k: 'id', html: x => `<span>${when(+x.id)}</span>` }, { t: tx`Место`, k: 'place' }, { t: tx`Уровень`, w: '100px', num: true, k: 'level' }, { t: tx`Деньги`, w: '120px', num: true, k: 'gold' }], list, {
     empty: st.auto ? tx`Копий пока нет. Первая появится, когда герой пройдёт несколько шагов.` : tx`Копий пока нет. Поставьте галочку сверху, и они появятся во время игры.`,
     open: copyBack, menu: x => [[tx`Вернуться сюда`, () => copyBack(x), { off: !st.connected }]]

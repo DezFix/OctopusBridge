@@ -152,30 +152,43 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
   g.cur = 3;
   assert.deepEqual([order([0, 1]), g.cur, order([0, -1])], ['2413', 2, '4231']);
 }
-// Каждая находка проверки игры объяснена человеку
+// Тихая проверка: один раз, отметка только после настоящего ответа антивируса, вопрос только об опасном
 {
-  const kinds = new Set([...read('core/src/guard.rs').split('#[cfg(test)]')[0].matchAll(/(?:\(|mark\()"([a-z]+)",\s*(?:r[#"]|&)/g)].map(m => m[1]).filter(k => k !== 'pck')), src = read('ui/guard.js').replace(/^const SENSOR.*/m, '');
-  assert.ok(kinds.size >= 14, [...kinds].join());
-  for (const k of kinds) assert.equal(src.match(RegExp(`\\b${k}: tx`, 'g'))?.length, 3, `guard.js: нет названия или пояснения для ${k}`);
-}
-// Отчёт для ИИ: важное первым, код вместе с номерами строк, слишком длинное обрезано честно
-{
-  const w = { localStorage: { getItem: () => 'ru' }, navigator: { language: 'ru' }, document: { documentElement: {}, querySelectorAll: () => [], addEventListener() {} }, num: String, game: { name: 'Гавань', label: 'Godot 4' } };
+  const store = {}, calls = [], asked = [], said = [];
+  let answer, yes = true;
+  const w = { localStorage: { getItem: k => store[k] ?? (k === 'ui' ? 'ru' : null), setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } }, navigator: { language: 'ru' }, document: { documentElement: {}, querySelectorAll: () => [], addEventListener() {} },
+    setTimeout: (f, ms, ...a) => setTimeout(f, ms / 100, ...a), clearTimeout, num: String, esc: s => s.replace(/</g, '&lt;'), ic: () => '', id: 'a', st: {}, draw() {}, toast: t => said.push(t), ask: async (...a) => { asked.push(a); return yes; }, run: async (n, a) => { calls.push(a); return typeof answer === 'function' ? answer() : answer; } };
   vm.createContext(w);
-  vm.runInContext(read('ui/lang.js') + read('ui/guard.js') + ';Object.assign(globalThis, { guardReport, verdict, bad, W, signOf });', w);
-  const mark = (o = {}) => ({ kind: 'run', level: 2, file: 'a.gd', line: 21, count: 1, code: 'OS.create_process', local: false, near: [[20, 'func go():', false], [21, '    OS.create_process("x")', true], [0, '', false]], ...o });
-  const r = { scripts: 5, files: 3, unread: 0, marks: [mark(), mark({ kind: 'net', level: 1, local: true, line: 0 })] }, t = w.guardReport(r, r.marks);
-  assert.ok(t.includes('Игра: Гавань') && t.includes('## 1. Запускает другие программы (Уточнить)') && t.includes('Файл: a.gd, строка 21'), t);
-  assert.ok(t.includes('    20  func go():\n>   21      OS.create_process("x")\n  …'), t);
-  assert.ok(t.includes('## 2. Связь внутри этого компьютера (Обычное)') && t.includes('\n>     OS.create_process'), t);
-  const big = Array.from({ length: 90 }, () => mark({ near: [[1, 'я'.repeat(1000), true]] })), long = w.guardReport({ ...r, marks: big }, big);
-  assert.ok(long.length < 42000 && /Ещё находок, которые сюда не вошли: \d+$/.test(long));
-  assert.deepEqual([[3, 1], [2], [1], []].map(l => w.verdict({ unread: 0, marks: l.map(level => ({ level })) })[0]), ['Похоже на опасное', 'Нужно уточнить', 'Опасного не найдено', 'Опасного не найдено']);
-  // Отметка «проверено» действует на эту находку в этом файле: изменился файл, и вопрос возвращается
-  const a = mark({ stamp: 'aa' }), b = mark({ file: 'b.gd', level: 3, stamp: 'bb' }), said = (...marks) => [w.verdict({ unread: 0, marks })[0], w.bad({ marks }).length];
-  w.W.safe = { [w.signOf(a)]: 1 };
-  assert.deepEqual([said(a), said(a, b), said({ ...a, stamp: 'cc' })], [['Проверено вами', 0], ['Похоже на опасное', 1], ['Нужно уточнить', 1]]);
-  assert.ok(w.guardReport({ ...r, marks: [a] }, [a]).includes('(Уточнить)'), 'ИИ видит исходную оценку, а не нашу отметку');
+  vm.runInContext(read('ui/lang.js') + read('ui/guard.js') + ';Object.assign(globalThis, { guardRun, guardOk, guardLine, guardFlag, guardSaved, guardState, W, DANGER });', w);
+  const open = (v, a) => { w.id = v; w.W.g = null; answer = a; asked.length = said.length = 0; return w.guardRun(); };
+  const res = (o = {}) => ({ sign: 's1', by: ['Windows Defender'], found: [], marks: [], ...o });
+  await open('a', res());
+  assert.ok(await w.guardOk() && !asked.length && !said.length, 'о чистой игре молчим');
+  assert.ok(w.guardFlag(w.guardSaved('a')).includes('Безопасно') && w.guardFlag(w.guardSaved('a')).includes('Защитник Windows'));
+  // Второй раз программа отвечает «файлы те же», отметка остаётся прежней
+  await open('a', null);
+  assert.deepEqual([calls.at(-1).known, w.guardLine()[0]], ['s1', 'ok']);
+  await w.guardRun(true);
+  assert.deepEqual([calls.at(-1).known, calls.at(-1).again], ['', true], 'кнопка проверяет по-настоящему');
+  // Никто не ответил: отметки нет, запомнить нечего
+  await open('b', res({ by: [] }));
+  assert.deepEqual([w.guardLine()[0], w.guardSaved('b'), w.guardFlag(w.W.r)], ['mist', null, '']);
+  // Вирус: говорим сразу, спрашиваем перед запуском, согласие помним до смены находок
+  const virus = { found: [{ name: 'Trojan:Win32/Test', file: '<b>.exe' }] };
+  await open('c', res(virus));
+  assert.ok(said[0].includes('Trojan:Win32/Test') && w.guardLine()[0] === 'warn' && w.guardLine()[1].includes('&lt;b>') && w.guardFlag(w.W.r).includes('Опасно'));
+  yes = false; assert.equal(await w.guardOk(), false);
+  yes = true; assert.equal(await w.guardOk(), true);
+  asked.length = 0; assert.ok(await w.guardOk() && !asked.length);
+  await open('c', res({ ...virus, sign: 's2' })); await w.guardOk(); assert.equal(asked.length, 1);
+  // Опасный код спрашивает, даже если антивирус промолчал, и у каждого вида есть объяснение
+  await open('d', res({ marks: [{ kind: 'personal', file: 'a.js', stamp: 'x' }] })); await w.guardOk();
+  assert.ok(asked[0][1].includes('пароли') && !w.guardFlag(w.W.r).includes('Безопасно'));
+  assert.deepEqual(Object.keys(w.DANGER).sort(), ['auto', 'load', 'personal', 'run']);
+  // Долгая проверка не держит человека
+  open('e', () => new Promise(() => {})); assert.ok(await w.guardOk() && asked[0][0].includes('не дожидаясь'));
+  const app = read('ui/app.js');
+  assert.ok(!/guardView|'guard'\]/.test(app), 'вкладка «Безопасность» вернулась');
 }
 // Надписи на картинках: расчёты над точками, окно для них не нужно
 {

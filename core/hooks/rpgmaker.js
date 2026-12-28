@@ -386,6 +386,80 @@
     return function () { try { boot(); } catch (e) { console.error('OctopusBridge', e); } return old.apply(this, arguments); };
   });
 
+  // ── Последнее автосохранение в меню загрузки. Работает и без программы: копия лежит на диске ──
+  // Файлы сохранений игры не трогаем: место в списке рисуем сами, а данные берём из ob_translation
+  var autoAt = 0, autoLast = null;
+  function autoDir() {
+    if (typeof require !== 'function' || typeof process === 'undefined' || !process.mainModule) return null;
+    var path = require('path'), here = path.dirname(process.mainModule.filename), fs = require('fs');
+    // У MV страница игры лежит в папке www, у MZ прямо в корне
+    var both = [here, path.dirname(here)].map(function (d) { return path.join(d, 'ob_translation', 'autosaves'); });
+    return both.filter(function (d) { return fs.existsSync(d); })[0] || null;
+  }
+  // Список спрашивают каждый кадр, поэтому на диск смотрим не чаще раза в секунду
+  function autoLatest(now) {
+    if (!now && Date.now() - autoAt < 1000) return autoLast;
+    autoAt = Date.now();
+    try {
+      var d = autoDir(), fs = d && require('fs');
+      var n = d ? fs.readdirSync(d).filter(function (f) { return /^\d{13}\.save$/.test(f); }).sort().pop() : null;
+      if (!n) autoLast = null;
+      else if (!autoLast || autoLast.name !== n) {
+        var all = fs.readFileSync(require('path').join(d, n), 'utf8'), cut = all.indexOf('\n');
+        var about = JSON.parse(all.slice(0, cut));
+        autoLast = { name: n, time: new Date(+n.slice(0, 13)), place: String(about.place || ''), data: all.slice(cut + 1) };
+      }
+    } catch (e) { autoLast = null; }
+    return autoLast;
+  }
+  function own(ru, uk, en) { var t = LANG === 'ru' ? ru : LANG === 'uk' ? uk : tr(en); done[key(t)] = 1; return t; }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  (function () {
+    if (typeof Window_SavefileList !== 'function' || typeof Scene_Load !== 'function') return;
+    var list = Window_SavefileList.prototype, load = Scene_Load.prototype;
+    // Меню сохранений из плагина устроено иначе: туда не лезем, копия доступна из программы
+    if (!/maxSavefiles/.test(list.maxItems) || !/isThisGameFile|savefileInfo/i.test(list.drawItem) || !/loadGame|executeLoad/.test(load.onSavefileOk)) return;
+    function extra(w, i) { return w._mode === 'load' && i === w._obOwn && !!autoLatest(); }
+    wrap(list, 'maxItems', function (old) {
+      return function () { var n = this._obOwn = old.apply(this, arguments); return n + (this._mode === 'load' && autoLatest() ? 1 : 0); };
+    });
+    wrap(list, 'drawItem', function (old) {
+      return function (i) {
+        if (!extra(this, i)) return old.apply(this, arguments);
+        var a = autoLatest(), t = a.time, r = this.itemRectWithPadding ? this.itemRectWithPadding(i) : this.itemRectForText(i), h = this.lineHeight();
+        this.resetTextColor(); this.changePaintOpacity(true);
+        this.drawText(own('Автосохранение', 'Автозбереження', 'Autosave'), r.x, r.y, r.width * 0.6);
+        this.drawText(two(t.getDate()) + '.' + two(t.getMonth() + 1) + ' ' + two(t.getHours()) + ':' + two(t.getMinutes()), r.x, r.y, r.width, 'right');
+        if (a.place && r.height >= h * 2) { done[key(a.place)] = 1; this.drawText(a.place, r.x, r.y + h, r.width); }
+      };
+    });
+    wrap(load, 'onSavefileOk', function (old) {
+      return function () {
+        var w = this._listWindow, a = autoLatest();
+        if (!w || !extra(w, w.index())) return old.apply(this, arguments);
+        var ok = true;
+        try { JsonEx.parse(a.data); } catch (e) { ok = false; }
+        if (!ok) { SoundManager.playBuzzer(); w.activate(); return; }
+        SoundManager.playLoad(); this.fadeOutAll();
+        back(a.data);
+      };
+    });
+    // Своих сохранений ещё нет, а копия есть: «Продолжить» не должно быть серым
+    if (typeof Window_TitleCommand === 'function') wrap(Window_TitleCommand.prototype, 'isContinueEnabled', function (old) {
+      return function () { return old.apply(this, arguments) || !!autoLatest(); };
+    });
+  })();
+  // «Сохранено» в углу: только когда новая копия и правда появилась на диске
+  function autoSaid(was) {
+    var a = autoLatest(true);
+    if (!a || a.name === was || !document.body || !document.createElement) return;
+    var e = document.createElement('div');
+    e.textContent = own('Сохранено', 'Збережено', 'Saved');
+    e.style.cssText = 'position:fixed;right:16px;bottom:12px;z-index:9999;padding:4px 12px;border-radius:6px;background:rgba(0,0,0,.6);color:#fff;font:16px sans-serif;pointer-events:none';
+    document.body.appendChild(e);
+    setTimeout(function () { if (e.parentNode) e.parentNode.removeChild(e); }, 2000);
+  }
+
   if (!LINK) return;
 
   // ── Читы: только когда игру запустила программа ──
@@ -393,7 +467,7 @@
   wrap(SceneManager, 'updateScene', function (old) {
     return function () {
       old.call(this);
-      for (var i = 1; i < speed && !this.isSceneChanging(); i++) {
+      for (var i = 1; i < (autoNow() ? 8 : speed) && !this.isSceneChanging(); i++) {
         // Иначе одно нажатие сработает столько раз, во сколько ускорена игра
         if (this.updateInputData) this.updateInputData();
         old.call(this);
@@ -401,7 +475,7 @@
     };
   });
   // Включаемые режимы. Пока режим выключен, игра считает всё сама.
-  var on = { god: false, mighty: false, freeskills: false, peace: false, instant: false, skip: false, anywhere: false, background: false, crit: false, drops: false, statue: false, timer: false, clicktp: false, exp: 1, gold: 1, run: 0 };
+  var on = { god: false, mighty: false, freeskills: false, peace: false, instant: false, skip: false, anywhere: false, background: false, crit: false, drops: false, statue: false, timer: false, clicktp: false, autobattle: false, exp: 1, gold: 1, run: 0 };
   function actor(b) { return !!(b && b.isActor && b.isActor()); }
   if (typeof Game_Battler === 'function') {
     wrap(Game_Battler.prototype, 'gainHp', function (old) {
@@ -412,7 +486,37 @@
       };
     });
   }
+  // ── Автобой: выбирать действия за героя движок умеет сам, просим его делать это за весь отряд ──
+  // Разговоры и сцены посреди боя идут как обычно: их человек хочет прочитать
+  function autoNow() {
+    return on.autobattle && typeof Scene_Battle === 'function' && SceneManager._scene instanceof Scene_Battle && !(window.$gameTroop && $gameTroop.isEventRunning());
+  }
+  // Ход начинается без выбора команд: закрываем окна, которые его ждали
+  function startTurn() {
+    var s = SceneManager._scene;
+    BattleManager.startTurn();
+    if (!s) return;
+    ['_skillWindow', '_itemWindow', '_actorWindow', '_enemyWindow'].forEach(function (n) { if (s[n] && s[n].active) { s[n].deactivate(); s[n].hide(); } });
+    if (s.endCommandSelection) s.endCommandSelection();
+  }
+  // Включили посреди выбора команд. В бою по шкале времени MZ справится без нас
+  function autoStart() {
+    if (!autoNow() || BattleManager._phase !== 'input' || BattleManager.isTpb && BattleManager.isTpb()) return;
+    $gameParty.makeActions();
+    startTurn();
+  }
+  if (typeof Window_BattleLog === 'function') wrap(Window_BattleLog.prototype, 'isFastForward', function (old) { return function () { return autoNow() || old.call(this); }; });
+  wrap(Game_Actor.prototype, 'makeAutoBattleActions', function (old) {
+    return function () {
+      old.apply(this, arguments);
+      // Ничего полезного не нашлось: движок пропустил бы ход, и бой мог не кончиться
+      if (on.autobattle) for (var i = 0; i < this.numActions(); i++) { var a = this.action(i); if (a && !a.item()) a.setAttack(); }
+    };
+  });
   if (typeof Game_BattlerBase === 'function') {
+    wrap(Game_BattlerBase.prototype, 'isAutoBattle', function (old) {
+      return function () { return on.autobattle && actor(this) || old.apply(this, arguments); };
+    });
     wrap(Game_BattlerBase.prototype, 'paySkillCost', function (old) {
       return function () { if (!(on.freeskills && actor(this))) return old.apply(this, arguments); };
     });
@@ -452,7 +556,7 @@
     });
   }
   if (typeof Window_Message === 'function') {
-    wrap(Window_Message.prototype, 'isTriggered', function (old) { return function () { return on.skip || old.call(this); }; });
+    wrap(Window_Message.prototype, 'isTriggered', function (old) { return function () { return on.skip || autoNow() || old.call(this); }; });
     wrap(Window_Message.prototype, 'updateShowFast', function (old) {
       return function () { old.call(this); if (on.instant) this._showFast = true; };
     });
@@ -543,7 +647,7 @@
     else if (c.op === 'look') look = c.map | 0;
     else if (c.op === 'heal') $gameParty.members().forEach(function (a) { if (!c.id || a.actorId() === c.id) a.recoverAll(); });
     else if (c.op === 'clean') $gameParty.members().forEach(function (a) { a.clearStates(); a.refresh(); });
-    else if (c.op === 'mode') { if (c.id in on) on[c.id] = c.value; }
+    else if (c.op === 'mode') { if (c.id in on) on[c.id] = c.value; if (c.id === 'autobattle') autoStart(); }
     else if (c.op === 'all') { var g = c.id; bags().forEach(function (b) { if (b[0] === g) (b[1] || []).forEach(function (o) { if (o && o.name) $gameParty.gainItem(o, (c.value | 0) - $gameParty.numItems(o)); }); }); }
     else if (c.op === 'join') $gameParty.addActor(c.id);
     else if (c.op === 'leave') { if ($gameParty.members().length > 1) $gameParty.removeActor(c.id); }
@@ -644,11 +748,7 @@
     if (op !== 'win') return;
     $gameTroop.aliveMembers().forEach(function (e) { e.addNewState(e.deathStateId()); e.performCollapse && e.performCollapse(); });
     // Во время выбора команд игра победу не проверяет: начинаем ход, и она её увидит
-    if (BattleManager._phase === 'input') {
-      BattleManager.startTurn();
-      var scene = SceneManager._scene;
-      if (scene && scene.endCommandSelection) scene.endCommandSelection();
-    }
+    if (BattleManager._phase === 'input') startTurn();
   }
   setInterval(function () { if (window.$gameParty) for (var k in frozen) try { put(k, frozen[k]); } catch (e) {} }, 100);
 
@@ -679,7 +779,7 @@
     sent = true;
     var body = { rev: rev }, batch = missed.splice(0, 300);
     if (batch.length) body.missed = batch;
-    var mine = copy;
+    var mine = copy, was = mine && (autoLatest(true) || {}).name;
     if (mine) body.copy = mine;
     // Большой список шлём, только когда в нём что-то изменилось
     if (want) try {
@@ -694,6 +794,7 @@
         var r = JSON.parse(x.responseText);
         fails = 0; rev = r.rev; want = r.want;
         if (copy === mine) copy = null;
+        if (mine && !mine.failed) try { autoSaid(was); } catch (e) {}
         r.tr.forEach(function (p) { learn(p[0], p[1]); });
         if (r.tr.length) late = 0;
         if (r.tr.length && booted) { apply(); redraw(); }

@@ -42,6 +42,7 @@ pub mod tyrano;
 pub mod unity;
 pub mod update;
 pub mod video;
+pub mod virus;
 pub mod wolf;
 pub mod words;
 pub mod world;

@@ -106,7 +106,8 @@ function engine(kind, dict) {
     Window_Message.prototype.isTriggered = function () { return false; };
     Window_Message.prototype.updateWait = function () { return false; };
     Window_Message.prototype.canStart = function () { return $gameMessage.t.length > 0; };
-    function Window_BattleLog() {} sub(Window_BattleLog);
+    function Window_BattleLog() {} sub(Window_BattleLog); Window_BattleLog.prototype.isFastForward = function () { return false; };
+    function Game_BattlerBase() {} Game_BattlerBase.prototype.isAutoBattle = function () { return false; };
     function Game_Message() { this.t = []; this.f = ''; }
     Game_Message.prototype.allText = function () { return this.t.join('\\n'); };
     Game_Message.prototype.faceName = function () { return this.f; };
@@ -115,7 +116,7 @@ function engine(kind, dict) {
     function Game_Map() {} Game_Map.prototype.displayName = function () { return ''; };
     Object.assign(Game_Map.prototype, { mapId: function () { return 1; }, width: function () { return 2; }, height: function () { return 1; }, isPassable: function () { return true; }, events: function () { return [ev]; }, event: function (i) { return i === 1 ? ev : null; }, canvasToMapX: function (x) { return x; }, canvasToMapY: function (y) { return y; } });
     var ev = { x: 1, y: 0, _pageIndex: 0, _erased: false, eventId: function () { return 1; }, erase: function () { this._erased = true; }, locate: function (x, y) { this.x = x; this.y = y; } };
-    function Game_Actor() {} Game_Actor.prototype.name = function () { return 'Rin'; };
+    function Game_Actor() {} Game_Actor.prototype.name = function () { return 'Rin'; }; Game_Actor.prototype.makeAutoBattleActions = function () {};
     function Game_Player() {} Game_Player.prototype.isThrough = function () { return false; };
     function Scene_Boot() {} Scene_Boot.prototype.start = function () {};
     function Scene_Base() {} Scene_Base.prototype.initialize = Scene_Base.prototype.start = function () {}; function Scene_MenuBase() {} Scene_MenuBase.prototype = Object.create(Scene_Base.prototype);
@@ -125,7 +126,7 @@ function engine(kind, dict) {
     function Game_Action() {} Game_Action.prototype.subject = function () { return { isActor: function () { return true; } }; }; Game_Action.prototype.itemCri = function () { return 0.1; }; Game_Action.prototype.itemEva = function () { return 0.5; };
     function Game_Troop() {} Game_Troop.prototype.goldTotal = function () { return 10; };
     var log = [], presses = 1, moves = 0;
-    var SceneManager = { _scene: new Scene_Map(), isSceneChanging: function () { return false; }, updateInputData: function () { presses = 0; }, updateScene: function () { moves += presses; }, push: function (s) { log.push(s.name); }, prepareNextScene: function (g) { goods = g; } };
+    var SceneManager = { _scene: new Scene_Map(), isSceneChanging: function () { return false; }, updateInputData: function () { presses = 0; }, n: 0, updateScene: function () { this.n++; moves += presses; }, push: function (s) { log.push(s.name); }, prepareNextScene: function (g) { goods = g; } };
     if (MZ) SceneManager.isGameActive = function () { return false; };
     SceneManager._scene._messageWindow = new Window_Message();
     SceneManager._scene.endCommandSelection = function () { log.push('end'); };
@@ -242,6 +243,26 @@ for (const kind of ['mv', 'mz']) {
   assert.deepEqual([modes(), plain('log')], [[1, 0, 50], ['walk', 'at56']]);
   assert.deepEqual(plain(`[__octopus.state('party').others, __octopus.state('vars').vars[0].name]`), [[[2, 'Тор']], 'Тайна']);
 
+  // Автобой: команды выбирает движок, сцена ускорена, а разговор посреди боя человек читает сам
+  js(`function Scene_Battle() {} Scene_Battle.prototype.endCommandSelection = function () { log.push('end'); };
+    var talk = false, runs = 0, wasTroop = window.$gameTroop, wasScene = SceneManager._scene, wasPhase = BattleManager._phase, wasMake = $gameParty.makeActions;
+    $gameTroop = Object.assign(Object.create(wasTroop || {}), { isEventRunning: function () { return talk; } });
+    $gameParty.makeActions = function () { log.push('make'); };
+    log = []; fight = true; SceneManager._scene = new Scene_Battle(); BattleManager._phase = 'input';
+    SceneManager._scene._enemyWindow = { active: true, deactivate: function () { this.active = false; log.push('off'); }, hide: function () {} };
+    __octopus.run({ op: 'mode', id: 'skip', value: false }); __octopus.run({ op: 'speed', value: 1 });`);
+  const pace = () => js(`var n0 = SceneManager.n; SceneManager.updateScene(); SceneManager.n - n0`), hero = `(function () { var a = new Game_Actor(); a.isActor = function () { return true; }; return a; })()`;
+  const auto = () => [pace(), js(`new Window_Message().isTriggered() && new Window_BattleLog().isFastForward()`), js(`Game_BattlerBase.prototype.isAutoBattle.call(${hero})`), js(`Game_BattlerBase.prototype.isAutoBattle.call({})`)];
+  assert.deepEqual(auto(), [1, false, false, false]);
+  js(`__octopus.run({ op: 'mode', id: 'autobattle', value: true })`);
+  assert.deepEqual(plain('[log, BattleManager._phase]'), [['make', 'off', 'end'], 'turn'], 'включили посреди выбора: ход начался');
+  assert.deepEqual(auto(), [8, true, true, false], 'враги решают сами, как раньше');
+  js('talk = true'); assert.deepEqual(auto().slice(0, 2), [1, false], 'разговор не пролистываем');
+  // Полезного действия нет: герой бьёт, а не стоит
+  assert.deepEqual(plain(`(function () { var a = ${hero}, hit = []; a.numActions = function () { return 2; }; a.action = function (i) { return { item: function () { return i ? {} : null; }, setAttack: function () { hit.push(i); } }; }; a.makeAutoBattleActions(); return hit; })()`), [0]);
+  js(`talk = false; SceneManager._scene = wasScene`); assert.equal(pace(), 1, 'на карте скорость обычная');
+  js(`__octopus.run({ op: 'mode', id: 'autobattle', value: false }); fight = false; $gameTroop = wasTroop; BattleManager._phase = wasPhase; $gameParty.makeActions = wasMake; log = []`);
+
   // Автосохранение: только по просьбе и только когда герой ходит сам
   js(`var busy = false, can = true, walked = 1, log = [], ip = $gameMap._interpreter;
     $gameMessage.isBusy = function () { return busy; }; $gameMessage.clear = function () { busy = false; };
@@ -282,6 +303,71 @@ for (const kind of ['mv', 'mz']) {
   js(`log = []; __octopus.run({ op: 'back', data: '{"a":' })`);
   assert.deepEqual(plain('log'), [], 'испорченная копия игру не трогает');
   function clockUp() { js('clock += 1e7'); }
+}
+// Последнее автосохранение видно в меню загрузки самой игры, а её сохранения не тронуты
+{
+  const head = JSON.stringify({ place: 'Маяк', gold: 5, level: 2 }) + '\n';
+  const run = (files, { link = null, plugin = false } = {}) => {
+    const ran = [], drawn = [], log = [];
+    const fs = { existsSync: d => d === '/g/ob_translation/autosaves', readdirSync: () => Object.keys(files), readFileSync: p => files[p.split('/').pop()] };
+    const path = { dirname: p => p.split('/').slice(0, -1).join('/') || '/', join: (...a) => a.join('/') };
+    const w = { document: { title: '', body: { appendChild: e => ran.push(e.textContent) }, createElement: () => ({ style: {} }) }, console, setInterval() {}, setTimeout() {}, drawn, log, require: n => ({ fs, path })[n], process: { mainModule: { filename: '/g/www/index.html' } } };
+    w.window = w;
+    w.XMLHttpRequest = class { open() {} send(b) { w.body = JSON.parse(b); w.req = this; } };
+    vm.createContext(w);
+    vm.runInContext(`
+      function Scene_Map() {} function Scene_Boot() {} Scene_Boot.prototype.start = function () {};
+      function Scene_Base() {} Scene_Base.prototype = { initialize: function () {}, start: function () {}, fadeOutAll: function () { log.push('fade'); } };
+      function Game_Message() {} Game_Message.prototype = { allText: function () { return ''; }, choices: function () { return []; }, faceName: function () { return ''; } };
+      function Game_Map() {} Game_Map.prototype.displayName = function () { return ''; };
+      function Game_Actor() {} Game_Actor.prototype.name = function () { return ''; };
+      function Game_Player() {} Game_Player.prototype.isThrough = function () { return false; };
+      function Bitmap() {} Bitmap.prototype = { drawText: function (s) { drawn.push(s); }, measureTextWidth: function (s) { return s.length; } };
+      function Window_Base() { this.contents = new Bitmap(); this.contents.width = 500; }
+      Window_Base.prototype = { drawText: function (s) { this.contents.drawText(s); }, textWidth: function (s) { return s.length; }, convertEscapeCharacters: function (s) { return s; }, drawTextEx: function () {}, resetFontSettings: function () {}, resetTextColor: function () {}, changePaintOpacity: function () {}, lineHeight: function () { return 36; } };
+      function Window_Help() {} Window_Help.prototype = Object.create(Window_Base.prototype);
+      var DataManager = { maxSavefiles: function () { return 20; }, isThisGameFile: function () { return false; }, loadGame: function (n) { log.push('own' + n); return true; }, createGameObjects: function () {}, extractSaveContents: function (c) { log.push(c); } };
+      function Window_SavefileList(mode) { Window_Base.call(this); this._mode = mode; this.i = 0; }
+      Window_SavefileList.prototype = Object.create(Window_Base.prototype);
+      Window_SavefileList.prototype.maxItems = function () { return ${plugin ? '9' : 'DataManager.maxSavefiles()'}; };
+      Window_SavefileList.prototype.drawItem = function (i) { DataManager.isThisGameFile(i + 1); drawn.push('own' + (i + 1)); };
+      Window_SavefileList.prototype.index = function () { return this.i; };
+      Window_SavefileList.prototype.activate = function () { log.push('active'); };
+      Window_SavefileList.prototype.itemRectForText = function () { return { x: 0, y: 0, width: 400, height: 100 }; };
+      function Scene_Load() { this._listWindow = new Window_SavefileList('load'); } Scene_Load.prototype = Object.create(Scene_Base.prototype);
+      Scene_Load.prototype.onSavefileOk = function () { DataManager.loadGame(this._listWindow.index() + 1); };
+      function Window_TitleCommand() {} Window_TitleCommand.prototype.isContinueEnabled = function () { return false; };
+      var SoundManager = { playLoad: function () { log.push('load'); }, playBuzzer: function () { log.push('buzz'); } };
+      var SceneManager = { updateScene: function () {}, isSceneChanging: function () {}, clearStack: function () {}, goto: function () { log.push('goto'); } };
+      var JsonEx = { parse: JSON.parse, stringify: JSON.stringify };
+    `, w);
+    vm.runInContext(src.replace('__LINK__', () => JSON.stringify(link)).replace('__LANG__', '"ru"').replace('__SWAP__', '{}').replace('__DICT__', '{}'), w);
+    return { js: s => vm.runInContext(s, w), drawn, log, ran, w };
+  };
+  const files = { '1700000000000.save': head + '{"old":1}', '1700000300000.save': head + '{"new":1}', 'x.txt': '' }, g = run(files);
+  assert.deepEqual([g.js(`new Window_SavefileList('load').maxItems()`), g.js(`new Window_SavefileList('save').maxItems()`), g.js('new Window_TitleCommand().isContinueEnabled()')], [21, 20, true], 'сохраниться поверх копии нельзя');
+  g.js(`var s = new Scene_Load(), l = s._listWindow; l.maxItems(); l.drawItem(19); l.drawItem(20)`);
+  assert.equal(g.drawn[0], 'own20');
+  assert.ok(g.drawn[1] === 'Автосохранение' && /^\d\d\.\d\d \d\d:\d\d$/.test(g.drawn[2]) && g.drawn[3] === 'Маяк', g.drawn.join());
+  g.js('l.i = 3; s.onSavefileOk(); l.i = 20; s.onSavefileOk()');
+  assert.deepEqual(g.log, ['own4', 'load', 'fade', 'goto'], 'свои места грузит сама игра');
+  // Испорченная копия: игра остаётся в меню
+  const bad = run({ '1700000300000.save': head + '{"new":' });
+  bad.js(`var s = new Scene_Load(); s._listWindow.maxItems(); s._listWindow.i = 20; s.onSavefileOk()`);
+  assert.deepEqual(bad.log, ['buzz', 'active']);
+  // «Сохранено» говорим, только когда копия появилась на диске
+  for (const [written, want] of [[true, ['Сохранено']], [false, []]]) {
+    const own = { ...files }, k = run(own, { link: 'http://x' }), answer = () => { k.w.req.responseText = JSON.stringify({ tr: [], rev: 0, cmds: [], want: '' }); k.w.req.onload(); };
+    k.js(`var $gameMap = { mapId: function () { return 1; }, displayName: function () { return ''; } }, $dataMapInfos = [], $gameSystem = { _saveCount: 0, onBeforeSave: function () {} }, $gameParty = { inBattle: function () { return false; }, gold: function () { return 1; }, members: function () { return []; } };
+      DataManager.makeSaveContents = function () { return { a: 1 }; }; SceneManager._scene = new Scene_Map();`);
+    answer(); k.js(`__octopus.run({ op: 'keep' }); __octopus.poll()`);
+    assert.ok(k.w.body.copy.data);
+    if (written) own['1700000900000.save'] = head + '{"a":1}';
+    answer();
+    assert.deepEqual(k.ran, want);
+  }
+  // Копий нет или меню сделал плагин: всё как было
+  assert.deepEqual([run({}).js(`[new Window_SavefileList('load').maxItems(), new Window_TitleCommand().isContinueEnabled()].join()`), run(files, { plugin: true }).js(`new Window_SavefileList('load').maxItems()`)], ['20,false', 9]);
 }
 new vm.Script(readFileSync(new URL('../hooks/twine.js', import.meta.url), 'utf8').replace('__LINK__', 'null').replace('__DICT__', '{}'));
 // Несколько языков автора: файл подменяется при загрузке, остальные адреса не тронуты

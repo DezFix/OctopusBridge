@@ -1098,7 +1098,6 @@ fn guard_downloader_is_the_worst() {
     let r = guard::check(&detect(&d).unwrap());
     let got: Vec<_> = r.marks.iter().map(|m| (m.level, m.kind, m.file.rsplit('/').next().unwrap())).collect();
     assert_eq!(got, [(3, "run", "a.js"), (3, "load", "a.js"), (2, "run", "b.js"), (1, "net", "a.js")]);
-    assert!(r.marks.iter().all(|m| !m.near.is_empty()));
 }
 
 /// Отметка «проверено» держится на подписи файла, поэтому подпись есть у каждой находки.

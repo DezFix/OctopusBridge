@@ -433,7 +433,7 @@ module OctopusBridge
       r = { 'ready' => true }
       case want
       when 'main'
-        r['main'] = { 'gold' => $game_party.gold, 'goldFrozen' => @frozen.key?('gold'), 'speed' => @modes['speed'], 'on' => @modes, 'battle' => battle?, 'map' => map? }
+        r['main'] = { 'gold' => $game_party.gold, 'goldFrozen' => @frozen.key?('gold'), 'speed' => @modes['speed'], 'on' => @modes, 'battle' => battle?, 'map' => map?, 'auto' => auto_can? }
       when 'vars' then r['vars'] = named($data_system.variables, 'v', $game_variables)
       when 'flags' then r['flags'] = named($data_system.switches, 's', $game_switches)
       when 'items'
@@ -454,8 +454,20 @@ module OctopusBridge
       r
     end
 
+    # Сам выбирать действия умеет только VX Ace, в XP и VX просить об этом некого
+    def auto_can?
+      defined?(Game_BattlerBase) && Game_BattlerBase.method_defined?(:auto_battle?) ? true : false
+    end
+
+    # Разговоры посреди боя идут как обычно: их человек хочет прочитать
+    def auto_now?
+      return false unless @modes['autobattle'] && auto_can? && battle?
+      i = $game_troop.respond_to?(:interpreter) ? $game_troop.interpreter : nil
+      !(i && i.running?)
+    end
+
     def skip_frame?
-      n = @modes['speed'].to_i
+      n = auto_now? ? 8 : @modes['speed'].to_i
       n > 1 && @frame % n != 0
     end
   end
@@ -744,6 +756,36 @@ end
     end
   end
   break
+end
+
+if OctopusBridge.auto_can?
+  class Game_BattlerBase
+    alias ob_auto_battle? auto_battle?
+
+    def auto_battle?
+      OctopusBridge.modes['autobattle'] && is_a?(Game_Actor) ? true : ob_auto_battle?
+    end
+  end
+
+  if defined?(Scene_Battle) && Scene_Battle.method_defined?(:show_fast?)
+    class Scene_Battle
+      alias ob_show_fast? show_fast?
+
+      def show_fast?
+        OctopusBridge.auto_now? || ob_show_fast?
+      end
+    end
+  end
+
+  if defined?(Window_Message) && Window_Message.method_defined?(:input_pause)
+    class Window_Message
+      alias ob_input_pause input_pause
+
+      def input_pause
+        ob_input_pause unless OctopusBridge.auto_now?
+      end
+    end
+  end
 end
 
 if defined?(Game_Player)

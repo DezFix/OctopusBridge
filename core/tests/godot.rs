@@ -607,29 +607,6 @@ fn compiled_script_reads_like_code() {
     assert!(!numbered && t.contains("OS.create_process") && t.contains("browser.exe"));
 }
 
-/// Находка показывает код вокруг, и видно, что связь не выходит за пределы компьютера.
-#[test]
-fn guard_shows_code_around() {
-    let d = tempfile::tempdir().unwrap();
-    game(d.path(), 2);
-    let g = detect(d.path()).unwrap();
-    let rows = |host: &'static str| [(2, 0, "func start ( ) :".to_string()), (3, 1, "var s = TCPServer . new ( )".into()), (4, 1, format!("s . listen ( 8080 , \"{host}\" )")), (20, 0, "func go ( ) :".into()), (21, 1, "OS . create_process ( \"browser.exe\" , 1 )".into())];
-    let make = |host| {
-        let r = rows(host);
-        compiled(101, &r.iter().map(|r| (r.0, r.1, r.2.as_str())).collect::<Vec<_>>())
-    };
-    let mut l = list();
-    l.extend([("res://a.gdc", make("127.0.0.1")), ("res://b.gdc", make("*"))]);
-    fs::write(d.path().join("Harbor.pck"), pack(2, &l, 0)).unwrap();
-    let r = ob_core::guard::check(&g);
-    let of = |kind: &str, file: &str| r.marks.iter().find(|m| m.kind == kind && m.file == file).unwrap();
-    let run = of("run", "a.gdc");
-    assert_eq!((run.line, run.level, run.near.len()), (21, 2, 5));
-    assert_eq!(run.near[4], (21, "    OS.create_process(\"browser.exe\", 1)".to_string(), true));
-    assert_eq!(run.near[0], (2, "func start():".to_string(), false));
-    assert_eq!((of("net", "a.gdc").local, of("net", "b.gdc").local), (true, false));
-}
-
 #[test]
 fn guard_reads_compiled_scripts() {
     let d = tempfile::tempdir().unwrap();

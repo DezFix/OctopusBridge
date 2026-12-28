@@ -80,7 +80,14 @@ class Table
     @v[i] = v
   end
 end
-class Game_Battler
+if ARGV[0] == 'ace'
+  class Game_BattlerBase
+    def auto_battle?
+      false
+    end
+  end
+end
+class Game_Battler < (ARGV[0] == 'ace' ? Game_BattlerBase : Object)
   attr_reader :hp
   def initialize
     @hp = 100
@@ -349,6 +356,25 @@ Dir.mktmpdir do |dir|
     n = Graphics.n
     8.times { Graphics.update }
     same(2, Graphics.n - n, "#{KIND}: скорость")
+
+    # Автобой: только в VX Ace, только в бою и не во время разговора
+    frames = lambda { n = Graphics.n; 8.times { Graphics.update }; Graphics.n - n }
+    ace = KIND == 'ace'
+    turn.call(%w(C speed value=n1))
+    q = turn.call(%w(W main), %w(C mode id=sautobattle value=b1))
+    same(ace, q['state']['main']['auto'], "#{KIND}: есть ли автобой")
+    same(8, frames.call, "#{KIND}: на карте скорость обычная")
+    def $game_party.in_battle
+      true
+    end
+    same(ace ? 1 : 8, frames.call, "#{KIND}: бой быстрее")
+    same([true, false], [hero.auto_battle?, foe.auto_battle?], 'ace: решает только отряд') if ace
+    talk = Object.new
+    def talk.running?
+      true
+    end
+    $game_troop = Struct.new(:interpreter).new(talk)
+    same(8, frames.call, "#{KIND}: разговор в бою не ускорен")
 
     # F12: Ruby остаётся, скрипты игры загружаются заново
     load_hook.call

@@ -6,6 +6,18 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [8.2.0] - 2026-12-28
+
+### Added
+- **Auto battle for RPG Maker MV, MZ and VX Ace.** A tick box in **Cheats**, section "Battle": the party picks attacks and skills by itself, and the battle runs 8 times faster. Talks in the middle of a battle are not skipped. The party can still lose, so turn on "The party takes no damage" too if you want to be sure.
+- **RPG Maker MV and MZ: the autosave is visible in the game itself.** The Load list ends with an "Autosave" place that holds the newest copy. It does not take any of your places, and you cannot save over it. When a copy is made, "Saved" appears in the corner of the game for two seconds. If the save menu comes from a plugin, the copy is available from the program, as before.
+
+### Changed
+- **The virus check runs by itself and only once.** When you open a game for the first time, Windows Defender checks it, and ClamAV too if it is installed. A clean game gets a "Safe" mark and the program stays silent. It tells you about a virus at once and asks before launch. The check repeats only if the programs of the game change.
+
+### Removed
+- **The Safety tab and its report for AI are gone.** Small findings that honest games have too no longer bother you.
+
 ## [8.1.1] - 2026-12-27
 
 ### Changed

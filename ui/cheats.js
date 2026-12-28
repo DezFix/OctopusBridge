@@ -16,7 +16,7 @@ const screens = own => [...SCREENS.map(([k, n]) => [n, () => send({ op: 'scene',
 const send = cmd => run('cheat', { id, cmd });
 // Значок команды и правила: по имени, которым их зовёт игра
 const CMDS = { heal: 'heart', clean: 'undo', win: 'check', escape: 'foot', reload: 'again', refresh: 'again', restart: 'again', back: 'back', forward: 'open', hide: 'x', show: 'eye', title: 'home2' };
-const RULES = { drops: 'bag', god: 'guard', mighty: 'sword', crit: 'spark', freeskills: 'bolt', noclip: 'ghost', clicktp: 'map', peace: 'calm', statue: 'group', timer: 'wait', anywhere: 'list', instant: 'text', skip: 'foot', background: 'play', fast: 'bolt', links: 'eye', save: 'saves', history: 'undo', transitions: 'calm', afm: 'play', rollback: 'undo', choices: 'list', console: 'gear', pause: 'stop' };
+const RULES = { autobattle: 'again', drops: 'bag', god: 'guard', mighty: 'sword', crit: 'spark', freeskills: 'bolt', noclip: 'ghost', clicktp: 'map', peace: 'calm', statue: 'group', timer: 'wait', anywhere: 'list', instant: 'text', skip: 'foot', background: 'play', fast: 'bolt', links: 'eye', save: 'saves', history: 'undo', transitions: 'calm', afm: 'play', rollback: 'undo', choices: 'list', console: 'gear', pause: 'stop' };
 const SCENES = { Scene_Menu: 'list', Scene_Item: 'bag', Scene_Skill: 'bolt', Scene_Equip: 'sword', Scene_Status: 'heart', Scene_Save: 'saves', Scene_Load: 'files', Scene_Options: 'settings', Scene_Shop: 'coins', Scene_Name: 'pen', Scene_Debug: 'gear', Scene_GameEnd: 'open', menu: 'list', save: 'saves' };
 const cmdBtn = (op, name, more = {}, off) => `<button data-cmd='${esc(JSON.stringify({ op, ...more }))}' title="${name}" ${off ? 'disabled' : ''}>${ic(CMDS[op] || SCENES[more.id] || 'spark')}<span>${name}</span></button>`;
 /** Чьи экраны показаны внизу: движка или автора игры. */
@@ -48,6 +48,7 @@ function cheats(live) {
 }
 
 const tog = (attr, i, name, on) => `<label class="tog">${ic(i)}<span>${name}</span><input class="sw" type="checkbox" ${attr} ${on ? 'checked' : ''}></label>`;
+const autoHint = `<p class="mist s">${tx`Бой идёт в 8 раз быстрее, разговоры в нём не пропускаются. Отряд может и проиграть.`}</p>`;
 const check = (i, name, on) => tog(`data-mode="${i}"`, RULES[i], name, on);
 /** Деньги у обоих поколений RPG Maker меняются одинаково. */
 const purse = m => `<input type="number" min="0" id="gold" class="gold" data-gold aria-label="${tx`Деньги`}"><div class="row">${[1000, 10000, 100000, -1000].map(v => `<button data-add="${v}">${ic('coins')}${v > 0 ? '+' : '−'}${num(Math.abs(v))}</button>`).join('')}</div>${tog('data-freeze-gold', 'lock', tx`Деньги не меняются`, m.goldFrozen)}`;
@@ -73,7 +74,7 @@ function mainCheats(m, bar) {
   const slide = (id, name, v, a, b, attr) => `<label class="f">${name}<input type="range" min="${a}" max="${b}" ${attr}="${id}" value="${v}"></label>`;
   if (paint(key, mainPage(bar, `
     <section><h2>${tx`Деньги и опыт`}</h2>${purse(m)}${slide('gold', tx`Деньги за бой: ×${o.gold}`, o.gold, 1, 20, 'data-range')}${slide('exp', tx`Опыт за бой: ×${o.exp}`, o.exp, 1, 20, 'data-range')}${check('drops', tx`Враги роняют всё, что могут`, o.drops)}</section>
-    <section><h2>${tx`Бой`}</h2>${check('god', tx`Отряд не получает урон`, o.god)}${check('mighty', tx`Враги падают с одного удара`, o.mighty)}${check('crit', tx`Всегда попадание и критический удар`, o.crit)}${check('freeskills', tx`Навыки ничего не тратят`, o.freeskills)}
+    <section><h2>${tx`Бой`}</h2>${check('god', tx`Отряд не получает урон`, o.god)}${check('mighty', tx`Враги падают с одного удара`, o.mighty)}${check('crit', tx`Всегда попадание и критический удар`, o.crit)}${check('freeskills', tx`Навыки ничего не тратят`, o.freeskills)}${check('autobattle', tx`Автобой: отряд дерётся сам и быстро`, o.autobattle)}${autoHint}
       <div class="row">${cmdBtn('win', tx`Победить`, {}, !m.battle)}${cmdBtn('escape', tx`Сбежать`, {}, !m.battle)}</div><div class="row">${cmdBtn('heal', tx`Вылечить отряд`)}${cmdBtn('clean', tx`Снять состояния`)}</div></section>
     <section><h2>${tx`Мир`}</h2>${check('noclip', tx`Ходить сквозь стены`, m.noclip)}${check('clicktp', tx`Ctrl+щелчок в игре переносит героя`, o.clicktp)}${check('peace', tx`Без случайных боёв`, o.peace)}${check('statue', tx`Персонажи стоят на месте`, o.statue)}${check('timer', tx`Остановить таймер`, o.timer)}${check('anywhere', tx`Меню и сохранение всегда доступны`, o.anywhere)}<div class="row">${cmdBtn('reload', tx`Обновить карту`, {}, !m.map)}</div></section>
     <section><h2>${tx`Скорость и текст`}</h2>${slide('speed', tx`Скорость игры: ×${m.speed}`, m.speed, 1, 8, 'data-op')}${slide('run', tx`Скорость ходьбы: +${o.run}`, o.run, 0, 3, 'data-range')}${check('instant', tx`Показывать текст сразу целиком`, o.instant)}${check('skip', tx`Листать диалоги автоматически`, o.skip)}${m.focus ? check('background', tx`Не останавливать игру в фоне`, o.background) : ''}</section>
@@ -87,7 +88,7 @@ function oldMaker(m, bar) {
   const o = m.on;
   if (paint('m' + JSON.stringify([o, m.speed, m.battle, m.goldFrozen, m.map]), mainPage(bar, `
     <section><h2>${tx`Деньги`}</h2>${purse(m)}</section>
-    <section><h2>${tx`Бой`}</h2>${check('god', tx`Отряд не получает урон`, o.god)}${check('mighty', tx`Враги падают с одного удара`, o.mighty)}<div class="row">${cmdBtn('win', tx`Победить`, {}, !m.battle)}${cmdBtn('heal', tx`Вылечить отряд`)}</div></section>
+    <section><h2>${tx`Бой`}</h2>${check('god', tx`Отряд не получает урон`, o.god)}${check('mighty', tx`Враги падают с одного удара`, o.mighty)}${m.auto ? check('autobattle', tx`Автобой: отряд дерётся сам и быстро`, o.autobattle) + autoHint : ''}<div class="row">${cmdBtn('win', tx`Победить`, {}, !m.battle)}${cmdBtn('heal', tx`Вылечить отряд`)}</div></section>
     <section><h2>${tx`Мир`}</h2>${check('noclip', tx`Ходить сквозь стены`, o.noclip)}${check('peace', tx`Без случайных боёв`, o.peace)}<label class="f">${tx`Скорость игры: ×${m.speed}`}<input type="range" min="1" max="8" data-op="speed" value="${m.speed}"></label></section>
     `, scenes(tx`Открыть экран в игре`, m.map ? '' : tx`Открываются, когда герой стоит на карте.`, cmdBtn('scene', tx`Меню`, { id: 'menu' }, !m.map) + cmdBtn('scene', tx`Сохранить`, { id: 'save' }, !m.map))))) $('#gold').value = m.gold;
   else if ($('#gold') !== document.activeElement) $('#gold').value = m.gold;

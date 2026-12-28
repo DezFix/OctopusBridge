@@ -13,7 +13,7 @@ use ob_core::doctor::{self, Check};
 use ob_core::saves;
 use ob_core::share::{self, Pack, Plan};
 use ob_core::terms::{self, Term};
-use ob_core::{files, font, godot, guard, kirikiri, launch, locale, mask, renpy, rgss, rm2k, rpgm, twine, tyrano, unity, wolf, world, Found};
+use ob_core::{files, font, godot, guard, kirikiri, launch, locale, mask, renpy, rgss, rm2k, rpgm, twine, tyrano, unity, virus, wolf, world, Found};
 use crate::sensors;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -447,11 +447,20 @@ pub struct Open {
     langs: OnceLock<Vec<Own>>,
     /// Те из них, что лежат в файлах автора мимо движка.
     tongues: OnceLock<Tongues>,
-    guard: Mutex<Option<Arc<guard::Report>>>,
+    guard: Mutex<Option<Arc<Guard>>>,
     /// Ролик, который сейчас смотрят: кадры в нём идут подряд, открывать заново дорого.
     movie: Mutex<Option<(String, Arc<Mutex<Movie>>)>>,
     /// Программы игры: по ним ищем записи в журнале камеры и микрофона.
     exes: OnceLock<Vec<PathBuf>>,
+}
+
+/// Ответ проверки перед запуском.
+#[derive(serde::Serialize)]
+pub struct Guard {
+    sign: String,
+    #[serde(flatten)]
+    answer: virus::Answer,
+    marks: Vec<guard::Mark>,
 }
 
 impl Open {
@@ -479,13 +488,22 @@ impl Open {
         })
     }
 
-    /// Проверка файлов игры. Большие игры читаются секунды, поэтому ответ помним.
-    pub fn guard(&self, again: bool) -> Arc<guard::Report> {
+    /// Проверка игры антивирусом и поиск самых опасных признаков в её коде.
+    /// `known`: подпись прошлой проверки. Если программы игры те же, ответа нет: он уже известен.
+    pub fn guard(&self, known: &str, again: bool) -> Option<Arc<Guard>> {
+        // Замок держим всю проверку: игру могли закрыть и открыть снова, а вторая такая же ни к чему
         let mut g = self.guard.lock().unwrap();
-        if again {
-            *g = None;
+        let sign = virus::sign(&self.game);
+        if sign == known {
+            return None;
         }
-        g.get_or_insert_with(|| Arc::new(guard::check(&self.game))).clone()
+        if let Some(old) = g.as_ref().filter(|x| !again && x.sign == sign && !x.answer.by.is_empty()) {
+            return Some(old.clone());
+        }
+        let mut marks = guard::check(&self.game).marks;
+        // Остальное встречается и у честных игр, беспокоить этим человека незачем
+        marks.retain(|m| m.level > 2);
+        Some(g.insert(Arc::new(Guard { sign, answer: virus::scan(&self.game), marks })).clone())
     }
 
     fn sensors(&self) -> Option<Vec<sensors::Seen>> {

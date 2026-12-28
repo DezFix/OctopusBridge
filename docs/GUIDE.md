@@ -45,11 +45,15 @@ Press **Why doesn't it work?** on the Overview tab. The program checks the folde
 
 In **Cheats**, press the flag to the left of a variable or switch. It stays on top of the list, also after a restart. The list next to the search shows only the flagged ones. A search hides flagged lines that do not match. In Unity and Godot some values exist only in their own scene: the program shows how many flagged ones are missing now.
 
+## Auto battle
+
+In RPG Maker MV, MZ and VX Ace, tick **Auto battle** on the **Cheats** tab, section "Battle". The party picks attacks and skills by itself, the battle runs 8 times faster, and its messages turn by themselves. Talks in the middle of a battle are not skipped. The actions are picked by the engine of the game, so the party can lose: to be sure, turn on **The party takes no damage**. Plugins with their own battle system may ignore auto battle.
+
 ## Saves
 
 The **Saves** tab opens save files of RPG Maker 2000 to MZ: money, items, hero values, variables and switches. The first edit makes a backup, and **Restore the game's version** brings it back. To see an edit, load that save in the game. Encrypted saves are not opened.
 
-**Autosaves (RPG Maker MV and MZ).** Tick the box in **Saves → Autosaves**. The program makes a copy every five minutes and on a new map, but only when the hero can walk and has moved, so a stuck scene does not get into the copies. Double-click a copy while the game runs to go back to it.
+**Autosaves (RPG Maker MV and MZ).** Tick the box in **Saves → Autosaves**. The program makes a copy every five minutes and on a new map, but only when the hero can walk and has moved, so a stuck scene does not get into the copies. The newest copy is visible in the game: the last place, "Autosave", in the load list. To go back to an older one, double-click it in the program while the game runs. If the save menu comes from a plugin, that place may be missing; then take all copies from the program.
 
 ## Games with an unknown engine
 
@@ -67,11 +71,12 @@ On the start screen press **Translate from the screen**, start the game in a win
 
 ## Safety
 
-- **Before launch** the program reads the code and files of the game and shows what it can do: start other programs, download files, use the camera or microphone, go online, run hidden code. If it finds something an ordinary game does not need, it asks you first.
-- **While the game runs** the program watches the Windows log and tells you if the game turned on the camera or microphone. It cannot block them.
-- **Not sure?** Press **Copy a report for AI** on the Safety tab and paste it into a chat with any AI. It holds the question, the findings and the code around them.
-- **Already checked?** Press **All checked, safe**, or mark one finding on the right. The program stops asking before launch. If a marked file changes, its mark is removed. The mark is your decision: the program does not check the answer of the AI.
-- **This is not an antivirus.** The check knows typical signs. What it could not read is counted separately, and files of the engine itself are not compared with the originals.
+- **The program checks the game for viruses by itself** when you open it for the first time. The check is done by the antivirus already on your computer: Windows Defender, and ClamAV too if it is installed. The program does not send files anywhere or delete them.
+- **If all is clean**, the program stays silent and the game gets a **Safe** mark. There is no second check until the programs of the game change (exe, dll and similar files). You can check again on the Overview tab.
+- **If a virus is found**, the program names it and the file and asks before launch. It also asks if the code of the game looks for browser passwords and wallets, adds itself to Windows startup, or downloads a file and starts programs.
+- **If the antivirus did not answer**, there is no mark, and the program says so.
+- **While the game runs**, the program tells you if the game turned on the camera or microphone. It cannot block them.
+- **The mark is not a guarantee.** An antivirus may miss a very new virus.
 
 ## Text on pictures
 

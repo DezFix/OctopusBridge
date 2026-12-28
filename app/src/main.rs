@@ -416,16 +416,8 @@ fn picture_save(app: A, request: tauri::ipc::Request) -> Out<()> {
 }
 
 #[tauri::command(async)]
-fn guard(app: A, id: String, again: bool) -> Out<std::sync::Arc<ob_core::guard::Report>> {
-    Ok(app.open(&id)?.guard(again))
-}
-
-/// Страница Windows с доступом к камере или микрофону. Обычные программы там
-/// выключаются только все сразу, поэтому решает человек.
-#[tauri::command(async)]
-fn sensor_setup(handle: tauri::AppHandle, what: String) -> Out<()> {
-    let page = if what == "camera" { "ms-settings:privacy-webcam" } else { "ms-settings:privacy-microphone" };
-    handle.opener().open_url(page, None::<&str>).map_err(|e| e.to_string())
+fn guard(app: A, id: String, known: String, again: bool) -> Out<Option<std::sync::Arc<games::Guard>>> {
+    Ok(app.open(&id)?.guard(&known, again))
 }
 
 /// Текст из буфера обмена. Браузерный способ каждый раз спрашивает разрешение.
@@ -496,7 +488,7 @@ fn main() {
         library, add, forget, clean, open, status, langs, set_from, set_font, scan, translate_all, cancel, rows, edit, translate_row, translate_again, cast, set_person, set_brief, memory_size, memory_clear, play, cheat,
         set_shown, set_mouse, ready_words, words_load, words_save, export, saves, save_restore, set_auto, copies, copy_back, show_folder, settings, set_settings, set_key, ai_models, check,
         places, counts, lookup, files, file_text, files_save, file_replace, file_restore, file_show, maps, map, names, event_save, event_restore, paste,
-        ocr::ocr_langs, ocr::ocr_get, ocr::ocr_stop, ocr::ocr, phrases, picture_save, movie, file_open, guard, sensor_setup,
+        ocr::ocr_langs, ocr::ocr_get, ocr::ocr_stop, ocr::ocr, phrases, picture_save, movie, file_open, guard,
         replace, replace_undo, cost, share_save, share_load, terms, set_terms, slots, slot, slot_set, slot_restore, doctor, reinstall, set_locale,
         screen_windows, screen_start, screen_stop, screen_state,
         update::update_check, update::update_ready, update::update_install, update::update_stop

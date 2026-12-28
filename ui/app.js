@@ -22,10 +22,10 @@ const LOCAL = [
 ];
 const isLocal = u => /^\w+:\/\/(localhost|127\.|192\.168\.|10\.)/.test(u);
 let models = { url: '', list: [], error: '' };
-const TABS = { rpgmaker: ['home', 'text', 'pics', 'cheats', 'saves', 'map', 'files', 'guard'], renpy: ['home', 'text', 'pics', 'cheats', 'files', 'guard'], godot: ['home', 'text', 'cheats', 'files', 'guard'], twine: ['home', 'text', 'pics', 'cheats', 'saves', 'files', 'guard'], tyrano: ['home', 'text', 'pics', 'cheats', 'files', 'guard'], rgss: ['home', 'text', 'pics', 'cheats', 'saves', 'files', 'guard'], unity: ['home', 'text', 'cheats', 'guard'], wolf: ['home', 'text', 'pics', 'files', 'guard'], rm2k: ['home', 'text', 'saves', 'guard'], kirikiri: ['home', 'text', 'guard'] };
+const TABS = { rpgmaker: ['home', 'text', 'pics', 'cheats', 'saves', 'map', 'files'], renpy: ['home', 'text', 'pics', 'cheats', 'files'], godot: ['home', 'text', 'cheats', 'files'], twine: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], tyrano: ['home', 'text', 'pics', 'cheats', 'files'], rgss: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], unity: ['home', 'text', 'cheats'], wolf: ['home', 'text', 'pics', 'files'], rm2k: ['home', 'text', 'saves'], kirikiri: ['home', 'text'] };
 /** Картинки открываются из «Инструментов» перевода, поэтому своей вкладки на панели у них нет. */
 const barTabs = e => TABS[e].filter(t => t !== 'pics');
-const TITLES = { home: tx`Обзор`, text: tx`Перевод`, pics: tx`Картинки`, cheats: tx`Читы`, map: tx`Карта`, files: tx`Файлы`, guard: tx`Безопасность`, saves: tx`Сохранения` };
+const TITLES = { home: tx`Обзор`, text: tx`Перевод`, pics: tx`Картинки`, cheats: tx`Читы`, map: tx`Карта`, files: tx`Файлы`, saves: tx`Сохранения` };
 const STATUS = { new: tx`Ждёт`, done: tx`Готово`, edited: tx`Исправлено`, skip: tx`Пропущено`, broken: tx`Коды потеряны` };
 
 let cfg = null, id = null, game = null, st = null, tab = 'home', shape = '', timer = 0;
@@ -113,7 +113,7 @@ function capbar(title, act = '', tabs = '', back = null) {
 const win = () => window.__TAURI__.window.getCurrentWindow();
 const hint = t => { const h = $('#hint'); if (h && h.textContent !== t) h.textContent = t; };
 /** Вкладки одного смысла стоят рядом: перевод, сама игра, её файлы. */
-const GROUPS = [['home'], ['text'], ['cheats', 'saves', 'map'], ['files', 'guard']];
+const GROUPS = [['home'], ['text'], ['cheats', 'saves', 'map'], ['files']];
 const playButton = (cls = 'go') => `<button class="${cls}" data-a="play" ${st.running ? 'disabled' : ''}>${ic('play')}${tx`Играть`}</button>`;
 function head() {
   const [cls, text] = st.connected ? ['on', tx`Игра на связи`] : st.running ? ['wait', tx`Игра запускается`] : ['', tx`Игра не запущена`], p = pct(st.stats), have = barTabs(game.engine);
@@ -150,7 +150,7 @@ async function home() {
     <section class="alt"><h3>${tx`Движок не подошёл?`}</h3><p class="mist s">${tx`Программа прочитает текст прямо с экрана и покажет перевод поверх игры.`}</p><button data-scr="open">${ic('screen')}${tx`Перевести с экрана`}</button></section></div></div>`;
   const forget = async g => { if (await ask(tx`Убрать «${g.name}» из списка?`, tx`Файлы игры и перевод останутся на месте.`, tx`Убрать из списка`) && await run('forget', { id: g.id }) !== undefined) home(); };
   if (gone) $('#clean').onclick = async () => { if (await ask(tx`Убрать удалённые игры из списка?`, tx`Их файлов на диске уже нет: ${num(gone)}. Остальные игры останутся в списке.`, tx`Убрать`) && await run('clean') !== undefined) home(); };
-  grid($('#g'), 'games', [{ t: tx`Игра`, w: 'minmax(0,2fr)', k: 'name', html: g => `<b title="${esc(g.name)}">${esc(g.name)}</b>` }, { t: tx`Движок`, w: '170px', get: g => told(g.label), html: g => `<span class="eng" style="--c:${HUES[g.engine]}">${esc(told(g.label))}</span>` }, { t: tx`Перевод`, w: 'minmax(120px,1fr)', get: g => pct(g.stats), html: g => g.missing ? `<span class="warn">${tx`Файлы не найдены`}</span>` : g.stats.done ? `${bar100(pct(g.stats))}<span class="n">${pct(g.stats)}%</span>` : `<span class="mist">${tx`Ещё не начат`}</span>` }, { t: '', w: '132px', fixed: true, html: g => !g.missing && playable(g.stats) ? `<button class="go" data-quick="${esc(g.id)}">${ic('play')}${tx`Играть`}</button>` : `<button data-open="${esc(g.id)}">${ic('open')}${tx`Открыть`}</button>` }], list, {
+  grid($('#g'), 'games', [{ t: tx`Игра`, w: 'minmax(0,2fr)', k: 'name', html: g => `<b title="${esc(g.name)}">${esc(g.name)}</b>${g.missing ? '' : guardFlag(guardSaved(g.id))}` }, { t: tx`Движок`, w: '170px', get: g => told(g.label), html: g => `<span class="eng" style="--c:${HUES[g.engine]}">${esc(told(g.label))}</span>` }, { t: tx`Перевод`, w: 'minmax(120px,1fr)', get: g => pct(g.stats), html: g => g.missing ? `<span class="warn">${tx`Файлы не найдены`}</span>` : g.stats.done ? `${bar100(pct(g.stats))}<span class="n">${pct(g.stats)}%</span>` : `<span class="mist">${tx`Ещё не начат`}</span>` }, { t: '', w: '132px', fixed: true, html: g => !g.missing && playable(g.stats) ? `<button class="go" data-quick="${esc(g.id)}">${ic('play')}${tx`Играть`}</button>` : `<button data-open="${esc(g.id)}">${ic('open')}${tx`Открыть`}</button>` }], list, {
     empty: tx`Пока пусто. Добавьте первую игру, и она появится здесь.`, open: g => openGame(g.id), menu: g => [[tx`Открыть`, () => openGame(g.id)], [tx`Играть`, () => quick(g.id), { off: g.missing }], [tx`Открыть папку`, () => run('show_folder', { id: g.id }), { off: g.missing }], '-', [tx`Убрать из списка`, () => forget(g)]]
   });
 }
@@ -235,7 +235,7 @@ async function tick() {
 function draw() {
   if (!st || shape === 'settings') return;
   const live = st.connected && st.state || {};
-  ({ home: overview, text: sheet, cheats, map: mapView, pics: picsView, files: filesView, guard: guardView, saves })[tab](live);
+  ({ home: overview, text: sheet, cheats, map: mapView, pics: picsView, files: filesView, saves })[tab](live);
 }
 function paint(key, html) {
   if (shape === key) return false;
@@ -333,7 +333,7 @@ function todo() {
   const html = (st.hidden ? row('warn', 'undo', tx`Перевод убран из игры`, `<button class="link" data-a="show">${ic('check')}${tx`Вернуть`}</button>`) : '')
     + (CNT.bad ? row('warn', 'alert', tx`Подозрительных строк: ${num(CNT.bad)}`, `<button class="link" data-filter-open="bad">${ic('eye')}${tx`Посмотреть`}</button>`) : '')
     + (found ? row('mist', 'words', tx`Найдено имён и названий: ${num(found)}`, `<button class="link" data-lexopen="found">${ic('plus')}${tx`Добавить в словарь`}</button>`) : '')
-    + (g ? row(g[0], 'guard', g[1], `<button class="link" data-tab="guard">${ic('eye')}${tx`Подробнее`}</button>`) : '');
+    + (g ? row(g[0], 'guard', g[1], `<button class="link" data-avscan>${ic('again')}${tx`Проверить заново`}</button>`) : '');
   el.hidden = !html;
   if (el._h !== html) el.innerHTML = el._h = html;
 }
