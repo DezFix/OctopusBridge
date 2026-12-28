@@ -6,6 +6,11 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [8.2.1] - 2026-12-28
+
+### Fixed
+- **TyranoScript: the translation fits its buttons.** Japanese fonts draw Russian letters as wide as hieroglyphs, so words came out spaced and ran over the edges. Now such letters use an ordinary font, and a caption that is still too long gets smaller until it takes the place of the original. Digits and Japanese text keep the font of the author.
+
 ## [8.2.0] - 2026-12-28
 
 ### Added

@@ -61,10 +61,13 @@
   }
   function text(n) {
     var s = n.data, r = n.__ob, src, t;
+    // Игра написала сюда другое: мелкие буквы были нужны только прошлой надписи
+    if (n.parentNode && n.parentNode.__obWas && find(r && r[1] === s ? r[0] : s) === null) undo(n.parentNode);
     if (!s || !letter.test(s) || hidden(n.parentNode)) return;
     src = r && r[1] === s ? r[0] : s;
     t = tr(src);
     if (t !== s) { n.__ob = [src, t]; n.data = t; }
+    if (n.__ob && n.__ob[1] === n.data) later(n);
   }
   function walk(root) {
     if (root.nodeType === 3) return text(root);
@@ -73,18 +76,140 @@
     while ((n = w.nextNode())) list.push(n);
     list.forEach(text);
   }
-  new MutationObserver(function (list) {
+  // ── Перевод длиннее оригинала: подгоняем надпись под её место ──
+  var cyr = /[\u0400-\u052f]/, FACE = 'OctopusCyr', faces = Object.create(null), pen = null, queue = [], due = 0;
+  // В японских шрифтах кириллица шириной с иероглиф, слова выходят вразрядку. Русским буквам даём
+  // обычный шрифт, а цифры, латиница и иероглифы остаются авторскими
+  // Ответ: 0 или высота строки авторского шрифта. У обычного она больше, и надпись выросла бы
+  function stretched(font) {
+    if (font in faces) return faces[font];
+    if (!pen) pen = document.createElement('canvas').getContext('2d');
+    pen.font = '100px ' + font;
+    var r = pen.measureText('\u0433').width > 85 && pen.measureText('\u0442').width > 85;
+    if (r) {
+      var d = document.createElement('div');
+      d.style.cssText = 'position:absolute;visibility:hidden;font-size:100px;line-height:normal;white-space:nowrap';
+      d.style.fontFamily = font;
+      d.textContent = '10';
+      document.body.appendChild(d);
+      r = d.offsetHeight / 100 || 1;
+      document.body.removeChild(d);
+      watch.takeRecords();
+    } else r = 0;
+    // Шрифт игры ещё грузится: сейчас измерен запасной, ответ не запоминаем
+    if (!document.fonts || document.fonts.status === 'loaded') faces[font] = r;
+    return r;
+  }
+  function face(e) {
+    var c = getComputedStyle(e), f = c.fontFamily, line = f.indexOf(FACE) < 0 ? stretched(f) : 0;
+    if (!line) return;
+    if (c.lineHeight === 'normal') e.style.lineHeight = line;
+    e.style.fontFamily = FACE + ', ' + f;
+  }
+  function later(n) {
+    if (!wide) return;
+    if (queue.length < 2000) queue.push([n, 0]);
+    if (!due) due = setTimeout(settle, 0);
+  }
+  function boxOf(n) {
+    var e = n.parentNode;
+    while (e && e.nodeType === 1 && getComputedStyle(e).display === 'inline') e = e.parentNode;
+    return e && e.nodeType === 1 && e !== document.body && e !== document.documentElement ? e : null;
+  }
+  function settle() {
+    due = 0;
+    var list = queue, seen = [], loading = document.fonts && document.fonts.status === 'loading';
+    queue = [];
+    list.forEach(function (q) {
+      var n = q[0], b;
+      if (!n.__ob || n.data !== n.__ob[1] || !document.documentElement.contains(n)) return;
+      try {
+        b = boxOf(n);
+        if (!b || seen.indexOf(b) >= 0) return;
+        // Кнопку покажут позже, а у скрытой размеров нет. Меню может ждать долго, поэтому следим реже
+        if (!b.offsetWidth || loading && q[1] < 20) { q[1]++; queue.push(q); return; }
+        seen.push(b);
+        squeeze(b);
+      } catch (e) {}
+    });
+    if (queue.length) due = setTimeout(settle, loading ? 100 : 300);
+  }
+  /** Вернуть размер, который был у автора. Если игра с тех пор поменяла его сама, не трогаем. */
+  function undo(e) {
+    var w = e.__obWas;
+    if (!w) return;
+    if (e.style.fontSize === w.set) { e.style.fontSize = w.size; e.style.letterSpacing = w.gap; e.style.lineHeight = w.line; }
+    e.__obWas = null; w.box.__obFit = '';
+  }
+  function scrolls(e) {
+    for (; e && e.nodeType === 1 && e !== document.body; e = e.parentNode) if (/auto|scroll/.test(getComputedStyle(e).overflowY)) return true;
+    return false;
+  }
+  /** Сколько места справа: до соседней надписи или до края слоя. */
+  function room(b, was) {
+    var p = b.offsetParent, end = p && p.clientWidth || 1e9, kids = b.parentNode.children, right = b.offsetLeft + was;
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i];
+      if (k === b || !k.offsetWidth || k.offsetParent !== p || k.offsetLeft < right - 1) continue;
+      if (k.offsetTop < b.offsetTop + b.offsetHeight && k.offsetTop + k.offsetHeight > b.offsetTop) end = Math.min(end, k.offsetLeft - 4);
+    }
+    return Math.max(was, end - b.offsetLeft);
+  }
+  function squeeze(b) {
+    var w = document.createTreeWalker(b, 4, null, false), nodes = [], els = [], n, sum = '';
+    while ((n = w.nextNode())) if (n.__ob && n.__ob[1] === n.data && boxOf(n) === b) {
+      nodes.push(n); sum += n.__ob.join('|').replace(/\d/g, '0') + '|';
+      if (els.indexOf(n.parentNode) < 0) els.push(n.parentNode);
+    }
+    // Счётчик тикает, а вид надписи тот же: второй раз не меряем
+    if (!nodes.length || b.__obFit === sum) return;
+    els.forEach(undo);
+    b.__obFit = sum;
+    var width, height, inner;
+    function tall() { return Math.max(b.offsetHeight, b.scrollHeight); }
+    // Место, которое автор отвёл надписи, показывает сам оригинал
+    nodes.forEach(function (n) { n.data = n.__ob[0]; });
+    try { width = b.offsetWidth; height = tall(); inner = b.scrollWidth; }
+    finally { nodes.forEach(function (n) { n.data = n.__ob[1]; }); watch.takeRecords(); }
+    if (cyr.test(sum)) els.forEach(face);
+    // Список с прокруткой растёт сколько нужно, уменьшать в нём нечего
+    if (scrolls(b)) return;
+    var space = room(b, width);
+    function fits() { return tall() <= height + 2 && b.scrollWidth <= Math.max(b.clientWidth, inner) + 1 && b.offsetWidth <= space + 1; }
+    if (fits()) return;
+    var base = els.map(function (e) { return parseFloat(getComputedStyle(e).fontSize); }), step, line;
+    els.forEach(function (e) { e.__obWas = { box: b, size: e.style.fontSize, set: e.style.fontSize, gap: e.style.letterSpacing, line: e.style.lineHeight }; });
+    els.forEach(function (e) { if (parseFloat(getComputedStyle(e).letterSpacing) > 0) e.style.letterSpacing = 'normal'; });
+    // Мельче 60% делаем, только пока буквы на экране остаются читаемыми
+    var zoom = b.getBoundingClientRect().width / b.offsetWidth || 1, small = Math.min.apply(null, base) * zoom / 100;
+    for (var z = 95; z >= 40 && (z >= 60 || z * small >= 13) && !fits(); z -= 5) els.forEach(function (e, i) {
+      e.style.fontSize = Math.round(base[i] * z / 10) / 10 + 'px';
+      e.__obWas.set = e.style.fontSize;
+    });
+    // Одна строка стала ниже: ставим её посередине прежнего места, и кнопка не сплющится
+    step = height - tall();
+    if (els.length !== 1 || step < 2 || !fits()) return;
+    line = els[0].style.lineHeight;
+    els[0].style.lineHeight = (parseFloat(getComputedStyle(els[0]).lineHeight) || parseFloat(els[0].style.fontSize) * 1.2) + step + 'px';
+    if (!fits()) els[0].style.lineHeight = line;
+  }
+  var watch = new MutationObserver(function (list) {
     list.forEach(function (m) {
       if (m.type === 'characterData') text(m.target);
       else for (var i = 0; i < m.addedNodes.length; i++) walk(m.addedNodes[i]);
     });
-  }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  watch.observe(document, { childList: true, subtree: true, characterData: true });
   function style() {
     if (!wide || document.getElementById('ob_css') || !document.head) return;
     var c = document.createElement('style');
     c.id = 'ob_css';
     // Иначе строка рвётся посреди слова: в японском это обычно, в русском нет
-    c.textContent = '.message_inner{word-break:normal!important;overflow-wrap:break-word}.message_inner .char{display:inline!important}';
+    c.textContent = '.message_inner{word-break:normal!important;overflow-wrap:break-word}.message_inner .char{display:inline!important}'
+      + ['normal', 'bold'].map(function (w) {
+        var b = w === 'bold' ? ' Bold' : '';
+        return '@font-face{font-family:' + FACE + ';font-weight:' + w + ';src:local("Segoe UI' + b + '"),local("Arial' + b + '");unicode-range:U+0020,U+0400-052F,U+2013-2014,U+2018-201E,U+2026,U+00AB,U+00BB,U+2116}';
+      }).join('');
     document.head.appendChild(c);
   }
 
@@ -109,6 +234,8 @@
     try {
       var inner = kag.getMessageInnerLayer()[0], outer = kag.getMessageOuterLayer()[0], p = inner && inner.querySelector('p');
       if (!p || !outer || kag.stat.vertical === 'true') return;
+      // Шрифт движок ставит меткам внутри реплики, буквы его наследуют
+      if (cyr.test(p.textContent)) [p].concat([].slice.call(p.querySelectorAll('span'))).forEach(function (e) { if (e === p || e.style.fontFamily) face(e); });
       var room = Math.min(inner.clientHeight || 1e9, outer.clientHeight || 1e9), top = outer.getBoundingClientRect().height / (outer.offsetHeight || 1);
       if (room < 40 || room > 1e8) return;
       for (var z = 1; z >= 0.6 && p.getBoundingClientRect().height > room * top; z -= 0.1) p.style.zoom = z;

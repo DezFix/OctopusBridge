@@ -428,6 +428,43 @@ new vm.Script(readFileSync(new URL('../hooks/twine.js', import.meta.url), 'utf8'
   js(`__octopus.run({ op: 'goto', id: __octopus.state('rooms').rooms[1] })`);
   assert.deepEqual(plain('jumps'), [['jump', 'first.ks', '*gate']]);
 }
+{
+  // Перевод в кнопке TyranoScript: буквы не вразрядку, размер подогнан под место оригинала, чужой текст снова крупный
+  const timers = [], font = { wide: true };
+  class El {
+    constructor(w, text) { Object.assign(this, { nodeType: 1, tagName: 'DIV', w, style: { fontSize: '30px', fontFamily: 'JP', letterSpacing: '', lineHeight: '' }, children: [], offsetLeft: 0, offsetTop: 0 }); this.kids = []; if (text) this.put(text); }
+    put(data) { this.kids = [{ nodeType: 3, data, parentNode: this }]; return this.kids[0]; }
+    getAttribute() { return ''; }
+    get fs() { return parseFloat(this.style.fontSize); }
+    get lines() { const s = this.kids.map(k => k.data).join(''), cell = [...s].reduce((n, c) => n + (/[\u3040-\u9fff]/.test(c) || !/OctopusCyr/.test(this.style.fontFamily) && font.wide ? 1 : 0.5), 0); return Math.ceil(cell * this.fs / this.w); }
+    get lh() { const l = this.style.lineHeight; return /px/.test(l) ? parseFloat(l) : this.fs * (+l || 1); }
+    get offsetHeight() { return this.hide ? 0 : this.lines * this.lh; } get scrollHeight() { return this.offsetHeight; }
+    get offsetWidth() { return this.hide ? 0 : this.w; } get clientWidth() { return this.w; } get scrollWidth() { return this.w; }
+    getBoundingClientRect() { return { width: this.w }; }
+  }
+  const body = { nodeType: 1, tagName: 'BODY', children: [], getAttribute: () => '', appendChild() {}, removeChild() {} }, root = { nodeType: 1, tagName: 'HTML', getAttribute: () => '', contains: () => true };
+  const w = { console, setInterval() {}, clearInterval() {}, setTimeout: f => timers.push(f), MutationObserver: class { constructor(f) { w.saw = f; } observe() {} takeRecords() {} },
+    getComputedStyle: e => ({ display: 'block', overflowY: 'visible', fontFamily: e.style?.fontFamily, fontSize: e.style?.fontSize, letterSpacing: 'normal', lineHeight: e.style?.lineHeight ? e.lh + 'px' : 'normal' }) };
+  const walker = e => { const l = (e.kids || []).slice(); return { nextNode: () => l.shift() }; };
+  w.window = w;
+  w.document = { title: '', body, head: null, documentElement: root, getElementById: () => null, createTreeWalker: walker,
+    createElement: n => n === 'canvas' ? { getContext: () => ({ measureText: () => ({ width: font.wide ? 100 : 50 }) }) } : { style: {}, offsetHeight: 100 } };
+  vm.createContext(w);
+  vm.runInContext(readFileSync(new URL('../hooks/tyrano.js', import.meta.url), 'utf8').replace('__LINK__', 'null').replace('__LANG__', '"ru"').replace('__DICT__', JSON.stringify({ 薬局: 'Аптека', 翌日へ: 'На следующий день' })), w);
+  const add = e => { e.parentNode = body; w.saw([{ type: 'childList', addedNodes: [e] }]); }, settle = () => timers.splice(0).forEach(f => f());
+  const short = new El(200, '薬局'), long = new El(200, '翌日へ'), late = new El(200, '翌日へ');
+  late.hide = true;
+  [short, long, late].forEach(add); settle();
+  assert.deepEqual([short.kids[0].data, short.style.fontSize, short.style.fontFamily], ['Аптека', '30px', 'OctopusCyr, JP'], 'влезло: размер авторский');
+  assert.ok(long.kids[0].data === 'На следующий день' && long.fs < 30 && long.fs >= 18 && long.offsetHeight === 30, 'одна строка на месте одной: ' + long.style.fontSize);
+  assert.equal(late.style.fontSize, '30px');
+  late.hide = false; settle();
+  assert.equal(late.style.fontSize, long.style.fontSize, 'кнопку показали позже');
+  // Игра написала в ту же кнопку другое, потом снова прежнее
+  const write = s => { const n = long.put(s); w.saw([{ type: 'childList', addedNodes: [n] }]); settle(); };
+  write('12'); assert.deepEqual([long.style.fontSize, long.style.lineHeight], ['30px', 1]);
+  write('翌日へ'); assert.equal(long.style.fontSize, late.style.fontSize);
+}
 new vm.Script(readFileSync(new URL('../hooks/electron.js', import.meta.url), 'utf8').replace('__MAIN__', '"main.js"').replace('__LOAD__', ''));
 // Игра в окне: сама при запуске на весь экран не уходит, а по нажатию человека может
 {
