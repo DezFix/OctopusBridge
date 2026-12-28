@@ -28,6 +28,7 @@ type Keys = [bool; 256];
 const CLICK: i32 = 0x75;
 const RECORD: i32 = 0x76;
 const PLAY: i32 = 0x77;
+const KEYS: [i32; 3] = [CLICK, RECORD, PLAY];
 /// Дольше не пишем: забытая запись не должна расти без конца.
 const LONGEST: u32 = 10 * 60 * 1000;
 
@@ -167,20 +168,27 @@ pub struct Config {
     times: u32,
     /// Номер выбранной записи.
     pick: u32,
-    /// Занимать ли F6, F7 и F8 в игре. Нужно выключить, если они заняты самой игрой.
-    keys: bool,
-    sound: bool,
+    /// Включён ли автокликер. Выключенный инструмент свою клавишу не занимает: она может быть нужна игре.
+    click: bool,
+    /// То же для записи и повтора.
+    record: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { every: 200, key: 1, speed: 1.0, times: 1, pick: 0, keys: true, sound: true }
+        Self { every: 200, key: 1, speed: 1.0, times: 1, pick: 0, click: true, record: true }
     }
 }
 
 impl Config {
+    /// Какие из [`KEYS`] сейчас наши.
+    fn keys(&self) -> [bool; 3] {
+        [self.click, self.record, self.record]
+    }
+
     fn sane(mut self) -> Self {
-        self.every = self.every.clamp(20, 3_600_000);
+        // Чаще нельзя: нажатие станет короче кадра, и игра пропустит почти все
+        self.every = self.every.clamp(50, 3_600_000);
         self.speed = if self.speed.is_finite() { self.speed.clamp(0.25, 4.0) } else { 1.0 };
         self.times = self.times.min(100_000);
         if !wanted(self.key) {
@@ -482,9 +490,7 @@ impl Worker {
     }
 
     fn sound(&self) {
-        if self.book.lock().unwrap().cfg.sound {
-            sound(self.on());
-        }
+        sound(self.on());
     }
 
     fn on(&self) -> bool {
@@ -525,9 +531,8 @@ fn sound(on: bool) {
 
 /// Клавиши заняты, только пока впереди игра: остальным программам они не мешают.
 fn work(whose: &Whose, mut w: Worker, wish: &AtomicI32, stop: &AtomicBool) {
-    const KEYS: [i32; 3] = [CLICK, RECORD, PLAY];
     let free = || KEYS.iter().for_each(|k| drop(unsafe { UnregisterHotKey(None, *k) }));
-    let (mut seen, mut front, mut taken) = (HWND::default(), false, false);
+    let (mut seen, mut front, mut taken) = (HWND::default(), false, [false; 3]);
     while !stop.load(Relaxed) {
         let h = unsafe { GetForegroundWindow() };
         // Пока Windows переключает окна, переднего нет вовсе: ждём, чем кончится
@@ -540,14 +545,13 @@ fn work(whose: &Whose, mut w: Worker, wish: &AtomicI32, stop: &AtomicBool) {
                 w.sound();
             }
         }
-        let want = front && w.book.lock().unwrap().cfg.keys;
+        let want = if front { w.book.lock().unwrap().cfg.keys() } else { [false; 3] };
         if want != taken {
             taken = want;
-            if taken {
-                let ok = KEYS.iter().filter(|k| unsafe { RegisterHotKey(None, **k, MOD_NOREPEAT, **k as u32) }.is_ok()).count();
-                w.now.lock().unwrap().error = (ok < KEYS.len()).then(|| "Клавиши F6, F7 или F8 заняты другой программой. Кнопки на этой вкладке работают и без них.".into());
-            } else {
-                free();
+            free();
+            if front {
+                let busy: Vec<_> = KEYS.iter().zip(want).filter(|(k, on)| *on && unsafe { RegisterHotKey(None, **k, MOD_NOREPEAT, **k as u32) }.is_err()).map(|(k, _)| format!("F{}", k - 0x6F)).collect();
+                w.now.lock().unwrap().error = (!busy.is_empty()).then(|| format!("Клавиши заняты другой программой: {}. Кнопки на этой вкладке работают и без них.", busy.join(", ")));
             }
         }
         let was = w.on();
@@ -747,6 +751,33 @@ mod tests {
         assert_eq!(v, [(0, Act::Key(1, true)), (40, Act::Key(1, false)), (100, Act::Key(1, true)), (140, Act::Key(1, false)), (200, Act::Key(1, true))]);
     }
 
+    /// Игра смотрит на кнопку раз в кадр: сколько нажатий за секунду она заметит.
+    fn noticed(every: u32, fps: f32, shift: f32) -> usize {
+        let (mut c, mut down, mut was, mut n) = (Clicker { next: 0, down: None }, false, false, 0);
+        let (every, mut frame) = (Config { every, ..Default::default() }.sane().every, shift);
+        for ms in (0..1000).step_by(8) {
+            while frame < ms as f32 {
+                n += (down && !was) as usize;
+                was = down;
+                frame += 1000.0 / fps;
+            }
+            if let Some(Act::Key(_, d)) = c.tick(ms, 1, every) {
+                down = d;
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn the_game_notices_every_press() {
+        for fps in [60.0, 40.0, 30.0] {
+            let least = |every| (0..34).map(|k| noticed(every, fps, k as f32)).min().unwrap();
+            let v = [1000, 500, 200, 100, 50, 20, 2, 1].map(least);
+            // Настройка быстрее не должна оказаться в игре медленнее
+            assert!(v.windows(2).all(|w| w[0] <= w[1]), "кадров {fps}: {v:?}");
+        }
+    }
+
     #[test]
     fn book_survives_restart() {
         let dir = std::env::temp_dir().join(format!("ob-tools-{}", std::process::id()));
@@ -758,7 +789,7 @@ mod tests {
         b.cfg.every = 1;
         b.save().unwrap();
         let mut b = Book::load(file.clone()).unwrap();
-        assert_eq!((b.records.len(), b.picked().unwrap().n, b.cfg.every), (2, 2, 20));
+        assert_eq!((b.records.len(), b.picked().unwrap().n, b.cfg.every), (2, 2, 50));
         assert_eq!(b.records[0].steps[1], (9, Act::Move(0.25, 1.0)));
         // Выбранную удалили: берём последнюю из оставшихся
         b.records.pop();
@@ -767,6 +798,15 @@ mod tests {
         std::fs::write(&file, "{").unwrap();
         assert!(Book::load(file).is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn each_tool_owns_its_keys() {
+        // Настройки прежней версии, где боксов ещё не было: оба инструмента включены
+        let c: Config = serde_json::from_str(r#"{"every":100,"keys":true,"sound":false}"#).unwrap();
+        assert_eq!((c.every, c.keys()), (100, [true; 3]));
+        assert_eq!(Config { click: false, ..c.clone() }.keys(), [false, true, true]);
+        assert_eq!(Config { record: false, ..c }.keys(), [true, false, false]);
     }
 
     #[test]
@@ -791,7 +831,7 @@ mod tests {
     fn own_window() {
         use std::sync::atomic::AtomicUsize;
         use windows::core::w;
-        static SEEN: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
+        static SEEN: [AtomicUsize; 5] = [const { AtomicUsize::new(0) }; 5];
         let seen = || SEEN.each_ref().map(|c| c.load(Relaxed));
         let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
         let (tx, rx) = std::sync::mpsc::channel();
@@ -807,6 +847,7 @@ mod tests {
                     WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if m.hwnd == h => drop(SEEN[0].fetch_add(1, Relaxed)),
                     WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => drop(SEEN[3].fetch_add(1, Relaxed)),
                     WM_KEYDOWN if m.wParam.0 == 0x25 => drop(SEEN[1].fetch_add(1, Relaxed)),
+                    WM_KEYDOWN if m.wParam.0 == CLICK as usize => drop(SEEN[4].fetch_add(1, Relaxed)),
                     WM_MOUSEMOVE => drop(SEEN[2].fetch_add(1, Relaxed)),
                     _ => {}
                 }
@@ -880,6 +921,22 @@ mod tests {
         let button = seen()[0] - k[0];
         println!("кнопкой: сразу {early}, потом {button}");
         assert!(early == 0 && (3..=7).contains(&button));
+        // Автокликер выключен: F6 достаётся игре, а F7 по-прежнему наша
+        tap(CLICK as u8);
+        wait(100);
+        let hidden = seen()[4];
+        book.lock().unwrap().cfg.click = false;
+        wait(150);
+        tap(CLICK as u8);
+        wait(150);
+        let (off, passed) = (now.lock().unwrap().mode, seen()[4]);
+        tap(RECORD as u8);
+        wait(150);
+        let other_tool = now.lock().unwrap().mode;
+        tap(RECORD as u8);
+        wait(100);
+        println!("F6 до выключения {hidden}, после {passed}, режим «{off}», F7 «{other_tool}»");
+        assert!(hidden == 0 && passed == 1 && off.is_empty() && other_tool == "record");
         stop.store(true, Relaxed);
         t.join().unwrap();
         let stuck = pressed().iter().filter(|k| **k).count();

@@ -15,22 +15,20 @@ async function toolsLoad() {
   TOOL.busy = false;
   if (id === mine && tab === 'tools' && inside()) draw();
 }
-const toolState = now => ({ click: tx`Автокликер нажимает, ${toolTime(now.ms)}`, record: tx`Идёт запись, ${toolTime(now.ms)}`, play: tx`Повтор ${now.round}, ${toolTime(now.ms)}` }[now.mode] || tx`Нажмите «Начать»: игра откроется сама. Вернётесь сюда, и всё остановится.`);
+const toolState = now => ({ click: tx`Автокликер нажимает, ${toolTime(now.ms)}`, record: tx`Идёт запись, ${toolTime(now.ms)}`, play: tx`Повтор ${now.round}, ${toolTime(now.ms)}` }[now.mode] || tx`Нажмите кнопку здесь или клавишу в игре. Вернётесь сюда, и всё остановится.`);
 function toolsPage() {
   if (!TOOL.busy && Date.now() - TOOL.at > 350) toolsLoad();
   const s = TOOL.of === id && TOOL.s;
   if (!s) return paint('tools?' + id, '<div class="view"></div>');
-  const c = s.cfg, e = s.now.error, key = k => c.keys ? `<kbd>${k}</kbd>` : '';
-  const go = (what, i, name, k) => `<button class="go big" data-tool="go" data-v="${what}">${ic(i)}${name}${key(k)}</button>`;
-  paint('tools' + JSON.stringify([id, c, s.pick, s.records, e]), `<div class="view"><div class="body" data-keep="tools"><div class="cheat tools">
-    <section class="wide"><p class="n" id="tool-now" role="status"></p>${e ? `<p class="note s">${esc(told(e))}</p>` : ''}</section>
-    <section><h2>${tx`Автокликер`}</h2>${go('click', 'play', tx`Начать нажимать`, 'F6')}
-      <label class="f">${tx`Что нажимать`}<select data-tool="key">${options(TOOL_KEYS, c.key)}</select></label>
-      <div class="f">${tx`Раз в секунду`}${toolPick('every', TOOL_PACE, c.every)}</div></section>
-    <section><h2>${tx`Запись действий`}</h2>${go('record', 'pen', tx`Начать запись`, 'F7')}
-      ${s.records.length ? `<div class="todo">${s.records.map(r => `<div><button class="go" data-tool="go" data-v="play" data-n="${r.n}" title="${tx`Повторить`}" aria-label="${tx`Повторить`}">${ic('play')}</button><input data-tool="name" data-n="${r.n}" maxlength="60" aria-label="${tx`Название записи`}" value="${esc(toolName(r))}">${r.n === s.pick ? key('F8') : ''}<span class="mist s n">${toolTime(r.ms)}</span><button class="quiet" data-tool="drop" data-n="${r.n}" title="${tx`Удалить`}" aria-label="${tx`Удалить`}">${ic('trash')}</button></div>`).join('')}</div>
-      <div class="f">${tx`Сколько раз повторить`}${toolPick('times', [[1, 1], [5, 5], [20, 20], [100, 100], [0, tx`Без конца`]], c.times)}</div><div class="f">${tx`Скорость повтора`}${toolPick('speed', [[0.5, '×0.5'], [1, '×1'], [2, '×2'], [4, '×4']], c.speed)}</div>` : `<p class="mist s">${tx`Нажмите, сделайте в игре что нужно и вернитесь сюда: запись появится здесь.`}</p>`}</section>
-    <section class="wide">${tog('data-tool="keys"', 'key', tx`Клавиши F6, F7 и F8 в игре`, c.keys)}${tog('data-tool="sound"', 'bolt', tx`Тихий звук в начале и в конце`, c.sound)}</section></div></div></div>`);
+  const c = s.cfg, e = s.now.error;
+  const box = (k, i, name, keys, about, body) => `<section class="box" data-off="${!c[k]}"><label class="head">${ic(i)}<h2>${name}</h2>${keys.map(x => `<kbd>${x}</kbd>`).join('')}<input class="sw" type="checkbox" data-tool="${k}" aria-label="${name}" ${c[k] ? 'checked' : ''}></label>${c[k] ? `<p class="mist s">${about}</p>${body}` : ''}</section>`;
+  const go = (what, i, name) => `<button class="go big" data-tool="go" data-v="${what}">${ic(i)}${name}</button>`;
+  const rows = s.records.map(r => `<div data-pick="${r.n === s.pick}"><button class="go" data-tool="go" data-v="play" data-n="${r.n}" title="${tx`Повторить`}" aria-label="${tx`Повторить`}">${ic('play')}</button><input data-tool="name" data-n="${r.n}" maxlength="60" aria-label="${tx`Название записи`}" value="${esc(toolName(r))}">${r.n === s.pick ? '<kbd>F8</kbd>' : ''}<span class="mist s n">${toolTime(r.ms)}</span><button class="quiet" data-tool="drop" data-n="${r.n}" title="${tx`Удалить`}" aria-label="${tx`Удалить`}">${ic('trash')}</button></div>`).join('');
+  // Каждый инструмент в своём боксе: новый просто встаёт рядом
+  paint('tools' + JSON.stringify([id, c, s.pick, s.records, e]), `<div class="view"><div class="body" data-keep="tools"><p class="n toolhint" id="tool-now" role="status"></p>${e ? `<p class="note s toolhint">${esc(told(e))}</p>` : ''}<div class="boxes">
+    ${box('click', 'bolt', tx`Автокликер`, ['F6'], tx`Сам нажимает кнопку, пока вы не остановите.`, `${go('click', 'play', tx`Начать`)}<label class="f">${tx`Что нажимать`}<select data-tool="key">${options(TOOL_KEYS, c.key)}</select></label><div class="f">${tx`Нажатий в секунду`}${toolPick('every', TOOL_PACE, c.every)}</div>`)}
+    ${box('record', 'pen', tx`Запись и повтор`, ['F7', 'F8'], tx`Запоминает мышь и клавиши, потом повторяет.`, `${go('record', 'pen', tx`Записать`)}${rows ? `<div class="todo">${rows}</div><div class="f">${tx`Сколько раз повторить`}${toolPick('times', [[1, 1], [5, 5], [20, 20], [100, 100], [0, tx`Без конца`]], c.times)}</div><div class="f">${tx`Скорость повтора`}${toolPick('speed', [[0.5, '×0.5'], [1, '×1'], [2, '×2'], [4, '×4']], c.speed)}</div>` : `<p class="mist s">${tx`Записей пока нет.`}</p>`}`)}
+  </div></div></div>`);
   const now = toolState(s.now), el = $('#tool-now');
   if (el && el.textContent !== now) el.textContent = now;
 }

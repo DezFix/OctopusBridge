@@ -6,6 +6,14 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [8.3.2] - 2026-12-28
+
+### Changed
+- **Every tool has its own box.** The auto clicker is in one, recording and playback in the other, each with its own switch. A tool that is off does not take its keys in the game. The sound setting is gone: the sound is always quiet.
+
+### Fixed
+- **The auto clicker with the smallest pause is no longer slow in the game.** A pause of 1 or 2 ms set in 8.3.0 became 20 ms. The presses were shorter than a frame and the game missed most of them. The pause is now at least 50 ms, which is 20 presses per second.
+
 ## [8.3.1] - 2026-12-28
 
 ### Changed

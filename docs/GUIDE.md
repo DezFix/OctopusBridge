@@ -51,7 +51,7 @@ In RPG Maker MV, MZ and VX Ace, tick **Auto battle** on the **Cheats** tab, sect
 
 ## Auto clicker and recorded actions
 
-Start the game and open the **Tools** tab in the top right corner. Press **Start pressing** or **Start recording**: the game comes to the front by itself. Come back to the program and everything stops. Every recording has its own button to play it back.
+Start the game and open the **Tools** tab in the top right corner. Every tool has its own box. Press **Start** or **Record**: the game comes to the front by itself. Come back to the program and everything stops. Every recording has its own button to play it back.
 
 The same without leaving the game:
 
@@ -61,13 +61,13 @@ The same without leaving the game:
 | F7 | starts and finishes recording |
 | F8 | plays the last chosen recording and stops it |
 
-If the game needs these keys itself, turn them off at the bottom of the tab. The buttons keep working. The quiet sound at the start and the end can be turned off there too.
+Every box has its own switch. A tool that is off does not work and leaves its keys to the game: F6 for the auto clicker, F7 and F8 for recording and playback. A quiet sound marks the start and the end.
 
-The auto clicker presses a mouse button, Enter, Space, Z or X. The mouse clicks where the pointer is. A recording remembers the way of the pointer, clicks and keys, up to 10 minutes. If the game misses presses at high speed, make it slower.
+The auto clicker presses a mouse button, Enter, Space, Z or X. The mouse clicks where the pointer is. The number is presses per second: 1 is the slowest, 20 the fastest. A recording remembers the way of the pointer, clicks and keys, up to 10 minutes. If the game misses presses at high speed, make it slower.
 
 Everything works only while the game window is in front. Nothing you do in other programs gets into a recording. If the game stops responding, the presses stop. Recordings are kept on this computer in the data folder of the program, not in the game.
 
-Not recorded: the mouse wheel, Alt and Win. In games where the mouse turns the camera, the turn may not repeat. Random events in the game do not repeat either: a recording presses the same places at the same time and does not look at the screen.
+Not recorded: the mouse wheel, Alt, Win and the keys F6, F7, F8. In games where the mouse turns the camera, the turn may not repeat. Random events in the game do not repeat either: a recording presses the same places at the same time and does not look at the screen.
 
 ## Saves
 

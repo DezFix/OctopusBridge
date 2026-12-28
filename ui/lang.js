@@ -7,18 +7,19 @@ const RU = UI === 'auto' ? /^(ru|be|kk|uk)\b/i.test(navigator.language) : UI ===
 const LOCALE = RU ? 'ru-RU' : /^en\b/i.test(navigator.language) ? navigator.language : 'en-GB';
 const NO = RU ? '№' : '#';
 const EN = new Map(`
+Нажатий в секунду | Presses per second
+Нажмите кнопку здесь или клавишу в игре. Вернётесь сюда, и всё остановится. | Press a button here or a key in the game. Come back here and everything stops.
+Сам нажимает кнопку, пока вы не остановите. | Keeps pressing for you until you stop it.
+Начать | Start
+Запись и повтор | Record and play back
+Запоминает мышь и клавиши, потом повторяет. | Remembers the mouse and keys, then repeats them.
+Записать | Record
+Записей пока нет. | No recordings yet.
 Автокликер нажимает, {0} | The auto clicker is pressing, {0}
-Нажмите «Начать»: игра откроется сама. Вернётесь сюда, и всё остановится. | Press “Start”: the game comes to the front by itself. Come back here and everything stops.
-Начать нажимать | Start pressing
-Раз в секунду | Times per second
-Начать запись | Start recording
 Повторить | Play back
 Сколько раз повторить | How many times to repeat
 Без конца | Endless
 Скорость повтора | Playback speed
-Нажмите, сделайте в игре что нужно и вернитесь сюда: запись появится здесь. | Press it, do what you need in the game and come back: the recording appears here.
-Клавиши F6, F7 и F8 в игре | F6, F7 and F8 in the game
-Тихий звук в начале и в конце | A quiet sound at the start and the end
 Левая кнопка мыши | Left mouse button
 Правая кнопка мыши | Right mouse button
 Пробел | Space
@@ -27,7 +28,6 @@ const EN = new Map(`
 Повтор {0}, {1} | Repeat {0}, {1}
 Автокликер | Auto clicker
 Что нажимать | What to press
-Запись действий | Recorded actions
 Название записи | Name of the recording
 Удалить «{0}»? | Delete “{0}”?
 Вернуть запись будет нельзя. | The recording cannot be brought back.
@@ -1214,7 +1214,7 @@ Google, Яндекс и Bing по очереди. Бесплатно. | Google, 
 
 /* Что приходит из программы: места строк в файле перевода и сообщения об ошибках. */
 const TOLD = new Map(`
-Клавиши F6, F7 или F8 заняты другой программой. Кнопки на этой вкладке работают и без них. | F6, F7 or F8 is taken by another program. The buttons on this tab work without them.
+Клавиши заняты другой программой: {0}. Кнопки на этой вкладке работают и без них. | These keys are taken by another program: {0}. The buttons on this tab work without them.
 Окно игры не найдено. Запустите игру и попробуйте снова. | The game window was not found. Start the game and try again.
 Не получилось перейти в игру. Щёлкните по её окну и нажмите там клавишу. | Could not switch to the game. Click its window and press the key there.
 Игра перестала отвечать, поэтому нажатия остановлены. | The game stopped responding, so the presses were stopped.
