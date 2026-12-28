@@ -235,6 +235,11 @@ impl App {
         (got.into_inner().unwrap(), e)
     }
 
+    /// Папка программы для своих данных.
+    pub fn local(&self) -> &Path {
+        &self.local
+    }
+
     pub fn library(&self) -> Value {
         let list = self.saved.lock().unwrap().games.clone();
         list.iter()
@@ -466,6 +471,11 @@ pub struct Guard {
 impl Open {
     fn app(&self) -> Out<Arc<App>> {
         self.app.upgrade().ok_or_else(|| "Программа закрывается.".into())
+    }
+
+    /// Имя игры для окна и файлов: из одних латинских букв и цифр.
+    pub fn label(&self) -> &str {
+        &self.window
     }
 
     fn live(&self) -> Option<Arc<Session>> {

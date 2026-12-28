@@ -7,6 +7,34 @@ const RU = UI === 'auto' ? /^(ru|be|kk|uk)\b/i.test(navigator.language) : UI ===
 const LOCALE = RU ? 'ru-RU' : /^en\b/i.test(navigator.language) ? navigator.language : 'en-GB';
 const NO = RU ? '№' : '#';
 const EN = new Map(`
+Левая кнопка мыши | Left mouse button
+Правая кнопка мыши | Right mouse button
+Пробел | Space
+Запись {0} | Recording {0}
+Выключено, клавиши не работают | Off, the keys do nothing
+Автокликер щёлкает, {0} | The auto clicker is clicking, {0}
+Идёт запись, {0} | Recording, {0}
+Повтор {0}, {1} | Repeat {0}, {1}
+Включено. Вернитесь в игру и нажмите клавишу | On. Go back to the game and press a key
+Включить автокликер и запись | Turn on the auto clicker and recording
+Работают, только пока впереди окно игры. Переключились на другое окно, и всё остановилось. Начало и конец слышно по звуку. | They work only while the game window is in front. Switch to another window and everything stops. A sound marks the start and the end.
+Автокликер | Auto clicker
+F6 в игре: начать и остановить | F6 in the game: start and stop
+Что нажимать | What to press
+Пауза между нажатиями, мс | Pause between presses, ms
+Мышь щёлкает там, где стоит указатель. 1000 мс это одна секунда. | The mouse clicks where the pointer is. 1000 ms is one second.
+Запись действий | Recorded actions
+F7 в игре: начать и закончить запись | F7 in the game: start and finish recording
+F9 в игре: повторить и остановить | F9 in the game: play back and stop
+Что повторять | What to play back
+Название записи | Name of the recording
+Записей пока нет. | No recordings yet.
+Повтор | Playback
+Сколько раз повторить, 0 без конца | How many times to repeat, 0 is endless
+Скорость повтора: ×{0} | Playback speed: ×{0}
+Записываются движения мыши, её кнопки и клавиши, кроме Alt и Win. Колесо не записывается. Одна запись не длиннее 10 минут. | Mouse moves, mouse buttons and keys are recorded, except Alt and Win. The wheel is not recorded. One recording lasts 10 minutes at most.
+Удалить «{0}»? | Delete “{0}”?
+Вернуть запись будет нельзя. | The recording cannot be brought back.
 скачивает файл и запускает программы | downloads a file and starts programs
 ищет чужие пароли или кошельки | looks for other people's passwords or wallets
 прописывает себя в автозапуск | adds itself to Windows startup
@@ -1190,6 +1218,9 @@ Google, Яндекс и Bing по очереди. Бесплатно. | Google, 
 
 /* Что приходит из программы: места строк в файле перевода и сообщения об ошибках. */
 const TOLD = new Map(`
+Записей ещё нет. Сначала нажмите в игре F7. | There are no recordings yet. Press F7 in the game first.
+Клавиши F6, F7 или F9 заняты другой программой. Закройте её и включите инструменты снова. | F6, F7 or F9 is taken by another program. Close it and turn the tools on again.
+Не удалось прочитать записи | Could not read the recordings
 Не получилось подготовить короткий путь к игре. Переложите её в папку, где в пути только английские буквы. | Could not prepare a short path to the game. Move it to a folder with only English letters in its path.
 Не удалось записать настройку окна в Game.ini. | Could not write the window setting to Game.ini.
 В этой игре мышь включить не получится: в ней нет подходящего события, или она сделана на Wolf RPG 3.5. | The mouse cannot be turned on in this game: it has no suitable event, or it is made with Wolf RPG 3.5.

@@ -33,6 +33,7 @@ OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScri
 - **Table and glossary.** Correct any line, replace in all of them, and keep names the same everywhere. The program finds names itself.
 - **Sharing.** Give the translation to others as one file, or edit it in Excel.
 - **Cheats.** Money, items, variables, scenes, speed and more, depending on the engine.
+- **Auto clicker and recorded actions.** Repeat clicks and moves in any game.
 - **Save editor.** For RPG Maker 2000 to MZ.
 - **Japanese games without symbols.** An old game gets Windows in its own language, and the rest of the computer is not affected.
 - **Screen translation.** For games whose engine the program does not know.

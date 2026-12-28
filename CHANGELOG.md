@@ -6,6 +6,11 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [8.3.0] - 2026-12-28
+
+### Added
+- **Auto clicker and recorded actions for all engines.** A new **Tools** tab in the top right corner. F6 in the game starts the auto clicker, F7 records the mouse and keys, F9 plays the recording back as many times as you set. They work only while the game window is in front, and nothing is added to the game.
+
 ## [8.2.1] - 2026-12-28
 
 ### Fixed

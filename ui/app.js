@@ -23,9 +23,11 @@ const LOCAL = [
 const isLocal = u => /^\w+:\/\/(localhost|127\.|192\.168\.|10\.)/.test(u);
 let models = { url: '', list: [], error: '' };
 const TABS = { rpgmaker: ['home', 'text', 'pics', 'cheats', 'saves', 'map', 'files'], renpy: ['home', 'text', 'pics', 'cheats', 'files'], godot: ['home', 'text', 'cheats', 'files'], twine: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], tyrano: ['home', 'text', 'pics', 'cheats', 'files'], rgss: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], unity: ['home', 'text', 'cheats'], wolf: ['home', 'text', 'pics', 'files'], rm2k: ['home', 'text', 'saves'], kirikiri: ['home', 'text'] };
+// Мышь и клавиши есть в любой игре, что бы ни умел её движок
+for (const list of Object.values(TABS)) list.push('tools');
 /** Картинки открываются из «Инструментов» перевода, поэтому своей вкладки на панели у них нет. */
 const barTabs = e => TABS[e].filter(t => t !== 'pics');
-const TITLES = { home: tx`Обзор`, text: tx`Перевод`, pics: tx`Картинки`, cheats: tx`Читы`, map: tx`Карта`, files: tx`Файлы`, saves: tx`Сохранения` };
+const TITLES = { home: tx`Обзор`, text: tx`Перевод`, pics: tx`Картинки`, cheats: tx`Читы`, map: tx`Карта`, files: tx`Файлы`, saves: tx`Сохранения`, tools: tx`Инструменты` };
 const STATUS = { new: tx`Ждёт`, done: tx`Готово`, edited: tx`Исправлено`, skip: tx`Пропущено`, broken: tx`Коды потеряны` };
 
 let cfg = null, id = null, game = null, st = null, tab = 'home', shape = '', timer = 0;
@@ -120,7 +122,7 @@ function head() {
   const one = t => `<button role="tab" data-tab="${t}" aria-selected="${t === (tab === 'pics' ? 'text' : tab)}">${ic(t)}${TITLES[t]}${t === 'text' && CNT.bad ? `<sup title="${tx`Подозрительные строки`}">${num(CNT.bad)}</sup>` : ''}</button>`;
   // На «Обзоре» своя большая кнопка «Играть»
   capbar(st.title || game.name, `<span class="dot s ${cls}">${text}</span>${tab === 'home' ? '' : playButton()}`,
-    `<div class="tabs" role="tablist">${GROUPS.map(g => g.filter(t => have.includes(t)).map(one).join('')).filter(Boolean).join('<hr aria-hidden="true">')}</div>`, ['data-a="home"', tx`Все игры`]);
+    `<div class="tabs" role="tablist">${GROUPS.map(g => g.filter(t => have.includes(t)).map(one).join('')).filter(Boolean).join('<hr aria-hidden="true">')}${one('tools')}</div>`, ['data-a="home"', tx`Все игры`]);
   const s = st.stats, html = `<span>${esc(told(game.label))}</span><span class="n">${tx`Переведено ${num(s.done)} из ${num(s.total - s.skipped)} (${p}%)`}</span>${st.busy ? `${bar100(p)}<span>${st.service ? tx`Переводит ${told(st.service)}` : tx`Переводим`}</span><button class="link" data-a="stop">${ic('stop')}${tx`Остановить`}</button>` : ''}${st.hidden ? `<span class="warn">${tx`Перевод убран из игры`}</span>` : ''}`;
   let f = $('#foot');
   if (!$('#hint')) { f.innerHTML = '<div id="fs" style="display:flex;gap:16px;align-items:center"></div><span id="hint"></span>'; head.foot = ''; }
@@ -235,7 +237,7 @@ async function tick() {
 function draw() {
   if (!st || shape === 'settings') return;
   const live = st.connected && st.state || {};
-  ({ home: overview, text: sheet, cheats, map: mapView, pics: picsView, files: filesView, saves })[tab](live);
+  ({ home: overview, text: sheet, cheats, map: mapView, pics: picsView, files: filesView, saves, tools: toolsPage })[tab](live);
 }
 function paint(key, html) {
   if (shape === key) return false;
