@@ -7,32 +7,28 @@ const RU = UI === 'auto' ? /^(ru|be|kk|uk)\b/i.test(navigator.language) : UI ===
 const LOCALE = RU ? 'ru-RU' : /^en\b/i.test(navigator.language) ? navigator.language : 'en-GB';
 const NO = RU ? '№' : '#';
 const EN = new Map(`
+Автокликер нажимает, {0} | The auto clicker is pressing, {0}
+Нажмите «Начать»: игра откроется сама. Вернётесь сюда, и всё остановится. | Press “Start”: the game comes to the front by itself. Come back here and everything stops.
+Начать нажимать | Start pressing
+Раз в секунду | Times per second
+Начать запись | Start recording
+Повторить | Play back
+Сколько раз повторить | How many times to repeat
+Без конца | Endless
+Скорость повтора | Playback speed
+Нажмите, сделайте в игре что нужно и вернитесь сюда: запись появится здесь. | Press it, do what you need in the game and come back: the recording appears here.
+Клавиши F6, F7 и F8 в игре | F6, F7 and F8 in the game
+Тихий звук в начале и в конце | A quiet sound at the start and the end
 Левая кнопка мыши | Left mouse button
 Правая кнопка мыши | Right mouse button
 Пробел | Space
 Запись {0} | Recording {0}
-Выключено, клавиши не работают | Off, the keys do nothing
-Автокликер щёлкает, {0} | The auto clicker is clicking, {0}
 Идёт запись, {0} | Recording, {0}
 Повтор {0}, {1} | Repeat {0}, {1}
-Включено. Вернитесь в игру и нажмите клавишу | On. Go back to the game and press a key
-Включить автокликер и запись | Turn on the auto clicker and recording
-Работают, только пока впереди окно игры. Переключились на другое окно, и всё остановилось. Начало и конец слышно по звуку. | They work only while the game window is in front. Switch to another window and everything stops. A sound marks the start and the end.
 Автокликер | Auto clicker
-F6 в игре: начать и остановить | F6 in the game: start and stop
 Что нажимать | What to press
-Пауза между нажатиями, мс | Pause between presses, ms
-Мышь щёлкает там, где стоит указатель. 1000 мс это одна секунда. | The mouse clicks where the pointer is. 1000 ms is one second.
 Запись действий | Recorded actions
-F7 в игре: начать и закончить запись | F7 in the game: start and finish recording
-F9 в игре: повторить и остановить | F9 in the game: play back and stop
-Что повторять | What to play back
 Название записи | Name of the recording
-Записей пока нет. | No recordings yet.
-Повтор | Playback
-Сколько раз повторить, 0 без конца | How many times to repeat, 0 is endless
-Скорость повтора: ×{0} | Playback speed: ×{0}
-Записываются движения мыши, её кнопки и клавиши, кроме Alt и Win. Колесо не записывается. Одна запись не длиннее 10 минут. | Mouse moves, mouse buttons and keys are recorded, except Alt and Win. The wheel is not recorded. One recording lasts 10 minutes at most.
 Удалить «{0}»? | Delete “{0}”?
 Вернуть запись будет нельзя. | The recording cannot be brought back.
 скачивает файл и запускает программы | downloads a file and starts programs
@@ -1218,8 +1214,11 @@ Google, Яндекс и Bing по очереди. Бесплатно. | Google, 
 
 /* Что приходит из программы: места строк в файле перевода и сообщения об ошибках. */
 const TOLD = new Map(`
+Клавиши F6, F7 или F8 заняты другой программой. Кнопки на этой вкладке работают и без них. | F6, F7 or F8 is taken by another program. The buttons on this tab work without them.
+Окно игры не найдено. Запустите игру и попробуйте снова. | The game window was not found. Start the game and try again.
+Не получилось перейти в игру. Щёлкните по её окну и нажмите там клавишу. | Could not switch to the game. Click its window and press the key there.
+Игра перестала отвечать, поэтому нажатия остановлены. | The game stopped responding, so the presses were stopped.
 Записей ещё нет. Сначала нажмите в игре F7. | There are no recordings yet. Press F7 in the game first.
-Клавиши F6, F7 или F9 заняты другой программой. Закройте её и включите инструменты снова. | F6, F7 or F9 is taken by another program. Close it and turn the tools on again.
 Не удалось прочитать записи | Could not read the recordings
 Не получилось подготовить короткий путь к игре. Переложите её в папку, где в пути только английские буквы. | Could not prepare a short path to the game. Move it to a folder with only English letters in its path.
 Не удалось записать настройку окна в Game.ini. | Could not write the window setting to Game.ini.

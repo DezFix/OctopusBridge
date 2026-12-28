@@ -492,7 +492,7 @@ fn main() {
         ocr::ocr_langs, ocr::ocr_get, ocr::ocr_stop, ocr::ocr, phrases, picture_save, movie, file_open, guard,
         replace, replace_undo, cost, share_save, share_load, terms, set_terms, slots, slot, slot_set, slot_restore, doctor, reinstall, set_locale,
         screen_windows, screen_start, screen_stop, screen_state,
-        tools::tools, tools::tools_on, tools::tools_set, tools::tools_record,
+        tools::tools, tools::tools_on, tools::tools_go, tools::tools_set, tools::tools_record,
         update::update_check, update::update_ready, update::update_install, update::update_stop
     ]);
     tauri::Builder::default()

@@ -6,6 +6,15 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [8.3.1] - 2026-12-28
+
+### Changed
+- **The Tools tab is simpler.** There is no switch to turn on first. Press a button and the game comes to the front by itself, come back and everything stops. Every recording has its own playback button. Playback in the game is now on F8 instead of F9, which many games use for quick load.
+
+### Fixed
+- **The loud beep is gone.** A quiet short sound took its place, and it can be turned off.
+- **Presses stop when the game stops responding.** If the game window is not found, the program says so.
+
 ## [8.3.0] - 2026-12-28
 
 ### Added

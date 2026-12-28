@@ -47,6 +47,10 @@ header{background:var(--deep);flex:none}
 .tabs hr{border:0;width:1px;background:var(--edge);margin:11px 8px;flex:none}
 .tabs sup{background:var(--warn);color:var(--ink);font:600 11.5px/17px "Golos Text",sans-serif;border-radius:9px;padding:0 6px;vertical-align:0}
 .tabs [data-tab=tools]{margin-left:auto}
+/* инструменты */
+kbd{font:600 12.5px/20px "Golos Text",sans-serif;border:1px solid currentColor;border-radius:5px;padding:0 6px;opacity:.75}
+.cheat.tools{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));padding-top:16px;max-width:1080px}.tools .go.big{justify-self:start}.tools div.f{font-size:13.5px;color:var(--mist);display:grid;gap:4px;justify-items:start}.tools .chips button{color:var(--foam)}.tools .chips [aria-pressed=true]{color:var(--ink)}
+.tools .todo>div>:not(input){flex:none}.tools .todo button{padding:4px 9px}.tools .todo input:not(:focus){background:none;border-color:transparent}
 /* строка состояния */
 footer{flex:none;height:26px;background:var(--deep);display:flex;align-items:center;gap:16px;padding:0 14px;font-size:13px;color:var(--mist);white-space:nowrap;overflow:hidden}footer .line{width:140px;flex:none;height:6px}footer .link{min-height:0;padding:0}
 #hint{margin-left:auto;overflow:hidden;text-overflow:ellipsis}

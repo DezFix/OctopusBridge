@@ -180,6 +180,7 @@ async function openGame(v) {
   G.list = []; G.from = null;
   run('langs', { id: v }).then(r => { if (r && id === v) { Object.assign(G, r); draw(); } });
   guardRun();
+  run('tools_on', { id: v });
   await tick();
   if (st && !st.busy && (!st.stats.total || st.stale)) {
     // Сразу показываем, сколько в игре текста. После обновления программы ищем заново

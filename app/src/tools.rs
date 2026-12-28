@@ -9,13 +9,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tauri::State;
-use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, HWND, POINT, RECT};
+use windows::core::{BOOL, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -24,16 +24,16 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 type Out<T> = Result<T, String>;
 type Keys = [bool; 256];
 
-/// Клавиши управления. F8 занята переводом с экрана, F10 в Windows открывает меню окна.
+/// Клавиши управления: F6, F7 и F8 подряд, их легко запомнить.
 const CLICK: i32 = 0x75;
 const RECORD: i32 = 0x76;
-const PLAY: i32 = 0x78;
+const PLAY: i32 = 0x77;
 /// Дольше не пишем: забытая запись не должна расти без конца.
 const LONGEST: u32 = 10 * 60 * 1000;
 
-#[link(name = "kernel32")]
+#[link(name = "winmm")]
 extern "system" {
-    fn Beep(freq: u32, ms: u32) -> i32;
+    fn PlaySoundW(data: *const u8, module: *const u8, flags: u32) -> i32;
 }
 
 // ── Запись ──
@@ -167,11 +167,14 @@ pub struct Config {
     times: u32,
     /// Номер выбранной записи.
     pick: u32,
+    /// Занимать ли F6, F7 и F8 в игре. Нужно выключить, если они заняты самой игрой.
+    keys: bool,
+    sound: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { every: 100, key: 1, speed: 1.0, times: 1, pick: 0 }
+        Self { every: 200, key: 1, speed: 1.0, times: 1, pick: 0, keys: true, sound: true }
     }
 }
 
@@ -267,6 +270,42 @@ impl Whose {
             ok && self.title.is_none() && self.roots.iter().any(|r| inside(Path::new(&String::from_utf16_lossy(&b[..n as usize])), r))
         }
     }
+}
+
+/// Самое большое видимое окно игры.
+fn find(whose: &Whose) -> Option<HWND> {
+    unsafe extern "system" fn note(h: HWND, arg: LPARAM) -> BOOL {
+        let list = &mut *(arg.0 as *mut Vec<HWND>);
+        if IsWindowVisible(h).as_bool() {
+            list.push(h);
+        }
+        true.into()
+    }
+    let mut list: Vec<HWND> = vec![];
+    // SAFETY: список живёт, пока идёт перебор, а перебор кончается до выхода отсюда
+    let _ = unsafe { EnumWindows(Some(note), LPARAM(&mut list as *mut _ as isize)) };
+    list.retain(|h| whose.owns(*h));
+    // Свёрнутое окно размеров не имеет, но оно лучше, чем ничего
+    list.into_iter().max_by_key(|h| field(*h).map_or(0, |f| f[2] as i64 * f[3] as i64))
+}
+
+/// Вывести игру вперёд. Windows разрешает это, пока впереди наша программа, а кнопку нажали в ней.
+fn go(whose: &Whose) -> Out<()> {
+    let h = find(whose).ok_or("Окно игры не найдено. Запустите игру и попробуйте снова.")?;
+    unsafe {
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(h);
+    }
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(1) {
+        if whose.owns(unsafe { GetForegroundWindow() }) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Err("Не получилось перейти в игру. Щёлкните по её окну и нажмите там клавишу.".into())
 }
 
 /// Поле игры на экране: x, y, ширина, высота.
@@ -442,40 +481,73 @@ impl Worker {
         };
     }
 
+    fn sound(&self) {
+        if self.book.lock().unwrap().cfg.sound {
+            sound(self.on());
+        }
+    }
+
     fn on(&self) -> bool {
         !matches!(self.mode, Mode::Idle)
     }
 }
 
+/// Короткий мягкий тон. Системный гудок звучит в полную силу и бьёт по ушам,
+/// поэтому звук свой: двадцатая часть громкости, с плавным началом и концом.
+fn tone(freq: f32) -> Vec<u8> {
+    const RATE: u32 = 22050;
+    const N: u32 = RATE * 60 / 1000;
+    let mut v = b"RIFF".to_vec();
+    v.extend((36 + N * 2).to_le_bytes());
+    v.extend(b"WAVEfmt ");
+    v.extend(16u32.to_le_bytes());
+    [1u16, 1].iter().for_each(|x| v.extend(x.to_le_bytes()));
+    [RATE, RATE * 2].iter().for_each(|x| v.extend(x.to_le_bytes()));
+    [2u16, 16].iter().for_each(|x| v.extend(x.to_le_bytes()));
+    v.extend(b"data");
+    v.extend((N * 2).to_le_bytes());
+    for i in 0..N {
+        let t = i as f32 / N as f32;
+        let a = (std::f32::consts::PI * t).sin() * (std::f32::consts::TAU * freq * i as f32 / RATE as f32).sin();
+        v.extend(((a * 0.05 * 32767.0) as i16).to_le_bytes());
+    }
+    v
+}
+
 /// В игре нашего окна не видно, поэтому начало и конец слышно: выше, ниже.
 fn sound(on: bool) {
-    unsafe { Beep(if on { 880 } else { 440 }, 70) };
+    static TONES: OnceLock<[Vec<u8>; 2]> = OnceLock::new();
+    const ASYNC_MEMORY_NODEFAULT: u32 = 1 | 4 | 2;
+    let t = &TONES.get_or_init(|| [tone(330.0), tone(520.0)])[on as usize];
+    // SAFETY: звук играет сам по себе, а его данные живут до конца программы
+    unsafe { PlaySoundW(t.as_ptr(), std::ptr::null(), ASYNC_MEMORY_NODEFAULT) };
 }
 
 /// Клавиши заняты, только пока впереди игра: остальным программам они не мешают.
-fn work(whose: Whose, mut w: Worker, stop: &AtomicBool) {
+fn work(whose: &Whose, mut w: Worker, wish: &AtomicI32, stop: &AtomicBool) {
     const KEYS: [i32; 3] = [CLICK, RECORD, PLAY];
     let free = || KEYS.iter().for_each(|k| drop(unsafe { UnregisterHotKey(None, *k) }));
-    let (mut seen, mut front) = (HWND::default(), false);
+    let (mut seen, mut front, mut taken) = (HWND::default(), false, false);
     while !stop.load(Relaxed) {
         let h = unsafe { GetForegroundWindow() };
         // Пока Windows переключает окна, переднего нет вовсе: ждём, чем кончится
         if h != seen && !h.is_invalid() {
             seen = h;
-            let mine = whose.owns(h);
-            if mine != front {
-                front = mine;
-                if front {
-                    let ok = KEYS.iter().filter(|k| unsafe { RegisterHotKey(None, **k, MOD_NOREPEAT, **k as u32) }.is_ok()).count();
-                    w.now.lock().unwrap().error = (ok < KEYS.len()).then(|| "Клавиши F6, F7 или F9 заняты другой программой. Закройте её и включите инструменты снова.".into());
-                } else {
-                    free();
-                    if w.on() {
-                        w.stop();
-                        w.tell();
-                        sound(false);
-                    }
-                }
+            front = whose.owns(h);
+            if !front && w.on() {
+                w.stop();
+                w.tell();
+                w.sound();
+            }
+        }
+        let want = front && w.book.lock().unwrap().cfg.keys;
+        if want != taken {
+            taken = want;
+            if taken {
+                let ok = KEYS.iter().filter(|k| unsafe { RegisterHotKey(None, **k, MOD_NOREPEAT, **k as u32) }.is_ok()).count();
+                w.now.lock().unwrap().error = (ok < KEYS.len()).then(|| "Клавиши F6, F7 или F8 заняты другой программой. Кнопки на этой вкладке работают и без них.".into());
+            } else {
+                free();
             }
         }
         let was = w.on();
@@ -483,16 +555,32 @@ fn work(whose: Whose, mut w: Worker, stop: &AtomicBool) {
         while unsafe { PeekMessageW(&mut m, None, WM_HOTKEY, WM_HOTKEY, PM_REMOVE) }.as_bool() {
             if front {
                 w.press(m.wParam.0 as i32);
-                sound(w.on());
+                w.sound();
             }
+        }
+        let key = if front { wish.swap(0, Relaxed) } else { 0 };
+        if key != 0 {
+            // Кнопка начинает заново, а не останавливает. Мышь ещё едет от неё в игру, поэтому щёлкаем не сразу
+            w.stop();
+            w.press(key);
+            if let Mode::Click(c) = &mut w.mode {
+                c.next = 1500;
+            }
+            w.sound();
+        }
+        // Зависшей игре новые нажатия только мешают
+        if w.on() && unsafe { IsHungAppWindow(seen) }.as_bool() {
+            w.stop();
+            w.tell();
+            w.now.lock().unwrap().error = Some("Игра перестала отвечать, поэтому нажатия остановлены.".into());
         }
         if front {
             w.step(seen);
         }
         if was && !w.on() && front && !matches!(m.message, WM_HOTKEY) {
-            sound(false);
+            w.sound();
         }
-        std::thread::sleep(Duration::from_millis(if w.on() { 4 } else { 30 }));
+        std::thread::sleep(Duration::from_millis(if w.on() { 8 } else { 30 }));
     }
     free();
     w.stop();
@@ -500,6 +588,8 @@ fn work(whose: Whose, mut w: Worker, stop: &AtomicBool) {
 
 struct Job {
     id: String,
+    whose: Arc<Whose>,
+    wish: Arc<AtomicI32>,
     now: Arc<Mutex<Now>>,
     stop: Arc<AtomicBool>,
     thread: JoinHandle<()>,
@@ -540,19 +630,44 @@ pub fn tools(app: A, tools: State<Tools>, id: String) -> Out<Value> {
     let now = tools.job.lock().unwrap().as_ref().filter(|j| j.id == id).map(|j| j.now.lock().unwrap().clone());
     let b = book.lock().unwrap();
     let list: Vec<_> = b.records.iter().map(|r| json!({"n": r.n, "name": r.name, "ms": r.ms, "steps": r.steps.len()})).collect();
-    Ok(json!({"on": now.is_some(), "now": now.unwrap_or_default(), "cfg": b.cfg, "pick": b.picked().map(|r| r.n), "records": list}))
+    Ok(json!({"now": now.unwrap_or_default(), "cfg": b.cfg, "pick": b.picked().map(|r| r.n), "records": list}))
 }
 
+/// Следить за окном этой игры. Программа ведёт одну игру: ту, что открыли последней.
 #[tauri::command(async)]
-pub fn tools_on(app: A, tools: State<Tools>, id: String, on: bool) -> Out<()> {
-    tools.stop();
-    if on {
-        let g = app.open(&id)?;
-        let (now, stop) = (Arc::new(Mutex::new(Now::default())), Arc::new(AtomicBool::new(false)));
-        let (whose, w, s) = (Whose::new(&g), Worker::new(tools.book(&app, &g, &id)?, now.clone()), stop.clone());
-        let thread = std::thread::spawn(move || work(whose, w, &s));
-        *tools.job.lock().unwrap() = Some(Job { id, now, stop, thread });
+pub fn tools_on(app: A, tools: State<Tools>, id: String) -> Out<()> {
+    if tools.job.lock().unwrap().as_ref().is_some_and(|j| j.id == id) {
+        return Ok(());
     }
+    let g = app.open(&id)?;
+    let book = tools.book(&app, &g, &id)?;
+    tools.stop();
+    let (now, stop, wish, whose) = (Arc::new(Mutex::new(Now::default())), Arc::new(AtomicBool::new(false)), Arc::new(AtomicI32::new(0)), Arc::new(Whose::new(&g)));
+    let (who, w, ask, s) = (whose.clone(), Worker::new(book, now.clone()), wish.clone(), stop.clone());
+    let thread = std::thread::spawn(move || work(&who, w, &ask, &s));
+    // Пока готовились, могли открыть ещё одну игру: её слежку тоже закрываем
+    let old = tools.job.lock().unwrap().replace(Job { id, whose, wish, now, stop, thread });
+    if let Some(j) = old {
+        j.stop.store(true, Relaxed);
+        let _ = j.thread.join();
+    }
+    Ok(())
+}
+
+/// Кнопка на вкладке: перейти в игру и начать там.
+#[tauri::command(async)]
+pub fn tools_go(app: A, tools: State<Tools>, id: String, what: String, n: Option<u32>) -> Out<()> {
+    tools_on(app.clone(), tools.clone(), id.clone())?;
+    if let Some(n) = n {
+        let book = tools.book(&app, &*app.open(&id)?, &id)?;
+        let mut b = book.lock().unwrap();
+        b.cfg.pick = n;
+        b.save()?;
+    }
+    let key = match what.as_str() { "click" => CLICK, "record" => RECORD, _ => PLAY };
+    let (whose, wish) = tools.job.lock().unwrap().as_ref().map(|j| (j.whose.clone(), j.wish.clone())).ok_or("Программа закрывается.")?;
+    go(&whose)?;
+    wish.store(key, Relaxed);
     Ok(())
 }
 
@@ -655,6 +770,14 @@ mod tests {
     }
 
     #[test]
+    fn sound_is_quiet() {
+        let v = tone(520.0);
+        assert_eq!((v.len(), &v[..4], &v[36..40]), (44 + 1323 * 2, &b"RIFF"[..], &b"data"[..]));
+        let loud = v[44..].chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).max().unwrap();
+        assert!((800..1700).contains(&loud), "{loud}");
+    }
+
+    #[test]
     fn only_the_game_folder() {
         let root = Path::new(r"D:\Games\Rain");
         assert!(inside(Path::new(r"d:\games\rain\bin\Game.exe"), root) && inside(Path::new(r"D:\Games\Rain\g.exe"), Path::new(r"\\?\D:\Games\Rain")));
@@ -702,10 +825,12 @@ mod tests {
         assert!(front, "окошко не вышло вперёд");
         let book = Arc::new(Mutex::new(Book { file: std::env::temp_dir().join(format!("ob-own-{}.json", std::process::id())), ..Default::default() }));
         let (now, stop) = (Arc::new(Mutex::new(Now::default())), Arc::new(AtomicBool::new(false)));
-        let (w, s) = (Worker::new(book.clone(), now.clone()), stop.clone());
-        let t = std::thread::spawn(move || work(Whose { roots: vec![], title: Some("OB tools test".into()) }, w, &s));
+        let wish = Arc::new(AtomicI32::new(0));
+        let (w, s, ask) = (Worker::new(book.clone(), now.clone()), stop.clone(), wish.clone());
+        let t = std::thread::spawn(move || work(&Whose { roots: vec![], title: Some("OB tools test".into()) }, w, &ask, &s));
         wait(200);
         // Автокликер: секунда щелчков раз в 100 мс
+        book.lock().unwrap().cfg.every = 100;
         let a = seen();
         tap(CLICK as u8);
         wait(1000);
@@ -723,7 +848,7 @@ mod tests {
         tap(RECORD as u8);
         wait(200);
         let rec = book.lock().unwrap().picked().expect("запись не сохранилась");
-        println!("шагов {}, мс {}", rec.steps.len(), rec.ms);
+        println!("шагов {}, мс {}, клавиши {:?}", rec.steps.len(), rec.ms, rec.steps.iter().filter(|s| matches!(s.1, Act::Key(..))).collect::<Vec<_>>());
         // Повтор дважды: из другого места указатель придёт туда же
         book.lock().unwrap().cfg.times = 2;
         unsafe { let _ = SetCursorPos(500, 400); }
@@ -744,6 +869,17 @@ mod tests {
         tap(1);
         wait(300);
         let (away, after) = (unsafe { GetForegroundWindow() } == other, now.lock().unwrap().mode);
+        // Кнопка на вкладке: игра сама выходит вперёд и начинается щёлканье
+        let k = seen();
+        go(&Whose { roots: vec![], title: Some("OB tools test".into()) }).unwrap();
+        wish.store(CLICK, Relaxed);
+        unsafe { let _ = SetCursorPos(300, 300); }
+        wait(1000);
+        let early = seen()[0] - k[0];
+        wait(1000);
+        let button = seen()[0] - k[0];
+        println!("кнопкой: сразу {early}, потом {button}");
+        assert!(early == 0 && (3..=7).contains(&button));
         stop.store(true, Relaxed);
         t.join().unwrap();
         let stuck = pressed().iter().filter(|k| **k).count();
