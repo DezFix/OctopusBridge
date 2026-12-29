@@ -4,7 +4,13 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
-## [Unreleased]
+## [8.4.0] - 2026-12-29
+
+### Added
+- **Ren'Py and RPG Maker MV/MZ: text from files the program cannot read.** If the author packed or encrypted the files in an unusual way, start the game from the program: the game reads its own files and hands the text over. The lines appear in the table while you play and wait for you to press translate. Not checked on real games yet.
+- **"Why doesn't it work?" says how many files with text could not be read** in Ren'Py, RPG Maker MV/MZ and Godot. Before, the program skipped them silently if the other files had text.
+- **RPG Maker MV/MZ packed in one archive** (`app.asar`, `package.nw` or the exe itself): translation, cheats, pictures and sound. The author's archive is not changed. Events on the map can be viewed but not edited. Not checked on real games yet.
+- **Unity 2018 to 2020.1, ordinary 64-bit builds, experimental.** Our `version.dll` next to the game asks it to load the same plugin that newer games use. One button removes everything. Not checked on real games yet.
 
 ## [8.3.2] - 2026-12-28
 

@@ -16,28 +16,38 @@ macro_rules! rx {
 
 const PLUGIN: &str = "OctopusBridge";
 const HOOK: &str = concat!(include_str!("../hooks/window.js"), "\n", include_str!("../hooks/rpgmaker.js"));
+pub(crate) const WINDOW: &str = include_str!("../hooks/window.js");
+pub(crate) const PLAY: &str = include_str!("../hooks/rpgmaker.js");
 
 /// Где лежат `js` и `data`. MV кладёт их в `www`, MZ в корень,
 /// а сборки на NW.js и Electron ещё и в свою папку.
-pub fn find_base(root: &Path) -> Option<PathBuf> {
+pub fn loose(root: &Path) -> Option<PathBuf> {
     ["", "www", "package.nw", "package.nw/www", "resources/app", "resources/app/www"]
         .iter()
         .map(|d| if d.is_empty() { root.to_path_buf() } else { root.join(d) })
         .find(|d| d.join("js/rmmz_core.js").is_file() || d.join("js/rpg_core.js").is_file())
 }
 
+/// Папка с кодом и данными. У игры в архиве это их копия, см. `packed`.
 pub fn base(root: &Path) -> PathBuf {
-    find_base(root).unwrap_or_else(|| root.to_path_buf())
+    let copy = || Some(root.join(crate::packed::DIR)).filter(|d| d.is_dir());
+    loose(root).or_else(copy).unwrap_or_else(|| root.to_path_buf())
+}
+
+pub(crate) fn title(system: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(system).ok()?;
+    v["gameTitle"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
+}
+
+pub(crate) fn version(name: &str, core: &str) -> String {
+    rx!(r#"RPGMAKER_VERSION\s*=\s*["']([\d.]+)["']"#).captures(core).map_or(name.into(), |c| format!("{name} {}", &c[1]))
 }
 
 /// «RPG Maker MV 1.6.2»: версия записана в ядре движка.
 pub fn label(base: &Path) -> String {
     let mz = base.join("js/rmmz_core.js");
     let (name, file) = if mz.is_file() { ("RPG Maker MZ", mz) } else { ("RPG Maker MV", base.join("js/rpg_core.js")) };
-    let ver = files::read_text(&file).ok().and_then(|t| {
-        rx!(r#"RPGMAKER_VERSION\s*=\s*["']([\d.]+)["']"#).captures(&t).map(|c| c[1].to_string())
-    });
-    ver.map_or(name.into(), |v| format!("{name} {v}"))
+    version(name, &files::read_text(&file).unwrap_or_default())
 }
 
 #[derive(Default)]
@@ -152,6 +162,26 @@ fn norm(s: &str) -> String {
     s.replace('\r', "").trim().to_string()
 }
 
+const TABLES: [&str; 11] = ["Actors", "Classes", "Skills", "Items", "Weapons", "Armors", "Enemies", "States", "System", "CommonEvents", "Troops"];
+
+fn is_map(name: &str) -> bool {
+    name.len() == 6 && name.starts_with("Map") && name[3..].bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Карты и таблицы, которые не читаются. Без папки `data` не прочитано ничего.
+pub fn gaps(game: &Game) -> usize {
+    let data = base(&game.root).join("data");
+    let list: Vec<PathBuf> = files::walk(&data)
+        .into_iter()
+        .filter(|p| files::ext(p) == "json" && p.parent() == Some(&data))
+        .filter(|p| p.file_stem().is_some_and(|n| is_map(&n.to_string_lossy()) || TABLES.contains(&&*n.to_string_lossy())))
+        .collect();
+    if list.is_empty() {
+        return 1;
+    }
+    list.iter().filter(|p| files::read_text(p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_none()).count()
+}
+
 pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
     let data = base(&game.root).join("data");
     if !data.is_dir() {
@@ -167,9 +197,8 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
         if files::ext(&p) != "json" || p.parent() != Some(&data) || out.1.files.contains(&p) {
             continue;
         }
-        let is_map = name.len() == 6 && name.starts_with("Map") && name[3..].bytes().all(|b| b.is_ascii_digit());
-        let known = is_map
-            || matches!(name.as_str(), "Actors" | "Classes" | "Skills" | "Items" | "Weapons" | "Armors" | "Enemies" | "States" | "System" | "CommonEvents" | "Troops");
+        let is_map = is_map(&name);
+        let known = is_map || TABLES.contains(&name.as_str());
         // Анимации и тайлы это только имена файлов
         if matches!(name.as_str(), "Animations" | "Tilesets") {
             continue;
@@ -479,14 +508,17 @@ fn list_used(page: &Path) -> bool {
 
 const NOWHERE: &str = "В игре нет js/plugins.js, а её страница устроена необычно: подключить перевод некуда.";
 
+pub(crate) fn fill(hook: &str, dict: &serde_json::Map<String, Value>, link: Option<&str>, target: &str, swap: &impl serde::Serialize) -> String {
+    hook.replacen("__SWAP__", &serde_json::to_string(swap).unwrap(), 1)
+        .replacen("__LINK__", &serde_json::to_string(&link).unwrap(), 1)
+        .replacen("__LANG__", &format!("\"{target}\""), 1)
+        .replacen("__DICT__", &script_json(dict), 1)
+}
+
 /// Поставить плагин. `link`: адрес моста, если игру запускает программа.
 pub fn install(root: &Path, dict: &serde_json::Map<String, Value>, link: Option<&str>, target: &str, from: Option<&str>) -> Res<()> {
     let swap = from.map(|f| crate::lang::swap(&base(root), f)).unwrap_or_default();
-    let js = HOOK
-        .replacen("__SWAP__", &serde_json::to_string(&swap).unwrap(), 1)
-        .replacen("__LINK__", &serde_json::to_string(&link).unwrap(), 1)
-        .replacen("__LANG__", &format!("\"{target}\""), 1)
-        .replacen("__DICT__", &script_json(dict), 1);
+    let js = fill(HOOK, dict, link, target, &swap);
     let hook = base(root).join("js/plugins").join(format!("{PLUGIN}.js"));
     let page = page_path(root);
     let list = list_path(root);

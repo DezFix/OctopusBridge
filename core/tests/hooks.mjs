@@ -4,11 +4,12 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
 const src = readFileSync(new URL('../hooks/rpgmaker.js', import.meta.url), 'utf8');
-function game(dict, link) {
+function game(dict, link, packed) {
   const sent = [], timers = [];
   let reply = { tr: [], rev: 0, cmds: [], want: 'main' };
   const w = { document: { title: '' }, console, JSON, Math, Object, setInterval: f => timers.push(f), setTimeout: f => timers.push(f), drawn: [] };
   w.window = w;
+  if (packed) w.__obWait = 1;
   w.XMLHttpRequest = class {
     open() {}
     send(b) { sent.push(JSON.parse(b)); this.responseText = JSON.stringify(reply); this.onload(); }
@@ -76,7 +77,7 @@ function game(dict, link) {
 
 // ── Различия MV и MZ ──
 function engine(kind, dict) {
-  const xhr = [], ticks = [], w = { console, JSON, Math, Object, ticks, clearTimeout() {}, setInterval(f) { ticks.push(f); }, setTimeout() {}, drawn: [], files: {} };
+  const xhr = [], ticks = [], w = { console, JSON, Math, Object, ticks, clearTimeout() {}, clearInterval() {}, setInterval(f) { ticks.push(f); }, setTimeout() {}, drawn: [], files: {} };
   w.window = w;
   w.document = { title: 'Game', fonts: { check: () => true }, createElement: () => ({ getContext: () => ({ font: '', measureText(s) { return { width: s.length * (/Wide/.test(this.font) ? 100 : 55) }; } }) }) };
   w.XMLHttpRequest = class {
@@ -295,6 +296,32 @@ for (const kind of ['mv', 'mz']) {
   assert.deepEqual(got(), { failed: true });
   js(`DataManager.makeSaveContents = function () { return made; }`);
 
+  // Весь текст игры: карты читает сама игра, поэтому её шифрование нам не мешает
+  js(`var asked = [], $dataMapInfos = [null, { id: 1 }, { id: 2 }, null, { id: 12 }], $dataTroops = [null, { pages: [{ list: [{ code: 401, parameters: ['Battle cry'] }] }] }], wasMap = window.$dataMap, wasCommon = $dataCommonEvents;
+    $dataCommonEvents = [null, { list: [{ code: 101, parameters: ['', 0, 0, 2, '\\\\C[1]Rin\\\\C[0]'] }, { code: 401, parameters: ['Line one'] }, { code: 401, parameters: ['line two'] }, { code: 102, parameters: [['Agree', 'Refuse']] }, { code: 356, parameters: ['Quake 5'] }] }];
+    DataManager._mapLoader = 'loader'; DataManager._errors = [];
+    DataManager.checkError = function () { if (this._errors.length || this._errorUrl) throw new Error('игра упала'); };
+    DataManager.loadDataFile = function (name, src) {
+      asked.push([src, this._mapLoader]);
+      if (src === 'Map002.json') { this._errors.push({ name: name, src: src }); this._errorUrl = 'data/' + src; return; }
+      window[name] = { displayName: 'Harbour', events: [null, { pages: [{ list: [{ code: 401, parameters: ['From ' + src] }, { code: 401, parameters: ['...'] }] }] }] };
+    };
+    __octopus.run({ op: 'tell' }); __octopus.run({ op: 'tell' })`);
+  const heard = [];
+  for (let i = 0; i < 400; i++) { beat(); js('DataManager.checkError(); clock += 50'); }
+  g.answer({}); js('ask()');
+  const lost = g.sent.at(-1).b.told; g.sent.at(-1).onerror(); js('ask()');
+  assert.deepEqual(g.sent.at(-1).b.told, lost, 'связь пропала: текст не потерялся');
+  heard.push(...lost);
+  const all = heard.map(x => x[0]);
+  for (const s of ['Line one\nline two', 'Agree', 'Refuse', 'Battle cry', 'Harbour', 'From Map001.json\n...', 'From Map012.json\n...']) assert.ok(all.includes(s), s);
+  assert.equal(new Set(all).size, all.length, 'без повторов');
+  assert.ok(!all.some(s => /[а-я]/i.test(s) || /Quake/.test(s)), 'переводы и команды не присылаем');
+  assert.ok(heard.find(x => x[0] === 'Line one\nline two')[1].includes('Rin'));
+  assert.deepEqual([plain('asked'), js('DataManager._mapLoader'), js('window.$dataMap === wasMap')], [[['Map001.json', null], ['Map002.json', null], ['Map012.json', null]], 'loader', true]);
+  js('$dataCommonEvents = wasCommon; delete DataManager.loadDataFile');
+  g.answer({}); js('ask()'); assert.equal(g.sent.at(-1).b.told, undefined, 'второй раз то же самое не шлём');
+
   // Возврат копии идёт через пустую сцену: старая карта не должна увидеть новые данные
   js(`log = []; __octopus.run({ op: 'back', data: '{"a":1}' })`);
   assert.deepEqual([plain('log'), js('loaded')], [['goto'], null]);
@@ -483,5 +510,29 @@ new vm.Script(readFileSync(new URL('../hooks/electron.js', import.meta.url), 'ut
   const off = start({}); off.go(); assert.deepEqual(off.calls, ['request', 'enter']);
   // Обычный браузер без process: молчим
   const bare = { addEventListener() { throw new Error('лишнее'); } }; bare.window = bare; vm.createContext(bare); vm.runInContext(win, bare);
+}
+// Игра в одном архиве: движок загружается позже нас
+{
+  const wait = readFileSync(new URL('../hooks/packed.js', import.meta.url), 'utf8');
+  for (const late of [false, true]) {
+    const timers = new Set(), w = { ran: 0 };
+    w.window = w;
+    w.setInterval = f => (timers.add(f), f);
+    w.clearInterval = f => timers.delete(f);
+    vm.createContext(w);
+    const js = wait.replace('__PLAY__', () => 'window.ran++;'), step = () => [...timers].forEach(f => f());
+    vm.runInContext(js, w); vm.runInContext(js, w);
+    assert.equal(timers.size, 1);
+    step(); assert.equal(w.ran, 0);
+    vm.runInContext('function Scene_Boot() {} var SceneManager = { _scene: null, _nextScene: null };', w);
+    step(); assert.equal(w.ran, 0);
+    vm.runInContext(late ? 'SceneManager._scene = {}' : 'SceneManager._nextScene = new Scene_Boot()', w);
+    step(); step(); assert.deepEqual([w.ran, timers.size], [1, 0]);
+  }
+  // Первая сцена уже прошла: базу переводим сразу, а в обычной игре ждём её начала
+  for (const packed of [false, true]) {
+    const g = game({ Potion: 'Зелье' }, null, packed);
+    assert.equal(g.js('$dataItems[1].name'), packed ? 'Зелье' : 'Potion');
+  }
 }
 console.log('hooks ok');

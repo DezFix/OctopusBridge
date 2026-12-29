@@ -113,7 +113,9 @@ impl Assets {
             Engine::Rpgm => {
                 let b = rpgm::base(&game.root);
                 let k = find_key(&b);
-                (b, k, vec![])
+                let packed = crate::packed::find(&game.root, &game.start);
+                inner = packed.as_ref().map(|p| p.prefix.clone()).unwrap_or_default();
+                (b, k, packed.map(|p| (p.name(&game.root), p.pack)).into_iter().collect())
             }
             Engine::Renpy => {
                 let d = game.root.join("game");
@@ -232,7 +234,7 @@ impl Assets {
             return self.dir.join(pack);
         }
         let p: PathBuf = pack.unwrap_or(path).split('/').collect();
-        if pack.is_some() && self.engine == Engine::Tyrano { self.root.join(p) } else { self.dir.join(p) }
+        if pack.is_some() && matches!(self.engine, Engine::Tyrano | Engine::Rpgm) { self.root.join(p) } else { self.dir.join(p) }
     }
 
     /// Архив Wolf это бывшая папка: показываем файлы так, будто она на месте.
@@ -248,7 +250,11 @@ impl Assets {
         if let Some(name) = pack {
             let (_, r) = self.packs.iter().find(|(n, _)| n == name).ok_or("Архив не найден.")?;
             let path = path.strip_prefix(&self.lift(name)).unwrap_or(path);
-            return r.read(&format!("{}{path}", self.inner));
+            let mut d = r.read(&format!("{}{path}", self.inner))?;
+            if self.engine == Engine::Rpgm {
+                self.open_up(&mut d)?;
+            }
+            return Ok(d);
         }
         let p = self.disk(path)?;
         let mut d = std::fs::read(&p).map_err(|e| files::err("Не удалось прочитать", &p, e))?;

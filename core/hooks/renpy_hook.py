@@ -2,6 +2,7 @@
 # OctopusBridge: перевод и читы для Ren'Py. Файл создаёт программа.
 # Отдельный модуль, а не код в store: иначе потоки и замки попали бы в сохранения.
 # Работает на Python 2 (Ren'Py 6 и 7) и Python 3 (Ren'Py 8).
+import ast
 import io
 import json
 import os
@@ -33,7 +34,7 @@ loose = {}
 done = set()
 seen = set()
 lock = threading.Lock()
-box = {"missed": [], "cmds": [], "state": None, "want": "", "rev": 0, "redraw": False, "at": 0.0, "last": u""}
+box = {"missed": [], "told": [], "cmds": [], "state": None, "want": "", "rev": 0, "redraw": False, "at": 0.0, "last": u""}
 frozen = {}
 # Имя говорящего вместе с приставками: оригинал и как его показать
 names = {}
@@ -144,7 +145,7 @@ def miss(s):
 
 
 def hook_text():
-    old = renpy.translation.translate_string
+    old = box["native"] = renpy.translation.translate_string
 
     def translate_string(s, *args, **kwargs):
         if box.get("plain"):
@@ -597,6 +598,85 @@ def tick():
         renpy.exports.restart_interaction()
 
 
+def quoted(code):
+    """Надпись из кода экрана: `"Счёт"` или `_("Счёт")`. Остальное это выражения."""
+    m = re.match(r"""(?s)^\s*(?:__?\(\s*)?(u?(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))\s*\)?\s*$""", code) if isinstance(code, texts) else None
+    try:
+        return ast.literal_eval(m.group(1)) if m else None
+    except Exception:
+        return None
+
+
+def gather():
+    """Весь текст, который движок уже прочитал сам: [что, кто говорит].
+
+    Нужен, когда архивы игры снаружи не открываются. Только чтение.
+    """
+    out, been, rows = [], set(), []
+
+    def add(s, who=u""):
+        if isinstance(s, bytes):
+            try:
+                s = s.decode("utf-8")
+            except Exception:
+                return
+        if not isinstance(s, text_type) or s in been or len(s) > 8000 or s.strip().lower().endswith(FILES):
+            return
+        been.add(s)
+        if any(c.isalpha() for c in re.sub(r"\{[^}]*\}|\[[^\]]*\]", "", s)):
+            out.append([s, who])
+
+    def speaker(who):
+        s = quoted(who)
+        if s is None and isinstance(who, texts):
+            s = getattr(getattr(renpy.store, who, None), "name", None)
+        return text_type(s) if isinstance(s, texts) else u""
+
+    def label(s):
+        # Перевод идёт с языка автора: движок знает, как эта надпись звучит на нём
+        add(box["native"](s) if FROM else s)
+
+    def screen(n, deep):
+        if n is None or deep > 60:
+            return
+        # Без стиля стоят картинки, клавиши и таймеры
+        if getattr(n, "style", None):
+            for code in getattr(n, "positional", None) or []:
+                s = quoted(code)
+                if s:
+                    label(s)
+        for c in getattr(n, "children", None) or []:
+            screen(c, deep + 1)
+        for e in getattr(n, "entries", None) or []:
+            screen(e[1], deep + 1)
+
+    for node in list(renpy.game.script.namemap.values()):
+        f = (getattr(node, "filename", "") or "").replace("\\", "/")
+        if f and "renpy/common" not in f and "ob_octopus" not in f:
+            rows.append((f, getattr(node, "linenumber", 0) or 0, len(rows), node))
+    for f, _, _, node in sorted(rows, key=lambda x: x[:3]):
+        try:
+            own = "/tl/" in f
+            if own and not (FROM and "/tl/%s/" % FROM in f):
+                continue
+            # Реплики автор перевёл целиком, поэтому исходные при выбранном языке не нужны
+            if own or not FROM:
+                add(getattr(node, "what", None), speaker(getattr(node, "who", None)))
+            if own:
+                continue
+            items = getattr(node, "items", None)
+            for i in items if isinstance(items, (list, tuple)) else []:
+                if isinstance(i[0], texts):
+                    label(i[0])
+            screen(getattr(node, "screen", None), 0)
+        except Exception:
+            continue
+    for v in list(vars(renpy.store).values()):
+        if "Character" in type(v).__name__:
+            add(getattr(v, "name", None))
+    return out
+
+
 def post(obj):
     port, token = LINK
     body = json.dumps(obj).encode("utf-8")
@@ -624,8 +704,12 @@ def loop():
         with lock:
             missed, box["missed"] = box["missed"][:300], box["missed"][300:]
             state, box["state"] = box["state"], None
+        told = box["told"][:1000]
+        body = {"rev": box["rev"], "missed": missed, "state": state}
+        if told:
+            body["told"] = told
         try:
-            r = post({"rev": box["rev"], "missed": missed, "state": state})
+            r = post(body)
         except Exception:
             fails += 1
             with lock:
@@ -633,8 +717,16 @@ def loop():
             time.sleep(1)
             continue
         fails = 0
+        del box["told"][:len(told)]
         for a, b in r["tr"]:
             learn(a, b)
+        # Обход идёт здесь, а не в tick: на большой игре он занял бы главный поток
+        if any(c.get("op") == "tell" for c in r["cmds"]):
+            r["cmds"] = [c for c in r["cmds"] if c.get("op") != "tell"]
+            try:
+                box["told"] = gather()
+            except Exception:
+                pass
         with lock:
             box["rev"] = r["rev"]
             box["want"] = r["want"]

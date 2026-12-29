@@ -1226,6 +1226,8 @@ const TOLD = new Map(`
 Сначала закройте игру: пока она запущена, её файлы заняты. | Close the game first: its files are in use while it runs.
 В файле нет пар «слово = перевод». | The file has no "word = translation" pairs.
 Найдено в игре | Found while playing
+Собрано в игре | Collected by the game
+Игра упакована в один архив, менять события в ней программа не умеет. | The game is packed in one archive, the program cannot change events in it.
 Меню движка | Engine menu
 Скрипт игры | Game script
 Код | Code
@@ -1301,7 +1303,9 @@ Google, второй адрес | Google, second address
 Эта игра на Unity IL2CPP 32-битная. Пока поддерживаются только 64-битные. | This Unity IL2CPP game is 32-bit. Only 64-bit games are supported for now.
 Рядом с игрой уже лежит чужой version.dll, обычно это загрузчик модов. Уберите его, чтобы подключить перевод. | There is already someone else's version.dll next to the game, usually a mod loader. Remove it to connect the translation.
 Игра не вышла на связь. Поддержка Unity IL2CPP пробная и подходит не каждой игре. | The game did not answer. Support for Unity IL2CPP is experimental and does not suit every game.
-Эта игра сделана на старой версии Unity. Пока поддерживаются версии от 2020.2. | This game uses an old Unity version. Versions 2020.2 and newer are supported for now.
+Эта игра сделана на старой версии Unity. Пока поддерживаются версии от 2018. | This game uses an old Unity version. Versions 2018 and newer are supported for now.
+Эта игра на старой Unity 32-битная. Пока поддерживаются только 64-битные. | This old Unity game is 32-bit. Only 64-bit games are supported for now.
+Игра не вышла на связь. Поддержка Unity старше 2020.2 пробная и подходит не каждой игре. | The game did not respond. Support for Unity older than 2020.2 is experimental and does not fit every game.
 Не найдена папка данных игры на Unity. | The data folder of the Unity game was not found.
 Файлы игры не читаются. Скорее всего, автор их зашифровал. | The game files cannot be read. Most likely the author encrypted them.
 Эта сборка программы сделана без плагина для Unity. | This build of the program has no Unity plugin.
@@ -1417,6 +1421,8 @@ Google, второй адрес | Google, second address
 Строк с потерянными кодами: {0}. В игру они не попадают. | Lines with lost codes: {0}. They do not get into the game.
 Такого языка программа не знает. | The program does not know this language.
 Текст в игре найден, строк: {0}. | Text found in the game, lines: {0}.
+Не прочитано файлов с текстом: {0}. Он переведётся по ходу игры. | Files with text that could not be read: {0}. The text will be translated as you play.
+Не прочитано файлов с текстом: {0}. Запустите игру отсюда: она соберёт его сама, строки появятся в таблице. | Files with text that could not be read: {0}. Start the game from here: it will collect the text itself, and the lines will appear in the table.
 Текст искала старая версия программы, новая найдёт больше. | The text was searched by an old version of the program, the new one will find more.
 Эта Windows не даёт сменить язык для одной игры. Игра запустится как обычно, вместо букв могут быть значки. | This Windows does not allow changing the language for one game. The game will start as usual and may show symbols instead of letters.
 Окно игры закрыто. | The game window is closed.

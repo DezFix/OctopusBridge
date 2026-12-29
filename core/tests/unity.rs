@@ -167,7 +167,15 @@ fn finds_the_game_and_says_why_not() {
     assert_eq!((g.engine, g.label.as_str(), g.name.as_str()), (Engine::Unity, "Unity 2021.3.5", "Made Up Game"));
     assert!(g.start.ends_with("Test.exe"));
     fs::remove_file(data.join("ScriptingAssemblies.json")).unwrap();
-    assert!(detect(&d).unwrap_err().contains("2020.2"));
+    assert!(detect(&d).unwrap_err().contains("2018"));
+    // Старше 2020.2: списков ещё нет, но Mono и библиотеки уже нужные
+    let mono = d.join("MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll");
+    fs::create_dir_all(mono.parent().unwrap()).unwrap();
+    fs::write(data.join("Managed/UnityEngine.CoreModule.dll"), "x").unwrap();
+    fs::write(&mono, pe(0x14c)).unwrap();
+    assert!(detect(&d).unwrap_err().contains("32"));
+    fs::write(&mono, pe(0x8664)).unwrap();
+    assert_eq!(open(&d).label, "Unity 2021.3.5");
     // В сборке IL2CPP этих списков нет, она подключается иначе
     fs::write(d.join("GameAssembly.dll"), pe(0x8664)).unwrap();
     assert_eq!(open(&d).label, "Unity 2021.3.5 IL2CPP");
@@ -491,6 +499,55 @@ fn il2cpp_plugin_works() {
 #[test]
 fn il2cpp_plugin_works_in_a_stripped_game() {
     il2cpp_run(true);
+}
+
+/// Обычная игра старше 2020.2: поддельный Mono записывает, о чём его попросил загрузчик.
+#[test]
+fn old_unity_plugin_works() {
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/il2cpp");
+    let tools = temp("old_tools");
+    for (file, out, kind) in [("mono.rs", "mono-2.0-bdwgc.dll", "cdylib"), ("game.rs", "Test.exe", "bin")] {
+        let rustc = std::env::var_os("RUSTC").unwrap_or("rustc".into());
+        let r = Command::new(rustc).args(["--edition", "2021", "--target", "x86_64-pc-windows-msvc", "--crate-type", kind, "--crate-name", "made_up", "-o"]).arg(tools.join(out)).arg(src.join(file)).output().unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    }
+    let (d, data) = game("old_run");
+    for n in ["ScriptingAssemblies.json", "RuntimeInitializeOnLoads.json"] {
+        fs::remove_file(data.join(n)).unwrap();
+    }
+    fs::create_dir_all(d.join("MonoBleedingEdge/EmbedRuntime")).unwrap();
+    fs::write(data.join("Managed/UnityEngine.CoreModule.dll"), "x").unwrap();
+    fs::copy(tools.join("mono-2.0-bdwgc.dll"), d.join("MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll")).unwrap();
+    fs::copy(tools.join("Test.exe"), d.join("Test.exe")).unwrap();
+    let g = open(&d);
+    // Чужой загрузчик под тем же именем не затираем
+    fs::write(d.join("version.dll"), "mods").unwrap();
+    assert!(unity::install(&g, &Map::new(), true, "ru", None).is_err() && !unity::installed(&g));
+    fs::remove_file(d.join("version.dll")).unwrap();
+    unity::install(&g, &Map::new(), true, "ru", None).unwrap();
+    assert!(unity::installed(&g) && data.join("Managed/OctopusBridge.dll").is_file());
+    let mut child = Command::new(&g.start).current_dir(&d).arg("mono").spawn().unwrap();
+    let calls = || fs::read_to_string(d.join("calls.txt")).unwrap_or_default();
+    let start = Instant::now();
+    while !calls().contains("invoke") && start.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Второй раз запускаться нечему
+    std::thread::sleep(Duration::from_millis(500));
+    fs::write(d.join("stop.txt"), "").unwrap();
+    assert!(child.wait().unwrap().success());
+    let c = calls();
+    let list: Vec<&str> = c.lines().collect();
+    assert!(list.len() == 4 && list[0].starts_with("open ") && list[0].ends_with("Managed\\OctopusBridge.dll"), "{list:?}");
+    assert_eq!(list[1..], ["class .OctopusBridge", "method Begin 0", "invoke main"]);
+    assert!(!d.join("ob_translation/live/error.txt").exists());
+    assert!(fs::read_to_string(d.join("version.txt")).unwrap().parse::<u32>().unwrap() > 0);
+    unity::uninstall(&g).unwrap();
+    assert!(!d.join("version.dll").exists() && !data.join("Managed/OctopusBridge.dll").exists() && !unity::installed(&g));
+    let _ = fs::remove_dir_all(d);
+    let _ = fs::remove_dir_all(tools);
 }
 
 fn guard_sees(g: &Game, name: &str) -> bool {

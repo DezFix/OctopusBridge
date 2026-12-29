@@ -19,6 +19,10 @@ What works in each engine, how the program checks games and how to translate tex
 
 Everything the program adds to a game can be removed from the same window.
 
+**Ren'Py and RPG Maker MV/MZ with closed files.** No real game has been checked yet. If some files cannot be read, start the game from the program: it collects their text itself, and the lines appear in the table marked "Collected by the game". They are not translated on their own, press translate for that. The game files are not changed.
+
+**RPG Maker MV/MZ in one archive.** Works when the game is packed in `app.asar`, `package.nw` or its own exe. Code and data are copied to `ob_translation/unpacked`, the archive stays as it was. Events cannot be edited in such games. Not checked on real games yet.
+
 **TyranoScript.** New Electron builds may forbid outside files. Then the program says that it could not connect.
 
 **Wolf RPG.** The original files are kept and come back with one button. The mouse can be turned on for messages and choices. Games protected by the author (Wolf RPG Pro) are not supported.
@@ -27,7 +31,7 @@ Everything the program adds to a game can be removed from the same window.
 
 **Kirikiri.** No real game has been checked yet. Files of the game are not changed: translated scripts go into `patch.xp3` or the next free number, and the game takes them first. Menus of the engine and text inside its code are not translated. Names that the game may use to find a voice or a portrait are shown among service lines. Encrypted scripts, scripts compiled into `.scn`, and games that do not load extra archives are not supported, and the program says so.
 
-**Unity.** Ordinary builds older than 2020.2 do not work yet. Games built with IL2CPP have a `GameAssembly.dll` file. Their support is experimental: no real game has been checked yet. Our plugin lies next to the game as `version.dll`, the game loads it itself, and one button removes it. 32-bit games, games with anti-cheat and games with a mod loader under the same name are not connected.
+**Unity.** Ordinary builds from 2018 to 2020.1 are connected experimentally and only if they are 64-bit; older ones do not work yet. Games built with IL2CPP have a `GameAssembly.dll` file. Their support is experimental: no real game has been checked yet. Our plugin lies next to the game as `version.dll`, the game loads it itself, and one button removes it. 32-bit games, games with anti-cheat and games with a mod loader under the same name are not connected.
 
 ## Symbols instead of letters
 

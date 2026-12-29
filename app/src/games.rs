@@ -13,7 +13,7 @@ use ob_core::doctor::{self, Check};
 use ob_core::saves;
 use ob_core::share::{self, Pack, Plan};
 use ob_core::terms::{self, Term};
-use ob_core::{files, font, godot, guard, kirikiri, launch, locale, mask, renpy, rgss, rm2k, rpgm, twine, tyrano, unity, virus, wolf, world, Found};
+use ob_core::{files, font, godot, guard, kirikiri, packed, launch, locale, mask, renpy, rgss, rm2k, rpgm, twine, tyrano, unity, virus, wolf, world, Found};
 use crate::sensors;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -995,6 +995,11 @@ impl Open {
             _ if stale => Check::new(1, "Текст искала старая версия программы, новая найдёт больше.", Some("scan")),
             n => Check::new(0, format!("Текст в игре найден, строк: {n}."), None),
         });
+        match ob_core::gaps(&self.game) {
+            0 => {}
+            n if engine == Engine::Godot => v.push(Check::new(1, format!("Не прочитано файлов с текстом: {n}. Он переведётся по ходу игры."), None)),
+            n => v.push(Check::new(1, format!("Не прочитано файлов с текстом: {n}. Запустите игру отсюда: она соберёт его сама, строки появятся в таблице."), Some("play"))),
+        }
         if text > 0 && stats.done == 0 {
             v.push(Check::new(2, "Игра ещё не переведена.", Some("translate")));
         } else if stats.fresh > 0 {
@@ -1043,6 +1048,7 @@ impl Open {
     fn trouble(&self) -> String {
         match self.game.engine {
             Engine::Tyrano => tyrano::trouble(&self.game),
+            Engine::Rpgm if packed::find(&self.game.root, &self.game.start).is_some_and(|p| files::ext(&p.path) == "asar") => tyrano::SHUT.into(),
             Engine::Rgss => rgss::trouble(&self.game.root),
             Engine::Unity => unity::trouble(&self.game.root),
             Engine::Godot => godot::trouble(&self.game.root),
@@ -1289,6 +1295,9 @@ impl Open {
     }
 
     pub fn event_save(&self, map: u32, index: usize, ev: Value) -> Out<()> {
+        if packed::find(&self.game.root, &self.game.start).is_some() {
+            return Err("Игра упакована в один архив, менять события в ней программа не умеет.".into());
+        }
         world::save_event(&self.base()?, map, index, ev)
     }
 
@@ -1314,7 +1323,7 @@ impl Open {
 
     fn installed(&self) -> bool {
         match self.game.engine {
-            Engine::Rpgm => rpgm::base(&self.game.root).join("js/plugins/OctopusBridge.js").is_file(),
+            Engine::Rpgm => rpgm::base(&self.game.root).join("js/plugins/OctopusBridge.js").is_file() || packed::installed(&self.game),
             Engine::Renpy => self.game.root.join("game/ob_octopus.rpy").is_file(),
             Engine::Godot => godot::installed(&self.game.root),
             Engine::Tyrano => tyrano::installed(&self.game),
@@ -1342,8 +1351,13 @@ impl Open {
             Engine::Twine => Ok(()),
             Engine::Rpgm if keep => {
                 let lang = self.project.lock().unwrap().target.clone();
+                if let Some(p) = packed::find(root, &self.game.start) {
+                    return packed::install(&p, &self.game, &dict, token.map(|t| app.server.url(t)).as_deref(), &lang);
+                }
                 rpgm::install(root, &dict, token.map(|t| app.server.url(t)).as_deref(), &lang, self.from().as_deref())
             }
+            Engine::Rpgm if packed::installed(&self.game) => packed::uninstall(&self.game),
+            Engine::Rpgm if packed::find(root, &self.game.start).is_some() => Ok(()),
             Engine::Rpgm => rpgm::uninstall(root),
             Engine::Renpy | Engine::Godot if keep => {
                 let lang = if dict.is_empty() && self.hidden.load(Relaxed) { String::new() } else { self.project.lock().unwrap().target.clone() };
@@ -1462,6 +1476,21 @@ impl Open {
                     session.send(json!({"op": "auto", "value": true}));
                 }
             }
+            if matches!(self.game.engine, Engine::Renpy | Engine::Rpgm) {
+                let g = Arc::downgrade(self);
+                session.on_told(Box::new(move |l| {
+                    if let Some(g) = g.upgrade() {
+                        g.told(l);
+                    }
+                }));
+                // Файлы читаются долго, а игра ждать не должна
+                let (g, s) = (self.clone(), session.clone());
+                std::thread::spawn(move || {
+                    if ob_core::gaps(&g.game) > 0 {
+                        s.send(json!({"op": "tell"}));
+                    }
+                });
+            }
             let token = app.server.add(session.clone());
             *live = Some(Live { token: token.clone(), session });
             token
@@ -1477,7 +1506,7 @@ impl Open {
 
     fn process(self: &Arc<Self>, token: &str) -> Out<()> {
         self.install(Some(token))?;
-        let (exe, args) = if self.game.engine == Engine::Tyrano { tyrano::launch(&self.game) } else { (self.game.start.clone(), vec![]) };
+        let (exe, args) = if matches!(self.game.engine, Engine::Tyrano | Engine::Rpgm) { tyrano::launch(&self.game) } else { (self.game.start.clone(), vec![]) };
         let root = &self.game.root;
         let (mut exe, mut dir) = (exe, root.clone());
         if matches!(self.game.engine, Engine::Wolf | Engine::Rm2k) && launch::needs_alias(root) {
@@ -1593,6 +1622,23 @@ impl Open {
         }
         if let Err(e) = launch::restore(&self.game.root).and_then(|_| self.install(None)) {
             *self.error.lock().unwrap() = Some(e);
+        }
+    }
+
+    /// Текст из файлов, которые прочитала только сама игра. В таблицу, но не переводчику.
+    fn told(&self, list: Vec<(String, String)>) {
+        let Ok(app) = self.app() else { return };
+        let (target, engine) = (app.settings().target, self.game.engine.key());
+        let found = list.into_iter().map(|(s, who)| {
+            let skip = mask::looks_like_code(&s) || !mask::worth_translating(&target, &mask::strip(engine, &s));
+            let who = mask::name(engine, &who);
+            Found::new(s, ob_core::project::TOLD).skip(skip).by(who)
+        });
+        let n = self.project.lock().unwrap().told(found.collect());
+        if n > 0 {
+            if let Err(e) = self.save() {
+                *self.error.lock().unwrap() = Some(e);
+            }
         }
     }
 

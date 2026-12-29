@@ -1,4 +1,5 @@
-//! OctopusBridge для Unity IL2CPP: перевод и читы. Игра загружает нас сама как
+//! OctopusBridge для Unity IL2CPP, а в обычных играх старше 2020.2 только загрузчик
+//! нашей библиотеки C# (`mono.rs`). Игра загружает нас сама как
 //! `version.dll` из своей папки. Файлы игры не меняются, сети нет: с программой
 //! говорим через файлы рядом с игрой. Чужая память наугад не читается: всё идёт
 //! через функции `il2cpp_*`, которые движок сам отдаёт наружу.
@@ -8,6 +9,7 @@ mod api;
 mod cheats;
 mod engine;
 mod link;
+mod mono;
 mod proxy;
 mod screen;
 mod win;
@@ -71,17 +73,32 @@ static MSG: AtomicU32 = AtomicU32::new(0);
 static BUSY: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 
+/// Как собрана игра. У обычной сборки C# здесь путь к нашей библиотеке.
+#[derive(Clone)]
+enum Kind {
+    Il2cpp,
+    Mono(PathBuf),
+}
+
 /// Папка обмена, если рядом действительно наша игра. Из той же папки
 /// `version.dll` берут и другие программы, например обработчик сбоев.
-fn home() -> Option<PathBuf> {
+fn home() -> Option<(PathBuf, Kind)> {
     let exe = std::env::current_exe().ok()?;
     let root = exe.parent()?;
     let dir = root.join("ob_translation").join("live");
-    (root.join("GameAssembly.dll").is_file() && dir.join("dict.txt").is_file() && !exe.file_stem()?.to_string_lossy().starts_with("UnityCrashHandler")).then_some(dir)
+    let name = exe.file_stem()?.to_string_lossy();
+    if !dir.join("dict.txt").is_file() || name.starts_with("UnityCrashHandler") {
+        return None;
+    }
+    if root.join("GameAssembly.dll").is_file() {
+        return Some((dir, Kind::Il2cpp));
+    }
+    let dll = root.join(format!("{name}_Data")).join("Managed").join("OctopusBridge.dll");
+    dll.is_file().then_some((dir, Kind::Mono(dll)))
 }
 
 /// Ждёт, пока движок будет готов, и дальше только будит главный поток.
-fn watch(dir: PathBuf) {
+fn watch(dir: PathBuf, kind: Kind) {
     let msg = unsafe { RegisterWindowMessageW(wide("OctopusBridge.Step").as_ptr()) };
     MSG.store(msg, SeqCst);
     let mut window = 0;
@@ -92,7 +109,11 @@ fn watch(dir: PathBuf) {
             BUSY.store(false, SeqCst);
         }
         if window == 0 {
-            match api::ready() {
+            let ready = match kind {
+                Kind::Il2cpp => api::ready(),
+                Kind::Mono(_) => mono::ready(),
+            };
+            match ready {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(e) => return tell(&dir, &e),
@@ -127,12 +148,25 @@ fn watch(dir: PathBuf) {
 /// Окно игры принадлежит её главному потоку, а обращаться к движку можно только из него.
 unsafe extern "system" fn step(w: isize, m: u32, a: usize, b: isize) -> isize {
     if m == MSG.load(SeqCst) && m != 0 {
+        // Последний шаг мог остаться в очереди окна: второй запуск завёл бы в игре вторую копию
+        if STOP.load(SeqCst) {
+            return 0;
+        }
         let r = std::panic::catch_unwind(|| {
             APP.with(|x| {
                 // Окно с вопросом внутри нашего же шага: второй шаг поверх первого не нужен
                 let Ok(mut x) = x.try_borrow_mut() else { return };
                 if x.is_none() {
-                    let Some(dir) = home() else { return STOP.store(true, SeqCst) };
+                    let Some((dir, kind)) = home() else { return STOP.store(true, SeqCst) };
+                    if let Kind::Mono(dll) = kind {
+                        match mono::begin(&dll) {
+                            Ok(false) => return,
+                            Ok(true) => {}
+                            Err(e) => tell(&dir, &e),
+                        }
+                        // Дальше библиотека живёт сама, будить поток больше незачем
+                        return STOP.store(true, SeqCst);
+                    }
                     match App::open(dir.clone()) {
                         Ok(app) => *x = Some(app),
                         Err(e) => {
@@ -149,7 +183,7 @@ unsafe extern "system" fn step(w: isize, m: u32, a: usize, b: isize) -> isize {
         if r.is_err() {
             // Свой сбой не должен мешать игре: молча выходим из неё
             STOP.store(true, SeqCst);
-            if let Some(d) = home() {
+            if let Some((d, _)) = home() {
                 tell(&d, "Panic");
             }
         }
@@ -167,9 +201,9 @@ unsafe extern "system" fn step(w: isize, m: u32, a: usize, b: isize) -> isize {
 unsafe extern "system" fn DllMain(me: isize, why: u32, _: usize) -> i32 {
     if why == 1 {
         DisableThreadLibraryCalls(me);
-        if let Some(dir) = home() {
+        if let Some((dir, kind)) = home() {
             // Ждать здесь ничего нельзя, поэтому вся работа в отдельном потоке
-            let _ = std::thread::Builder::new().name("OctopusBridge".into()).spawn(move || watch(dir));
+            let _ = std::thread::Builder::new().name("OctopusBridge".into()).spawn(move || watch(dir, kind));
         }
     }
     1

@@ -4,6 +4,9 @@
 //! Чужих загрузчиков нет. Начиная с Unity 2020.2 движок сам берёт список библиотек
 //! и методов для запуска из двух JSON рядом с данными, туда мы и вписываемся.
 //!
+//! В обычных сборках старше 2020.2 этих списков нет: нашу библиотеку просит загрузить
+//! `version.dll`, тот же, что и в сборках IL2CPP.
+//!
 //! В сборках IL2CPP библиотек C# нет. Там наш плагин лежит рядом с игрой под именем
 //! `version.dll`: Windows сама загружает его вместо системного, а он передаёт ей все вызовы.
 
@@ -21,6 +24,8 @@ const DLL_NAME: &str = "OctopusBridge.dll";
 /// Собирается из `hooks/il2cpp`.
 const NATIVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/native/version.dll"));
 const NATIVE_NAME: &str = "version.dll";
+/// Новый Mono, он есть в играх с 2018 года.
+const MONO: &str = "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll";
 const META: &str = "il2cpp_data/Metadata/global-metadata.dat";
 const LIBS: &str = "ScriptingAssemblies.json";
 const STARTS: &str = "RuntimeInitializeOnLoads.json";
@@ -79,20 +84,30 @@ pub fn native_is_ours(p: &Path) -> bool {
     std::fs::read(p).is_ok_and(|d| d.windows(18).any(|w| w == b"OctopusBridge.Step"))
 }
 
+/// Обычная сборка без списков библиотек. Список появился в Unity 2020.2.
+fn old(root: &Path, data: &Path) -> bool {
+    !il2cpp(root) && !(data.join(LIBS).is_file() && data.join(STARTS).is_file())
+}
+
 /// Почему перевод в эту игру не подключить. `None`: можно.
 pub fn blocked(root: &Path, data: &Path) -> Option<&'static str> {
-    if il2cpp(root) {
-        // Защиту от вмешательства не обходим: такие игры не трогаем совсем
-        if ["EasyAntiCheat", "BattlEye", "start_protected_game.exe"].iter().any(|n| root.join(n).exists()) {
-            return Some("В этой игре стоит защита от вмешательства (античит). Такие игры не поддерживаются.");
-        }
-        if machine(&root.join("GameAssembly.dll")) == Some(0x14c) {
-            return Some("Эта игра на Unity IL2CPP 32-битная. Пока поддерживаются только 64-битные.");
-        }
-        return None;
+    let (il2cpp, old) = (il2cpp(root), old(root, data));
+    // Защиту от вмешательства не обходим: такие игры не трогаем совсем
+    if (il2cpp || old) && ["EasyAntiCheat", "BattlEye", "start_protected_game.exe"].iter().any(|n| root.join(n).exists()) {
+        return Some("В этой игре стоит защита от вмешательства (античит). Такие игры не поддерживаются.");
     }
-    if !data.join(LIBS).is_file() || !data.join(STARTS).is_file() {
-        return Some("Эта игра сделана на старой версии Unity. Пока поддерживаются версии от 2020.2.");
+    if il2cpp && machine(&root.join("GameAssembly.dll")) == Some(0x14c) {
+        return Some("Эта игра на Unity IL2CPP 32-битная. Пока поддерживаются только 64-битные.");
+    }
+    if old {
+        let mono = root.join(MONO);
+        // До 2018 года у Unity были другой Mono и другие библиотеки, наша к ним не подойдёт
+        if !mono.is_file() || !data.join("Managed/UnityEngine.CoreModule.dll").is_file() {
+            return Some("Эта игра сделана на старой версии Unity. Пока поддерживаются версии от 2018.");
+        }
+        if machine(&mono) == Some(0x14c) {
+            return Some("Эта игра на старой Unity 32-битная. Пока поддерживаются только 64-битные.");
+        }
     }
     None
 }
@@ -603,7 +618,7 @@ pub fn installed(game: &Game) -> bool {
     if il2cpp(&game.root) {
         return native_is_ours(&game.root.join(NATIVE_NAME));
     }
-    dir(game).is_ok_and(|d| d.join("Managed").join(DLL_NAME).is_file())
+    dir(game).is_ok_and(|d| d.join("Managed").join(DLL_NAME).is_file() && (!old(&game.root, &d) || native_is_ours(&game.root.join(NATIVE_NAME))))
 }
 
 /// `font`: `None` менять, если нет букв, `always` всегда, `off` никогда.
@@ -616,21 +631,24 @@ pub fn install(game: &Game, dict: &Map<String, Value>, linked: bool, target: &st
         return Err("Эта сборка программы сделана без плагина для Unity.".into());
     }
     let native = game.root.join(NATIVE_NAME);
-    let il2cpp = il2cpp(&game.root);
-    if il2cpp && native.exists() && !native_is_ours(&native) {
+    let (il2cpp, old) = (il2cpp(&game.root), old(&game.root, &data));
+    if (il2cpp || old) && native.exists() && !native_is_ours(&native) {
         return Err("Рядом с игрой уже лежит чужой version.dll, обычно это загрузчик модов. Уберите его, чтобы подключить перевод.".into());
     }
     let letters = crate::font::letters(target);
     rgss::words(&game.root, dict, linked, &[("letters", letters), ("font", font.unwrap_or("auto"))])?;
+    let load = || if std::fs::read(&native).ok().as_deref() == Some(NATIVE) { Ok(()) } else { files::atomic_write(&native, NATIVE) };
     if il2cpp {
-        if std::fs::read(&native).ok().as_deref() != Some(NATIVE) {
-            files::atomic_write(&native, NATIVE)?;
-        }
-        return Ok(());
+        return load();
     }
     let dll = data.join("Managed").join(DLL_NAME);
     if std::fs::read(&dll).ok().as_deref() != Some(DLL) {
         files::atomic_write(&dll, DLL)?;
+    }
+    if old {
+        return load().inspect_err(|_| {
+            let _ = uninstall(game);
+        });
     }
     let work = || {
         put(&data.join(LIBS), |v| {
@@ -674,6 +692,7 @@ pub fn uninstall(game: &Game) -> Res<()> {
 pub fn trouble(root: &Path) -> String {
     match files::read_text(&rgss::live(root).join("error.txt")) {
         Ok(t) => format!("Плагин перевода не запустился в этой игре: {}.", t.lines().next().unwrap_or("?")),
+        Err(_) if data_dir(root, None).is_some_and(|d| old(root, &d)) => "Игра не вышла на связь. Поддержка Unity старше 2020.2 пробная и подходит не каждой игре.".into(),
         Err(_) if il2cpp(root) => "Игра не вышла на связь. Поддержка Unity IL2CPP пробная и подходит не каждой игре.".into(),
         Err(_) => "Игра не вышла на связь. Возможно, она запускает другой exe: добавьте в программу его.".into(),
     }

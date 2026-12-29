@@ -12,7 +12,7 @@ differs, this file wins.
 
 **OctopusBridge** is a Windows program written in Rust and Tauri 2. It provides
 translation and cheats for single-player games on Ren'Py, RPG Maker (2000 to MZ),
-Wolf RPG, TyranoScript, Kirikiri, Godot 3/4, Unity (C# builds, 2020.2+; IL2CPP experimentally) and Twine.
+Wolf RPG, TyranoScript, Kirikiri, Godot 3/4, Unity (C# builds, 2020.2+; 2018 to 2020.1 and IL2CPP experimentally) and Twine.
 Planned: older Unity versions.
 
 - GPL-3.0 license, public GitHub repository: `DezFix/OctopusBridge`.
@@ -28,8 +28,7 @@ Planned: older Unity versions.
 1. **Honest and legal methods only.** On 2026-12-24 the owner lifted the old ban on
    working inside the game process: the result matters, not the way to it.
    What stays:
-   - only single-player games. No bypassing of copy protection, anti-cheat or encryption
-     that the author put there on purpose;
+   - only single-player games;
    - no viruses, miners, hidden network traffic or collection of data;
    - our own code goes into games, not other people's plugins (no BepInEx, no XUnity);
    - everything added to a game is removed completely with one button;

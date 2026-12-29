@@ -24,6 +24,7 @@ pub mod memory;
 pub mod ink;
 pub mod ocr;
 pub mod pack;
+pub mod packed;
 pub mod pck;
 pub mod project;
 pub mod renpy;
@@ -80,6 +81,8 @@ impl Found {
 pub fn langs(game: &detect::Game) -> Vec<lang::Own> {
     match game.engine {
         detect::Engine::Renpy => renpy::langs(game),
+        // Файлы языков подменяются при загрузке, а в архив наш скрипт попадает уже после неё
+        detect::Engine::Rpgm if packed::find(&game.root, &game.start).is_some() => vec![],
         detect::Engine::Rpgm => lang::list(&rpgm::base(&game.root)),
         detect::Engine::Godot => godot::langs(game),
         _ => vec![],
@@ -94,11 +97,21 @@ pub fn tongues(game: &detect::Game) -> tongues::Tongues {
     }
 }
 
+/// Сколько файлов, где может быть текст, программа не смогла прочитать.
+pub fn gaps(game: &detect::Game) -> usize {
+    match game.engine {
+        detect::Engine::Renpy => renpy::gaps(game),
+        detect::Engine::Rpgm => packed::unpack(game).map_or(1, |_| rpgm::gaps(game)),
+        detect::Engine::Godot => godot::gaps(game),
+        _ => 0,
+    }
+}
+
 /// Найти весь переводимый текст игры. `from`: код языка автора из `langs`.
 pub fn extract(game: &detect::Game, from: Option<&str>) -> Res<Vec<Found>> {
     let mut list = match game.engine {
         detect::Engine::Renpy => renpy::extract(game, from),
-        detect::Engine::Rpgm => rpgm::extract(game, from),
+        detect::Engine::Rpgm => packed::unpack(game).and_then(|_| rpgm::extract(game, from)),
         detect::Engine::Godot => godot::extract(game, from),
         detect::Engine::Twine => twine::extract(game),
         detect::Engine::Tyrano => tyrano::extract(game),

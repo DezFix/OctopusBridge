@@ -208,6 +208,46 @@ for s in ("Score: 10", "Score: 11", "[name]", "{#file_time}Monday, 5", "{b}{/b}"
 assert m.box["missed"] == ["Score: {0}"], m.box["missed"]
 m.learn(u"Score: {0}", u"Счёт: {0}")
 assert m.find("Score: 1,250") == "Счёт: 1,250"
+# Весь текст из памяти движка: по порядку сцен, без меток движка и чужих языков
+store = types.SimpleNamespace(e=type("ADVCharacter", (), {})(), n=None)
+store.e.name = u"Eileen"
+r.store, was = store, r.store
+say = lambda f, n, what, who=None: types.SimpleNamespace(filename=f, linenumber=n, what=what, who=who)
+text = lambda s, style="text", **k: types.SimpleNamespace(positional=[s], style=style, children=[], **k)
+r.game.script.namemap = {
+    ("b", 1): say("game/b.rpy", 1, u"Second scene.", '"Bob"'), ("a", 2): say("game/a.rpyc", 2, u"First [name] line.", "e"), ("a", 3): say("game/a.rpyc", 3, u"First [name] line."),
+    ("a", 4): types.SimpleNamespace(filename="game/a.rpyc", linenumber=4, items=[(u"Go left", "True", []), (u"...", "True", None)]),
+    ("t", 1): say("game/tl/french/a.rpy", 1, u"Bonjour"), ("c", 1): say("renpy/common/x.rpy", 1, u"Engine words"),
+    ("s", 1): types.SimpleNamespace(filename="game/s.rpy", linenumber=1, screen=types.SimpleNamespace(positional=None, children=[
+        text('"Score"'), text('_("Close")', "button"), text('"bg.png"'), text('"K_x"', None), text("points"),
+        types.SimpleNamespace(entries=[("True", types.SimpleNamespace(children=[text("'Deep'")]))])]))}
+m.FROM = None
+assert m.gather() == [[u"First [name] line.", u"Eileen"], [u"Go left", u""], [u"Second scene.", u"Bob"], [u"Score", u""], [u"Close", u""], [u"Deep", u""], [u"Eileen", u""]], m.gather()
+# Перевод идёт с языка автора: берём его реплики, а не исходные
+m.FROM = "french"
+assert [x[0] for x in m.gather()][:2] == [u"Go left", u"Score"] and u"Bonjour" in [x[0] for x in m.gather()]
+m.FROM = None
+# Программа попросила: текст уходит частями, при обрыве связи не теряется
+sent = []
+def answer(obj):
+    if len(sent) == 1:
+        sent.append(None)
+        raise IOError()
+    sent.append(obj)
+    return {"tr": [], "rev": 0, "want": "", "cmds": [{"op": "tell"}] if len(sent) == 1 else []}
+naps = []
+def nap(s):
+    naps.append(s)
+    if len(naps) > 4:
+        raise SystemExit()
+keep_post, keep_time, m.post, m.time = m.post, m.time, answer, types.SimpleNamespace(sleep=nap, time=m.time.time)
+m.box["cmds"] = []
+try:
+    m.loop()
+except SystemExit:
+    pass
+assert [len(x["told"]) for x in sent if x and "told" in x] == [7] and m.box["cmds"] == []
+m.post, m.time, r.store = keep_post, keep_time, was
 # Игра в окне: ставим сразу и ещё раз после запуска, иначе верх возьмёт значение автора
 r.config.start_callbacks = []
 r.game.preferences.fullscreen = True

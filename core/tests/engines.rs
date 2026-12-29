@@ -160,6 +160,71 @@ fn tyrano_in_asar() {
     assert!(!app.exists());
 }
 
+fn pairs(list: &[(String, Vec<u8>)]) -> Vec<(&str, Vec<u8>)> {
+    list.iter().map(|(n, b)| (n.as_str(), b.clone())).collect()
+}
+
+fn maker_files() -> Vec<(String, Vec<u8>)> {
+    [
+        ("package.json", r#"{"name":"maker","main":"index.html"}"#),
+        ("index.html", "<html><head></head><body></body></html>"),
+        ("js/rmmz_core.js", "Utils.RPGMAKER_VERSION = \"1.8.0\";"),
+        ("js/plugins.js", "var $plugins = [];"),
+        ("data/System.json", r#"{"gameTitle":"Packed Tale","encryptionKey":"000102030405060708090a0b0c0d0e0f"}"#),
+        ("data/Map001.json", r#"{"displayName":"Harbour","events":[]}"#),
+        ("data/../../evil.json", "{}"),
+    ]
+    .into_iter()
+    .map(|(n, b)| (n.to_string(), b.as_bytes().to_vec()))
+    .chain([("img/pictures/a.png_".into(), [b"RPGMV\0\0\0\0\x03\x01\0\0\0\0\0".to_vec(), (0..16).map(|i| b"0123456789abcdef"[i] ^ i as u8).collect(), b"tail".to_vec()].concat())])
+    .collect()
+}
+
+#[test]
+fn maker_in_one_archive() {
+    use ob_core::packed;
+    for kind in ["resources/app.asar", "package.nw", "Game.exe"] {
+        let d = temp(&format!("mz_{}", kind.replace(['/', '.'], "_")));
+        put(&d, "Game.exe", "MZ");
+        let list = maker_files();
+        match kind {
+            "Game.exe" => put(&d, kind, [b"MZ stub".to_vec(), zip(&pairs(&list))].concat()),
+            "package.nw" => put(&d, kind, zip(&pairs(&list))),
+            _ => put(&d, kind, asar(&list)),
+        }
+        let g = detect(&d).unwrap();
+        assert_eq!((g.engine, g.name.as_str(), g.label.as_str()), (Engine::Rpgm, "Packed Tale", "RPG Maker MZ 1.8.0"), "{kind}");
+        let v = texts(&g);
+        assert!(has(&v, "Harbour"), "{kind}");
+        assert_eq!(ob_core::gaps(&g), 0);
+        assert!(!d.join("evil.json").exists() && !d.join("ob_translation/evil.json").exists());
+        // Своя копия данных не делает игру другой, а картинки открываются прямо из архива
+        assert_eq!(detect(&d).unwrap(), g);
+        let a = Assets::open(&g);
+        let i = a.list().into_iter().find(|i| i.kind == "image").unwrap();
+        assert_eq!(a.read(&i.path, i.pack.as_deref()).unwrap(), b"0123456789abcdeftail");
+        let was = snap(&d);
+        let p = packed::find(&d, &g.start).unwrap();
+        packed::install(&p, &g, &dict(json!({"Harbour": "Гавань"})), Some("http://x"), "ru").unwrap();
+        assert!(packed::installed(&g) && detect(&d).unwrap() == g, "{kind}");
+        let js = fs::read_to_string(d.join(if kind.ends_with("asar") { "resources/app/ob_octopus.js" } else { "ob_translation/ob_octopus.js" })).unwrap();
+        assert!(js.contains("Гавань") && !js.contains("__DICT__") && !js.contains("__SWAP__"));
+        let (exe, args) = tyrano::launch(&g);
+        assert_eq!((exe.file_name().unwrap().to_str().unwrap(), args.len()), match kind { "Game.exe" => ("Game_ob.exe", 0), "package.nw" => ("Game.exe", 1), _ => ("Game.exe", 0) });
+        packed::uninstall(&g).unwrap();
+        assert_eq!(was, snap(&d), "{kind}");
+        // Игру обновили: копия данных делается заново
+        let mut list = maker_files();
+        list[5].1 = br#"{"displayName":"New harbour","events":[]}"#.to_vec();
+        match kind {
+            "Game.exe" => put(&d, kind, [b"MZ stub".to_vec(), zip(&pairs(&list))].concat()),
+            "package.nw" => put(&d, kind, zip(&pairs(&list))),
+            _ => put(&d, kind, asar(&list)),
+        }
+        assert!(has(&texts(&g), "New harbour"));
+    }
+}
+
 #[test]
 fn ajin() {
     let d = temp("ajin");

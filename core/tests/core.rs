@@ -485,6 +485,13 @@ fn bridge_over_http() {
     call(&token, r#"{"rev":1,"copy":{"map":3,"data":"{}"}}"#);
     assert_eq!(*kept.lock().unwrap(), [3]);
     assert!(s.state("main")["copy"].is_null());
+    // Собранный текст идёт отдельно от показанного: сам он не переводится
+    let told = Arc::new(Mutex::new(vec![]));
+    let t = told.clone();
+    s.on_told(Box::new(move |l| t.lock().unwrap().extend(l)));
+    call(&token, r#"{"rev":1,"told":[["Hi there","Ann"],["Alone",""],[7],"odd"]}"#);
+    assert_eq!(*told.lock().unwrap(), [("Hi there".to_string(), "Ann".to_string()), ("Alone".into(), String::new())]);
+    assert_eq!(got.lock().unwrap().len(), 1);
     assert!(s.connected());
     let (_, r) = call(&token, r#"{"rev":1}"#);
     assert_eq!((r["tr"].as_array().unwrap().len(), r["cmds"].as_array().unwrap().len()), (0, 0));
@@ -627,6 +634,46 @@ fn project_sync() {
     let s: Vec<_> = p.entries.iter().map(|e| (e.src.as_str(), e.tr.as_str())).collect();
     assert_eq!(s, [("New", ""), ("Keep", "Оставить"), ("Mine", "Моё"), ("Live", "Живое")]);
     assert!((0..4).all(|i| p.find(&p.entries[i].src) == Some(i)));
+}
+
+#[test]
+fn project_told() {
+    let mut p = Project::new("renpy", "ru");
+    p.merge(vec![Found::new("Day 5", "Реплика")]);
+    let f = |s: &str| Found::new(s, project::TOLD);
+    // То, что уже есть в таблице, даже с другим числом, второй раз не нужно
+    assert_eq!(p.told(vec![f("Hello there").by("Ann"), f("Hello there"), f("Day 7"), f(" "), f("a_key").skip(true)]), 2);
+    let i = p.find("Hello there").unwrap();
+    assert_eq!((p.entries[i].who.as_str(), p.entries[i].status), ("Ann", Status::New));
+    // Файлы по-прежнему не читаются: новый поиск собранное не стирает
+    p.sync(vec![Found::new("Day 5", "Реплика")]);
+    assert!(p.find("Hello there").is_some());
+}
+
+#[test]
+fn unread_files_are_counted() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), "Game.exe", "");
+    fs::create_dir_all(d.path().join("renpy")).unwrap();
+    put(d.path(), "game/data.rpa", rpa("a.rpy", b"label a:\n    \"Hello from the pack.\"\n"));
+    put(d.path(), "game/a.rpyc", "непонятно");
+    let g = detect(d.path()).unwrap();
+    assert_eq!(ob_core::gaps(&g), 0, "рядом с .rpyc есть исходник");
+    put(d.path(), "game/own.rpa", "RPA-9.9 zzz");
+    put(d.path(), "game/b.rpyc", "непонятно");
+    assert_eq!(ob_core::gaps(&g), 2);
+
+    let d = tempfile::tempdir().unwrap();
+    rpg(d.path(), "");
+    let g = detect(d.path()).unwrap();
+    put(d.path(), "data/Map001.json", "{}");
+    assert_eq!(ob_core::gaps(&g), 0);
+    put(d.path(), "data/Map001.json", "U2FsdGVk");
+    put(d.path(), "data/Notes.json", "черновик автора");
+    assert_eq!(ob_core::gaps(&g), 1);
+    // Данные лежат под другими именами: не прочитано ничего
+    fs::remove_dir_all(d.path().join("data")).unwrap();
+    assert_eq!(ob_core::gaps(&g), 1);
 }
 
 /// Поддельный ИИ на 127.0.0.1: отвечает по списку моделей и чату.

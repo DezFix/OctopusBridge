@@ -58,9 +58,8 @@ pub fn langs(game: &Game) -> Vec<Own> {
     [own].into_iter().chain(more).collect()
 }
 
-pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
-    let dir = game.root.join("game");
-    let from = from.filter(|f| !f.is_empty());
+/// Скрипты игры, готовый перевод автора и сколько не открылось архивов и файлов в них.
+fn collect(dir: &Path, from: Option<&str>) -> Res<(Scripts, Scripts, usize, usize)> {
     let mut scripts = Scripts::new();
     let mut ready = Scripts::new();
     let (mut locked, mut broken) = (0, 0);
@@ -81,7 +80,7 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
             scripts.entry(s.into()).or_default().1 = Some(data);
         }
     };
-    let all = files::walk(&dir);
+    let all = files::walk(dir);
     for p in all.iter().filter(|p| rpa::is(p)) {
         match Rpa::open(p) {
             Ok(a) => {
@@ -98,11 +97,24 @@ pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
     }
     // Файл в папке важнее того же файла в архиве, так делает и сам Ren'Py
     for p in &all {
-        let rel = p.strip_prefix(&dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+        let rel = p.strip_prefix(dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
         if script(&rel) {
             put(&rel, std::fs::read(p).map_err(|e| files::err("Не удалось прочитать", p, e))?);
         }
     }
+    Ok((scripts, ready, locked, broken))
+}
+
+/// Архивы и скрипты, из которых текст не достать.
+pub fn gaps(game: &Game) -> usize {
+    let Ok((scripts, _, locked, broken)) = collect(&game.root.join("game"), None) else { return 1 };
+    let bad = |(rpyc, rpy): &(Option<Vec<u8>>, Option<Vec<u8>>)| rpy.is_none() && rpyc.as_ref().is_some_and(|d| ob_renpy_rpyc::extract_rpyc_ids(d).is_err());
+    locked + broken + scripts.values().filter(|s| bad(s)).count()
+}
+
+pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
+    let from = from.filter(|f| !f.is_empty());
+    let (scripts, ready, locked, broken) = collect(&game.root.join("game"), from)?;
     let mut own = Ready::new(&ready);
     let mut names: Vec<_> = scripts.keys().cloned().collect();
     names.sort();

@@ -43,7 +43,7 @@ fn main() {
         // Настоящая библиотека должна отвечать и сквозь нашу
         let n = GetFileVersionInfoSizeW(wide("C:\\Windows\\System32\\kernel32.dll").as_ptr(), &mut 0);
         std::fs::write("version.txt", n.to_string()).unwrap();
-        let lib = LoadLibraryW(wide("GameAssembly.dll").as_ptr());
+        let lib = LoadLibraryW(wide(if std::env::args().any(|a| a == "mono") { "MonoBleedingEdge\\EmbedRuntime\\mono-2.0-bdwgc.dll" } else { "GameAssembly.dll" }).as_ptr());
         let start: extern "C" fn(bool) = std::mem::transmute(GetProcAddress(lib, c"game_start".as_ptr().cast()));
         let frame: extern "C" fn(u32) = std::mem::transmute(GetProcAddress(lib, c"game_frame".as_ptr().cast()));
         let name = wide("UnityWndClass");

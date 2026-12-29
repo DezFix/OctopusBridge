@@ -385,6 +385,8 @@
   wrap(Scene_Boot.prototype, 'start', function (old) {
     return function () { try { boot(); } catch (e) { console.error('OctopusBridge', e); } return old.apply(this, arguments); };
   });
+  // Игра в архиве могла запуститься раньше нас: свой первый шаг она уже прошла
+  if (window.__obWait && SceneManager._scene && (!(SceneManager._scene instanceof Scene_Boot) || SceneManager._scene._started)) try { boot(); } catch (e) { console.error('OctopusBridge', e); }
 
   // ── Последнее автосохранение в меню загрузки. Работает и без программы: копия лежит на диске ──
   // Файлы сохранений игры не трогаем: место в списке рисуем сами, а данные берём из ob_translation
@@ -639,6 +641,7 @@
     if (c.op === 'speed') speed = Math.max(1, Math.min(8, c.value | 0));
     else if (c.op === 'noclip') noclip = !!c.value;
     else if (c.op === 'auto') auto = !!c.value;
+    else if (c.op === 'tell') tell();
     if (!window.$gameParty) return;
     if (c.op === 'back') return back(c.data);
     if (c.op === 'set' || c.op === 'item') { put(c.id, c.value); if (c.id in frozen) frozen[c.id] = c.value; }
@@ -657,6 +660,82 @@
     // Остальное безопасно только на карте: в меню и на заставке игра упадёт
     else if (!onMap()) return;
     else if (place[c.op]) place[c.op](c);
+  }
+  // ── Весь текст игры. Нужен, когда файлы снаружи не читаются: сама игра их открывать умеет ──
+  var told = [], telling = false, NAME = '$obTold';
+  function tell() {
+    if (telling) return;
+    telling = true;
+    var been = Object.create(null), maps = null, src = '', since = 0, failed = false;
+    function say(s, by) {
+      if (typeof s !== 'string') return;
+      s = key(s);
+      if (!letter.test(s) || been[s]) return;
+      been[s] = 1;
+      told.push([s, typeof by === 'string' ? by : '']);
+    }
+    function commands(list) {
+      list = list || [];
+      for (var i = 0, by = ''; i < list.length; i++) {
+        var c = list[i], p = c.parameters || [];
+        if (c.code === 401 || c.code === 405) {
+          var lines = [p[0]];
+          while (list[i + 1] && list[i + 1].code === c.code) lines.push(list[++i].parameters[0]);
+          say(lines.join('\n'), by);
+          continue;
+        }
+        by = '';
+        if (c.code === 101) { by = p[4]; say(by); }
+        else if (c.code === 102) (p[0] || []).forEach(function (s) { say(s); });
+        else if (c.code === 320 || c.code === 324 || c.code === 325) say(p[1]);
+      }
+    }
+    function pad(n) { n = String(n); while (n.length < 3) n = '0' + n; return n; }
+    function pages(o) { ((o && o.pages) || []).forEach(function (p) { commands(p.list); }); }
+    // Игра падает, если файл не открылся. Нашу неудачу она видеть не должна
+    if (typeof DataManager.checkError === 'function') wrap(DataManager, 'checkError', function (old) {
+      return function () {
+        if (src) {
+          if (this._errorUrl && this._errorUrl.indexOf(src) >= 0) { this._errorUrl = null; failed = true; }
+          if (Array.isArray(this._errors)) {
+            var rest = this._errors.filter(function (e) { return e.name !== NAME; });
+            if (rest.length < this._errors.length) { this._errors = rest; failed = true; }
+          }
+        }
+        return old.apply(this, arguments);
+      };
+    });
+    function step() {
+      if (!booted) return;
+      if (!maps) {
+        // В таблицах уже наш перевод, а оригинал запомнен в fields
+        fields.forEach(function (x) { say(x[2]); });
+        (window.$dataActors || []).forEach(function (a) { if (a) { say(a.name); say(a.nickname); say(a.profile); } });
+        (window.$dataCommonEvents || []).forEach(function (e) { if (e) commands(e.list); });
+        (window.$dataTroops || []).forEach(pages);
+        maps = (window.$dataMapInfos || []).filter(function (m) { return m; }).map(function (m) { return m.id; });
+      }
+      if (src) {
+        var m = window[NAME];
+        if (!m && !failed && Date.now() - since < 5000) return;
+        if (m) { say(m.displayName); (m.events || []).forEach(pages); }
+        window[NAME] = null;
+        src = '';
+        return;
+      }
+      if (!maps.length) { clearInterval(timer); return; }
+      src = 'Map' + pad(maps.shift()) + '.json';
+      since = Date.now();
+      failed = false;
+      window[NAME] = null;
+      // Этот загрузчик при ошибке перечитывает карту, на которой стоит герой
+      var own = DataManager._mapLoader;
+      DataManager._mapLoader = null;
+      try { DataManager.loadDataFile(NAME, src); } catch (e) { failed = true; }
+      DataManager._mapLoader = own;
+    }
+    // Одна карта за раз: игра в это время идёт
+    var timer = setInterval(function () { try { step(); } catch (e) { src = ''; } }, 60);
   }
   // ── Автосохранения: копии уходят программе, места игрока в игре не занимают ──
   var auto = false, copy = null, copyAt = 0, copyMap = 0, copySteps = -1;
@@ -779,6 +858,8 @@
     sent = true;
     var body = { rev: rev }, batch = missed.splice(0, 300);
     if (batch.length) body.missed = batch;
+    var part = told.splice(0, 1000);
+    if (part.length) body.told = part;
     var mine = copy, was = mine && (autoLatest(true) || {}).name;
     if (mine) body.copy = mine;
     // Большой список шлём, только когда в нём что-то изменилось
@@ -803,7 +884,7 @@
       sent = false;
       timer = setTimeout(poll, hold !== null && holdAt ? 80 : 300);
     };
-    x.onerror = x.ontimeout = function () { missed = batch.concat(missed); last = ''; fails++; sent = false; timer = setTimeout(poll, fails > 10 ? 5000 : 500); };
+    x.onerror = x.ontimeout = function () { missed = batch.concat(missed); told = part.concat(told); last = ''; fails++; sent = false; timer = setTimeout(poll, fails > 10 ? 5000 : 500); };
     x.send(JSON.stringify(body));
   }
   poll();

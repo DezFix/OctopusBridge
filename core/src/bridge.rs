@@ -20,21 +20,29 @@ struct Inner {
 
 type OnMissed = Box<dyn Fn(Vec<String>) + Send + Sync>;
 type OnCopy = Box<dyn Fn(&Value) + Send + Sync>;
+/// Строка и кто её говорит.
+type OnTold = Box<dyn Fn(Vec<(String, String)>) + Send + Sync>;
 
 pub struct Session {
     inner: Mutex<Inner>,
     missed: OnMissed,
     copy: OnceLock<OnCopy>,
+    told: OnceLock<OnTold>,
 }
 
 impl Session {
     pub fn new(missed: OnMissed) -> Arc<Self> {
-        Arc::new(Session { inner: Mutex::default(), missed, copy: OnceLock::new() })
+        Arc::new(Session { inner: Mutex::default(), missed, copy: OnceLock::new(), told: OnceLock::new() })
     }
 
     /// Что делать с автосохранением, которое прислала игра.
     pub fn on_copy(&self, f: OnCopy) {
         let _ = self.copy.set(f);
+    }
+
+    /// Что делать с текстом, который игра собрала из своих файлов по просьбе `tell`.
+    pub fn on_told(&self, f: OnTold) {
+        let _ = self.told.set(f);
     }
 
     pub fn connected(&self) -> bool {
@@ -94,6 +102,10 @@ impl Session {
         };
         if let (Some(f), true) = (self.copy.get(), req["copy"].is_object()) {
             f(&req["copy"]);
+        }
+        if let (Some(f), Some(l)) = (self.told.get(), req["told"].as_array()) {
+            let word = |v: &Value| v.as_str().filter(|s| s.len() < 20_000).map(String::from);
+            f(l.iter().filter_map(|x| Some((word(&x[0])?, word(&x[1]).unwrap_or_default()))).collect());
         }
         if !missed.is_empty() {
             (self.missed)(missed);

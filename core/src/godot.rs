@@ -254,6 +254,13 @@ pub fn langs(game: &Game) -> Vec<lang::Own> {
     out
 }
 
+/// Файлы с текстом, которые автор зашифровал. Закрытый целиком архив считаем одним.
+pub fn gaps(game: &Game) -> usize {
+    let Ok(p) = open(game) else { return 0 };
+    let text = |n: &str| matches!(files::ext(Path::new(n)).as_str(), "scn" | "res" | "tscn" | "tres" | "gd" | "gdc" | "json" | "csv" | "tsv" | "txt" | "po" | "mo" | "translation");
+    p.locked as usize + p.index.iter().filter(|(n, e)| e.locked && text(n)).count()
+}
+
 pub fn extract(game: &Game, from: Option<&str>) -> Res<Vec<Found>> {
     let p = open(game)?;
     let mut out = vec![];

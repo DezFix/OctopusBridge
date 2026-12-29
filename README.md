@@ -58,6 +58,7 @@ OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScri
 | Kirikiri (KAG scripts) | Not yet |
 | Wolf RPG Editor | One game so far, version 2.23 |
 | Unity 2020.2 and newer, C# builds | One game so far, version 2021.3 |
+| Unity 2018 to 2020.1, 64-bit C# builds | Experimental, made-up games only |
 | Unity IL2CPP, 64-bit | Not yet, experimental |
 
 "Not yet" means that the engine works in tests on made-up games. What works in each engine is described in the [guide](docs/GUIDE.md#engines).
@@ -82,7 +83,7 @@ The program opens in the language of Windows. You can change it in **Settings â†
 
 - **Keep a copy of your saves** and change only games you are allowed to change.
 - **Experimental:** Unity games built with IL2CPP (64-bit). Written from the documentation and checked only on a made-up game.
-- **Not supported:** Unity older than 2020.2 (except IL2CPP builds), Wolf RPG Pro and Kirikiri games whose author encrypted the scripts.
+- **Not supported:** Unity older than 2018 and 32-bit builds older than 2020.2 (IL2CPP is separate), Wolf RPG Pro and Kirikiri games whose author encrypted the scripts.
 - **The virus check is not a guarantee.** An antivirus may miss a very new virus.
 - **Lettering on a busy background** may leave a smudge.
 

@@ -54,6 +54,11 @@ fn scenario(names: impl Iterator<Item = String>) -> Option<String> {
     names.filter(|n| n.to_lowercase().ends_with(".ks")).find_map(|n| n.find("data/scenario/").map(|i| n[..i].to_string()))
 }
 
+/// Папка `app` самого автора. Нашу собственную за чужую не принимаем.
+pub(crate) fn foreign(app: &Path) -> bool {
+    app.join("package.json").is_file() && !app.join(SHIM_JS).is_file()
+}
+
 /// `exe`: файл, к которому мог быть приклеен архив.
 pub fn find(root: &Path, exe: Option<&Path>) -> Option<Site> {
     let page = |d: &PathBuf| d.join("index.html").is_file() && d.join("data/scenario").is_dir() && d.join("tyrano").is_dir();
@@ -68,9 +73,7 @@ pub fn find(root: &Path, exe: Option<&Path>) -> Option<Site> {
     if let Ok(a) = Asar::open(&res.join("app.asar")) {
         let prefix = scenario(a.index.keys().cloned())?;
         let app = res.join("app");
-        // Нашу собственную папку app за чужую не принимаем
-        let foreign = app.join("package.json").is_file() && !app.join(SHIM_JS).is_file();
-        let ajin = foreign || app.join("override").is_dir();
+        let ajin = foreign(&app) || app.join("override").is_dir();
         let dirs = if ajin { vec![app.join("override"), app] } else { vec![] };
         return Some(Site { asar: Some(a), prefix, ..site(if ajin { Kind::Patched } else { Kind::Asar }, dirs) });
     }
@@ -344,10 +347,12 @@ pub fn launch(game: &Game) -> (PathBuf, Vec<PathBuf>) {
     }
 }
 
+pub const SHUT: &str = "Игра не вышла на связь. Похоже, автор запретил ей загружать файлы рядом с app.asar, и подключить перевод нельзя.";
+
 /// Почему игра молчит: что именно делать, зависит от её сборки.
 pub fn trouble(game: &Game) -> String {
     match find(&game.root, Some(&game.start)) {
-        Some(Site { kind: Kind::Asar, .. }) => "Игра не вышла на связь. Похоже, автор запретил ей загружать файлы рядом с app.asar, и подключить перевод нельзя.",
+        Some(Site { kind: Kind::Asar, .. }) => SHUT,
         _ => "Игра не вышла на связь. Возможно, она запускает другой exe: добавьте в программу его.",
     }
     .into()
@@ -359,9 +364,7 @@ fn copy_path(exe: &Path) -> PathBuf {
 }
 
 pub fn installed(game: &Game) -> bool {
-    let dir = game.root.join(crate::project::DIR);
-    let app = game.root.join("resources/app");
-    dir.join(JS).is_file() || app.join(JS).is_file() || matches!(find(&game.root, None), Some(Site { kind: Kind::Folder(d), .. }) if d.join(JS).is_file())
+    beside(&game.root) || matches!(find(&game.root, None), Some(Site { kind: Kind::Folder(d), .. }) if d.join(JS).is_file())
 }
 
 fn cut(t: &mut Vec<u8>, a: &str, b: &str) {
@@ -427,19 +430,7 @@ pub fn install(game: &Game, dict: &Map<String, Value>, link: Option<&str>, targe
                 Ok(())
             })
         }
-        Kind::Asar => {
-            let a = site.asar.as_ref().unwrap();
-            let mut pkg: Value = serde_json::from_slice(&a.read("package.json")?).map_err(|_| "В архиве игры испорчен package.json.")?;
-            let main = pkg["main"].as_str().unwrap_or("index.js").to_string();
-            let module = pkg["type"] == "module" || main.ends_with(".mjs");
-            let o = pkg.as_object_mut().ok_or("В архиве игры испорчен package.json.")?;
-            o.remove("type");
-            o.insert("main".into(), SHIM_JS.into());
-            files::atomic_write(&app.join(JS), js.as_bytes())?;
-            files::atomic_write(&app.join(SHIM_JS), shim(Some((&main, module))).as_bytes())?;
-            // Последним: пока его нет, игра папку app не замечает
-            files::atomic_write(&app.join("package.json"), pkg.to_string().as_bytes())
-        }
+        Kind::Asar => into_asar(game, site.asar.as_ref().unwrap(), &js),
         Kind::Patched => {
             let pkg: Value = files::read_text(&app.join("package.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
             let main = pkg["main"].as_str().unwrap_or("index.js");
@@ -456,26 +447,68 @@ pub fn install(game: &Game, dict: &Map<String, Value>, link: Option<&str>, targe
                 Ok(())
             })
         }
-        Kind::Zip(p) => {
-            let dir = game.root.join(crate::project::DIR);
-            files::atomic_write(&dir.join(JS), js.as_bytes())?;
-            let glued = files::ext(p) == "exe";
-            let to = if glued { copy_path(p) } else { dir.join("package.nw") };
-            // Копию делаем один раз: словарь лежит рядом с ней отдельным файлом
-            let mark = p.metadata().map(|m| format!("{} {:?}", m.len(), m.modified().ok())).unwrap_or_default();
-            let note = dir.join("copy.txt");
-            if to.is_file() && files::read_text(&note).is_ok_and(|t| t == mark) {
-                return Ok(());
-            }
-            let z = site.zip.as_ref().unwrap();
-            let page = format!("{}index.html", site.prefix);
-            let mut t = z.read(&page)?;
-            let i = after_head(&t);
-            t.splice(i..i, LOADER.bytes());
-            z.copy_with(&to, &page, &t)?;
-            files::atomic_write(&note, mark.as_bytes())
-        }
+        Kind::Zip(p) => into_zip(game, p, site.zip.as_ref().unwrap(), &site.prefix, &js),
     }
+}
+
+/// Рядом с `app.asar` кладём папку `app`: Electron берёт её первой, а она запускает игру из архива.
+pub(crate) fn into_asar(game: &Game, a: &Asar, js: &str) -> Res<()> {
+    let app = game.root.join("resources/app");
+    let mut pkg: Value = serde_json::from_slice(&a.read("package.json")?).map_err(|_| "В архиве игры испорчен package.json.")?;
+    let main = pkg["main"].as_str().unwrap_or("index.js").to_string();
+    let module = pkg["type"] == "module" || main.ends_with(".mjs");
+    let o = pkg.as_object_mut().ok_or("В архиве игры испорчен package.json.")?;
+    o.remove("type");
+    o.insert("main".into(), SHIM_JS.into());
+    files::atomic_write(&app.join(JS), js.as_bytes())?;
+    files::atomic_write(&app.join(SHIM_JS), shim(Some((&main, module))).as_bytes())?;
+    // Последним: пока его нет, игра папку app не замечает
+    files::atomic_write(&app.join("package.json"), pkg.to_string().as_bytes())
+}
+
+/// Делаем копию архива, где страница сама читает наш скрипт.
+pub(crate) fn into_zip(game: &Game, p: &Path, z: &Zip, prefix: &str, js: &str) -> Res<()> {
+    let dir = game.root.join(crate::project::DIR);
+    files::atomic_write(&dir.join(JS), js.as_bytes())?;
+    let glued = files::ext(p) == "exe";
+    let to = if glued { copy_path(p) } else { dir.join("package.nw") };
+    // Копию делаем один раз: словарь лежит рядом с ней отдельным файлом
+    let mark = p.metadata().map(|m| format!("{} {:?}", m.len(), m.modified().ok())).unwrap_or_default();
+    let note = dir.join("copy.txt");
+    if to.is_file() && files::read_text(&note).is_ok_and(|t| t == mark) {
+        return Ok(());
+    }
+    let page = format!("{}index.html", prefix);
+    let mut t = z.read(&page)?;
+    let i = after_head(&t);
+    t.splice(i..i, LOADER.bytes());
+    z.copy_with(&to, &page, &t)?;
+    files::atomic_write(&note, mark.as_bytes())
+}
+
+pub(crate) fn beside(root: &Path) -> bool {
+    root.join(crate::project::DIR).join(JS).is_file() || root.join("resources/app").join(JS).is_file()
+}
+
+/// Убрать свою папку `app`. Чужую не трогаем.
+pub(crate) fn drop_shim(root: &Path) -> Res<()> {
+    let app = root.join("resources/app");
+    if app.join(SHIM_JS).is_file() {
+        for n in ["package.json", SHIM_JS, JS] {
+            files::remove(&app.join(n))?;
+        }
+        // Удалится, только если там не осталось ничего чужого
+        let _ = std::fs::remove_dir(&app);
+    }
+    Ok(())
+}
+
+pub(crate) fn drop_copies(game: &Game) -> Res<()> {
+    files::remove(&copy_path(&game.start))?;
+    for n in [JS, "package.nw", "copy.txt"] {
+        files::remove(&game.root.join(crate::project::DIR).join(n))?;
+    }
+    Ok(())
 }
 
 fn shim(main: Option<(&str, bool)>) -> String {
@@ -489,7 +522,6 @@ fn shim(main: Option<(&str, bool)>) -> String {
 
 pub fn uninstall(game: &Game) -> Res<()> {
     let app = game.root.join("resources/app");
-    let dir = game.root.join(crate::project::DIR);
     match find(&game.root, None).map(|s| s.kind) {
         Some(Kind::Folder(d)) => {
             edit(&d.join("index.html"), false, |_| Ok(()))?;
@@ -503,18 +535,8 @@ pub fn uninstall(game: &Game) -> Res<()> {
             files::remove(&app.join("ob_octopus_add.js"))?;
             files::remove(&app.join(JS))?;
         }
-        Some(Kind::Asar) if app.join(SHIM_JS).is_file() => {
-            for n in ["package.json", SHIM_JS, JS] {
-                files::remove(&app.join(n))?;
-            }
-            // Удалится, только если там не осталось ничего чужого
-            let _ = std::fs::remove_dir(&app);
-        }
+        Some(Kind::Asar) => drop_shim(&game.root)?,
         _ => {}
     }
-    files::remove(&copy_path(&game.start))?;
-    for n in [JS, "package.nw", "copy.txt"] {
-        files::remove(&dir.join(n))?;
-    }
-    Ok(())
+    drop_copies(game)
 }

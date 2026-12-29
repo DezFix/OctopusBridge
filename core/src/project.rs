@@ -65,6 +65,8 @@ impl Entry {
 const SCAN: u32 = 9;
 /// Откуда строка, если в файлах её не было.
 pub const PLAYED: &str = "Найдено в игре";
+/// Файлы не читаются, строку прислала сама игра. На экране её ещё могло не быть.
+pub const TOLD: &str = "Собрано в игре";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
@@ -210,6 +212,18 @@ impl Project {
         out
     }
 
+    /// Текст, который игра собрала сама. Возвращает, сколько строк добавилось.
+    /// Переводить их сразу не нужно: это бывает вся игра, а перевод может быть платным.
+    pub fn told(&mut self, list: Vec<Found>) -> usize {
+        let mut n = 0;
+        for f in list {
+            if self.known(&f.src).is_none() {
+                n += self.merge(vec![f]).len();
+            }
+        }
+        n
+    }
+
     pub fn find(&self, src: &str) -> Option<usize> {
         self.index.get(src).copied()
     }
@@ -245,7 +259,7 @@ impl Project {
             let keep = |e: &Entry| {
                 // Найденное в игре уходит, если теперь та же надпись есть в файлах
                 let extra = || mask::mask(&self.engine, &e.src).is_empty() || mask::looks_like_code(&e.src) || self.known(&e.src).is_some_and(|i| self.entries[i].live() || !e.live());
-                e.status == Status::Edited || e.place == PLAYED && !extra()
+                e.status == Status::Edited || (e.place == PLAYED || e.place == TOLD) && !extra()
             };
             if let Some(e) = old.get(&src).filter(|e| keep(e)).cloned() {
                 old.remove(&src);

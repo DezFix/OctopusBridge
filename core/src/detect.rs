@@ -106,13 +106,11 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
         let name = start.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         return game(Engine::Renpy, label, start, name);
     }
-    if let Some(base) = crate::rpgm::find_base(d) {
+    if let Some(base) = crate::rpgm::loose(d) {
         let start = exe(d, picked).ok_or("В папке игры RPG Maker нет exe.")?;
         let title = files::read_text(&base.join("data/System.json"))
             .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .and_then(|v| v["gameTitle"].as_str().map(str::trim).map(String::from))
-            .filter(|s| !s.is_empty())
+            .and_then(|t| crate::rpgm::title(&t))
             .unwrap_or_else(|| folder_name(d));
         return game(Engine::Rpgm, crate::rpgm::label(&base), start, title);
     }
@@ -149,6 +147,9 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
         if let Some(site) = crate::tyrano::find(d, Some(&start)) {
             let name = site.title().unwrap_or_else(|| folder_name(d));
             return game(Engine::Tyrano, site.label(), start, name);
+        }
+        if let Some(p) = crate::packed::find(d, &start) {
+            return game(Engine::Rpgm, p.label(), start, p.title().unwrap_or_else(|| folder_name(d)));
         }
         if let Some(r) = crate::godot::about(&start) {
             let (label, name) = r?;
