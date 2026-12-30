@@ -35,8 +35,112 @@ export function assign(id, v) {
   return typeof v === 'string' ? `$${name}[${at}] = ${text(v)}` : `${name}[${at}] = ${Math.trunc(v)}`;
 }
 
+// ── Расположение окошек: столбцы слева направо, в каждом окошки сверху вниз ──
+export const PANES = ['main', 'acts', 'view', 'stats', 'objs'];
+export const usual = () => [{ size: 70, panes: [['main', 65], ['acts', 35]] }, { size: 30, panes: [['view', 40], ['stats', 30], ['objs', 30]] }];
+/** Сохранённое расположение годится, только если каждое окошко в нём ровно одно. */
+export function layout(s) {
+  try {
+    const l = JSON.parse(s), size = x => Number.isFinite(x) && x > 0;
+    const all = l.flatMap(c => size(c.size) && c.panes.every(p => size(p[1])) ? c.panes.map(p => p[0]) : [null]);
+    if (all.length === PANES.length && PANES.every(p => all.includes(p))) return l;
+  } catch {}
+  return usual();
+}
+/** Поставить окошко рядом с другим: место оно делит с соседом пополам. */
+export function move(l, name, to, side) {
+  if (name === to) return l;
+  l = l.map(c => ({ ...c, panes: c.panes.filter(p => p[0] !== name) })).filter(c => c.panes.length);
+  const c = l.find(c => c.panes.some(p => p[0] === to)), i = c.panes.findIndex(p => p[0] === to);
+  if (side === 'left' || side === 'right') {
+    c.size /= 2;
+    l.splice(l.indexOf(c) + (side === 'right'), 0, { size: c.size, panes: [[name, 100]] });
+  } else {
+    const half = c.panes[i][1] / 2;
+    c.panes[i] = [to, half];
+    c.panes.splice(i + (side === 'bottom'), 0, [name, half]);
+  }
+  return l;
+}
+function desk() {
+  const box = $('#desk'), found = Object.fromEntries(PANES.map(n => [n, box.querySelector(`[data-pane="${n}"]`)])), pane = n => found[n], hidden = new Set(['view']);
+  const names = { main: say('Текст', 'Text'), acts: say('Действия', 'Actions'), view: say('Картинка', 'Picture'), stats: say('Состояние', 'Status'), objs: say('Предметы', 'Items') };
+  let now = layout(localStorage.getItem('view'));
+  const keep = () => { try { localStorage.setItem('view', JSON.stringify(now)); } catch {} };
+  /** Граница между соседями a и b. Меняем только их доли, остальные стоят на месте. */
+  function gap(wide, a, b, get, put) {
+    const g = document.createElement('div');
+    g.className = 'gap';
+    g.onpointerdown = e => {
+      const at = wide ? 'clientX' : 'clientY', px = x => x.getBoundingClientRect()[wide ? 'width' : 'height'];
+      const from = e[at], left = px(a), sum = left + px(b), share = get(0) + get(1);
+      g.setPointerCapture(e.pointerId);
+      g.classList.add('on');
+      g.onpointermove = m => {
+        const x = Math.min(Math.max(left + m[at] - from, Math.min(60, sum / 2)), sum - Math.min(60, sum / 2)) / sum * share;
+        put(0, x); put(1, share - x);
+        flex(a, x); flex(b, share - x);
+      };
+      g.onlostpointercapture = () => { g.onpointermove = null; g.classList.remove('on'); keep(); };
+    };
+    return g;
+  }
+  // Если сумма долей меньше единицы, браузер оставит пустое место, поэтому берём их с запасом
+  const flex = (x, n) => { x.style.flex = `${n * 1000} 1 0`; return x; };
+  function draw() {
+    const all = PANES.map(pane), was = all.map(p => p.lastElementChild.scrollTop), cols = [];
+    for (const c of now) {
+      const shown = c.panes.filter(p => !hidden.has(p[0]));
+      if (!shown.length) continue;
+      const col = flex(document.createElement('div'), c.size);
+      col.className = 'col';
+      shown.forEach((p, i) => {
+        if (i) { const q = [shown[i - 1], p]; col.append(gap(false, pane(q[0][0]), pane(p[0]), k => q[k][1], (k, v) => { q[k][1] = v; })); }
+        col.append(flex(all[PANES.indexOf(p[0])], p[1]));
+      });
+      if (cols.length) { const q = [cols.at(-1), { col, c }]; cols.push({ gap: gap(true, q[0].col, col, k => q[k].c.size, (k, v) => { q[k].c.size = v; }) }); }
+      cols.push({ col, c });
+    }
+    // Спрятанные окошки остаются в документе: движок пишет в них и дальше
+    all.forEach((p, i) => { p.hidden = hidden.has(PANES[i]); if (p.hidden) box.after(p); });
+    box.replaceChildren(...cols.map(x => x.col || x.gap));
+    all.forEach((p, i) => { p.lastElementChild.scrollTop = was[i]; });
+  }
+  const mark = document.createElement('div');
+  for (const n of PANES) {
+    const p = pane(n), g = p.firstElementChild;
+    g.textContent = names[n];
+    g.onpointerdown = e => {
+      let to = null, side = '';
+      e.preventDefault();
+      g.setPointerCapture(e.pointerId);
+      p.classList.add('held');
+      g.onpointermove = m => {
+        const t = document.elementFromPoint(m.clientX, m.clientY)?.closest('.pane');
+        mark.remove();
+        to = t && t !== p ? t.dataset.pane : null;
+        if (!to) return;
+        // Ближайший край окошка под мышью и есть место, куда встанет перетаскиваемое
+        const r = t.getBoundingClientRect(), x = (m.clientX - r.left) / r.width, y = (m.clientY - r.top) / r.height;
+        side = Object.entries({ left: x, right: 1 - x, top: y, bottom: 1 - y }).sort((a, b) => a[1] - b[1])[0][0];
+        mark.className = 'drop ' + side;
+        t.prepend(mark);
+      };
+      const end = ok => { g.onpointermove = g.onpointerup = g.onlostpointercapture = null; mark.remove(); p.classList.remove('held'); if (ok && to) { now = move(now, n, to, side); keep(); draw(); } };
+      g.onpointerup = () => end(true);
+      g.onlostpointercapture = () => end(false);
+    };
+  }
+  draw();
+  return {
+    show(n, on) { if (on !== hidden.has(n)) return; on ? hidden.delete(n) : hidden.add(n); draw(); },
+    edit(on) { box.classList.toggle('moving', on); $('#reset').hidden = !on; },
+    reset() { now = usual(); localStorage.removeItem('view'); draw(); }
+  };
+}
+
 export async function start(open, names, wasm) {
-  const ask = $('#ask'), sounds = new Map();
+  const ask = $('#ask'), panes = desk(), shut = { acts: false, input: false }, sounds = new Map();
   let api, busy = false, timer = 0, errors = 0, html = false, drawn = false, acts = [], objs = [], main = '', stats = '';
   api = await open(wasm);
   const read = n => { try { return api.readVariable(n); } catch { return undefined; } };
@@ -81,6 +185,8 @@ export async function start(open, names, wasm) {
     const shade = n => { const v = read(n); return typeof v === 'number' && v ? color(v) : ''; }, paper = shade('bcolor');
     const dark = paper && [1, 3, 5].reduce((s, i, n) => s + parseInt(paper.slice(i, i + 2), 16) * [.3, .59, .11][n], 0) < 128;
     set('--back', paper);
+    // Полосы прокрутки в цвет страницы
+    css.colorScheme = dark ? 'dark' : 'light';
     set('--text', shade('fcolor') || (dark ? '#ececec' : ''));
     set('--link', shade('lcolor') || (dark ? '#8ab8ff' : ''));
     const size = read('fsize'), font = read('$fname'), back = read('$backimage');
@@ -149,11 +255,16 @@ export async function start(open, names, wasm) {
   on('actions_changed', l => { html = !!read('usehtml'); acts = l; drawActs(); });
   on('objects_changed', l => { html = !!read('usehtml'); objs = l; drawObjs(); });
   on('user_input', t => { $('#input').value = t; });
-  on('panel_visibility', (type, shown) => { for (const [n, el] of [[MAIN, '#main'], [STATS, '#stats'], [ACTS, '#acts'], [OBJS, '#objs'], [INPUT, '#input']]) if (type & n) $(el).hidden = !shown; });
-  on('view', p => { const v = $('#view'); v.hidden = !p; v.replaceChildren(); if (p) { const i = document.createElement('img'); i.src = url(p); i.alt = ''; v.append(i); } });
+  on('panel_visibility', (type, shown) => {
+    for (const [n, name] of [[MAIN, 'main'], [STATS, 'stats'], [OBJS, 'objs']]) if (type & n) panes.show(name, !!shown);
+    // Действия и строка ввода живут в одном окошке
+    for (const [n, name] of [[ACTS, 'acts'], [INPUT, 'input']]) if (type & n) { shut[name] = !shown; $('#' + name).hidden = !shown; }
+    panes.show('acts', !(shut.acts && shut.input));
+  });
+  on('view', p => { const v = $('#view'); panes.show('view', !!p); v.replaceChildren(); if (p) { const i = document.createElement('img'); i.src = url(p); i.alt = ''; v.append(i); } });
   on('error', e => fail(`${e.description} ${e.location}, ${e.line}`));
   // Игра начата заново: прежние картинка и звук к ней не относятся
-  on('init_game', () => { $('#view').hidden = true; sounds.forEach(a => a.pause()); sounds.clear(); note(''); });
+  on('init_game', () => { panes.show('view', false); sounds.forEach(a => a.pause()); sounds.clear(); note(''); });
   on('msg', async (t, done) => { await dialog(t, [ok]); done(); });
   on('input', async (t, done) => done(await dialog(t, [ok], false, true) ?? ''));
   on('menu', async (items, done) => done(await dialog('', [...items.map((x, i) => [x.name, i]).filter(x => x[0] !== '-'), no]) ?? -1));
@@ -198,6 +309,13 @@ export async function start(open, names, wasm) {
     $(q).textContent = name;
     $(q).onclick = () => act(() => f());
   }
+
+  let moving = false;
+  const turn = on => { moving = on; panes.edit(on); $('#look').textContent = on ? say('Готово', 'Done') : say('Вид', 'View'); note(on ? say('Тяните окошко за полоску с названием. Границы можно двигать всегда.', 'Drag a panel by its title strip. Borders can be moved at any time.') : ''); };
+  turn(false);
+  $('#look').onclick = () => turn(!moving);
+  $('#reset').textContent = say('Вернуть как было', 'Reset');
+  $('#reset').onclick = () => panes.reset();
 
   // ── Для программы ──
   const jobs = [];

@@ -439,6 +439,17 @@ new vm.Script(readFileSync(new URL('../hooks/twine.js', import.meta.url), 'utf8'
     assert.equal(value(n), v);
   }
   assert.deepEqual(errors, []);
+  // Окошки: переставленное стоит рядом с соседом, ни одно не теряется, испорченная запись не мешает
+  const look = l => l.map(c => c.panes.map(p => p[0]).join('+')).join(' | ');
+  assert.equal(look(qsp.usual()), 'main+acts | view+stats+objs');
+  let l = qsp.move(qsp.usual(), 'acts', 'stats', 'top');
+  assert.equal(look(l), 'main | view+acts+stats+objs');
+  l = qsp.move(l, 'main', 'objs', 'right');
+  assert.equal(look(l), 'view+acts+stats+objs | main');
+  assert.equal(look(qsp.move(l, 'objs', 'main', 'left')), 'view+acts+stats | objs | main');
+  assert.equal(qsp.move(l, 'main', 'main', 'left'), l);
+  assert.equal(look(qsp.layout(JSON.stringify(l))), look(l));
+  for (const bad of [null, '', '{}', '[]', '[{"size":1,"panes":[["main",1]]}]', JSON.stringify(l).replace('objs', 'main'), JSON.stringify(l).replace(/"size":\d+/, '"size":0')]) assert.equal(look(qsp.layout(bad)), look(qsp.usual()));
   assert.equal(qsp.color(0x3c1e14), '#141e3c');
   assert.equal(qsp.file('.\\img\\Pic.png'), 'img/Pic.png');
 }

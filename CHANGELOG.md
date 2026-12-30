@@ -4,6 +4,11 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [8.6.0] - 2026-12-30
+
+### Added
+- **QSP: panels of the game can be moved.** Drag the borders to change the size. Press **View** and drag a panel by its title to put it in another place. **Reset** brings the usual look back. Every game remembers its own layout.
+
 ## [8.5.2] - 2026-12-30
 
 ### Fixed

@@ -38,6 +38,8 @@ Everything the program adds to a game can be removed from the same window.
 - New command words, for example `local` and `loop`, can no longer be names of variables.
 - An error in the game code stops only the current action. The window shows its place and line, and you can go on.
 
+Borders between the panels of the game can be dragged. To move a panel, press **View** at the top and drag it by its title strip.
+
 Saves of other QSP players do not fit: the game keeps its own ones in the window. The game cannot start programs or go to the internet.
 
 **Unity.** Ordinary builds from 2018 to 2020.1 are connected experimentally and only if they are 64-bit; older ones do not work yet. Games built with IL2CPP have a `GameAssembly.dll` file. Their support is experimental: no real game has been checked yet. Our plugin lies next to the game as `version.dll`, the game loads it itself, and one button removes it. 32-bit games, games with anti-cheat and games with a mod loader under the same name are not connected.
