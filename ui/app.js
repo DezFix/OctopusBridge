@@ -22,7 +22,7 @@ const LOCAL = [
 ];
 const isLocal = u => /^\w+:\/\/(localhost|127\.|192\.168\.|10\.)/.test(u);
 let models = { url: '', list: [], error: '' };
-const TABS = { rpgmaker: ['home', 'text', 'pics', 'cheats', 'saves', 'map', 'files'], renpy: ['home', 'text', 'pics', 'cheats', 'files'], godot: ['home', 'text', 'cheats', 'files'], twine: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], tyrano: ['home', 'text', 'pics', 'cheats', 'files'], rgss: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], unity: ['home', 'text', 'cheats'], wolf: ['home', 'text', 'pics', 'files'], rm2k: ['home', 'text', 'saves'], kirikiri: ['home', 'text'] };
+const TABS = { rpgmaker: ['home', 'text', 'pics', 'cheats', 'saves', 'map', 'files'], renpy: ['home', 'text', 'pics', 'cheats', 'files'], godot: ['home', 'text', 'cheats', 'files'], twine: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], qsp: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], tyrano: ['home', 'text', 'pics', 'cheats', 'files'], rgss: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], unity: ['home', 'text', 'cheats'], wolf: ['home', 'text', 'pics', 'files'], rm2k: ['home', 'text', 'saves'], kirikiri: ['home', 'text'] };
 // Мышь и клавиши есть в любой игре, что бы ни умел её движок
 for (const list of Object.values(TABS)) list.push('tools');
 /** Картинки открываются из «Инструментов» перевода, поэтому своей вкладки на панели у них нет. */
@@ -148,7 +148,7 @@ async function home() {
   const gone = list.filter(g => g.gone).length, last = list.find(g => g.id === localStorage.getItem('last') && !g.missing), left = g => g.stats.fresh + g.stats.broken;
   $('#main').innerHTML = `<div class="lib"><div class="libl">${last ? `<div class="last">${oct(pct(last.stats))}<div><span class="s">${tx`Вы остановились здесь`}</span><h1 title="${esc(last.name)}">${esc(last.name)}</h1>${bar100(pct(last.stats))}<span class="s n">${last.stats.done ? tx`Переведено ${pct(last.stats)}%, осталось строк: ${num(left(last))}` : tx`Ещё не переведена`}</span></div><button class="go big" data-open="${esc(last.id)}">${ic('open')}${tx`Открыть`}</button></div>` : ''}
     <div class="row"><h2>${tx`Мои игры`}</h2><span class="mist s n">${list.length || ''}</span><span class="grow"></span>${gone ? `<button class="quiet" id="clean">${ic('trash')}${tx`Убрать удалённые: ${num(gone)}`}</button>` : ''}</div><div id="g"></div></div>
-    <div class="drop"><section class="zone">${ic('files')}<h2>${tx`Перетащите сюда игру`}</h2><p class="mist s">${tx`Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine: движок определится сам.`}</p><button class="go" data-a="folder">${ic('files')}${tx`Выбрать папку`}</button><button class="link" data-a="file">${ic('exe')}${tx`Выбрать exe или html`}</button></section>
+    <div class="drop"><section class="zone">${ic('files')}<h2>${tx`Перетащите сюда игру`}</h2><p class="mist s">${tx`Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine, QSP: движок определится сам.`}</p><button class="go" data-a="folder">${ic('files')}${tx`Выбрать папку`}</button><button class="link" data-a="file">${ic('exe')}${tx`Выбрать exe или html`}</button></section>
     <section class="alt"><h3>${tx`Движок не подошёл?`}</h3><p class="mist s">${tx`Программа прочитает текст прямо с экрана и покажет перевод поверх игры.`}</p><button data-scr="open">${ic('screen')}${tx`Перевести с экрана`}</button></section></div></div>`;
   const forget = async g => { if (await ask(tx`Убрать «${g.name}» из списка?`, tx`Файлы игры и перевод останутся на месте.`, tx`Убрать из списка`) && await run('forget', { id: g.id }) !== undefined) home(); };
   if (gone) $('#clean').onclick = async () => { if (await ask(tx`Убрать удалённые игры из списка?`, tx`Их файлов на диске уже нет: ${num(gone)}. Остальные игры останутся в списке.`, tx`Убрать`) && await run('clean') !== undefined) home(); };
@@ -226,7 +226,7 @@ function termsLook() {
 async function tick() {
   clearTimeout(timer);
   if (!inside()) return;
-  const mine = id, want = { cheats: cheat, map: 'map', saves: game.engine === 'twine' ? 'saves' : '' }[tab] || '';
+  const mine = id, want = { cheats: cheat, map: 'map', saves: ['twine', 'qsp'].includes(game.engine) ? 'saves' : '' }[tab] || '';
   try { const s = await call('status', { id, want }); if (mine !== id || !inside()) return; st = s; sensorsWatch(); } catch (e) { toast(e); I.ev = null; return home(); }
   head();
   draw();
@@ -294,7 +294,7 @@ function overview() {
   const s = st.stats, p = pct(s), left = s.fresh + s.broken, ready = playable(s), full = ready && !left;
   const e = game.engine, quiet = `<p class="mist s">`;
   const key = 'home' + JSON.stringify([st.busy, st.busy || s, st.error, st.hidden, st.running, st.mouse, st.locale, cfg.windowed, cfg.target, cfg.source, cfg.provider, G]);
-  const start = (['twine', 'rgss', 'kirikiri'].includes(e) ? '' : `<label class="chk"><input type="checkbox" data-set="windowed" ${cfg.windowed ? 'checked' : ''}>${tx`Открывать игры в окне, а не на весь экран`}</label>`)
+  const start = (['twine', 'qsp', 'rgss', 'kirikiri'].includes(e) ? '' : `<label class="chk"><input type="checkbox" data-set="windowed" ${cfg.windowed ? 'checked' : ''}>${tx`Открывать игры в окне, а не на весь экран`}</label>`)
     + (e === 'wolf' ? `<label class="chk"><input type="checkbox" data-mouse ${st.mouse ? 'checked' : ''} ${st.running || st.busy ? 'disabled' : ''}>${tx`Мышь: листать текст и выбирать ответы`}</label>` : '')
     + (OLD.includes(e) ? `<label class="f">${tx`Язык Windows для этой игры`}<select data-locale ${st.running ? 'disabled' : ''}>${options(PAGES, st.locale)}</select></label>${quiet}${tx`Нужен, если вместо букв значки. Меняется только для самой игры, Windows остаётся прежней.`}</p>` : '');
   const note = e === 'wolf' ? tx`Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет.`
@@ -429,9 +429,9 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Escape') { e.target.value = full.was; $('#g').focus({ preventScroll: true }); }
 });
 
-/* ── Копии сохранений Twine ── */
+/* ── Копии сохранений Twine и QSP ── */
 async function saves() {
-  if (game.engine !== 'twine') return slotsView();
+  if (!['twine', 'qsp'].includes(game.engine)) return slotsView();
   const list = await run('saves', { id }) || [];
   if (tab !== 'saves' || shape === 'settings') return;
   paint('saves' + st.connected, `<div class="view"><div class="bar"><button class="go" data-cmd='{"op":"dump"}' ${st.connected ? '' : 'disabled'}>${ic('saves')}${tx`Сделать копию`}</button><span class="mist s">${st.connected ? tx`Копия хранит все сохранения игры и лежит в её папке.` : tx`Сначала запустите игру.`}</span></div><div id="g"></div></div>`);

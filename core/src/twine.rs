@@ -370,11 +370,14 @@ fn link(s: &str, out: &mut Vec<String>) {
     }
 }
 
+/// Скрипт перевода и связи с программой. Он же работает в окне для QSP.
+pub fn script(dict: &serde_json::Map<String, Value>, link: Option<&str>) -> String {
+    HOOK.replacen("__LINK__", &serde_json::to_string(&link).unwrap(), 1).replacen("__DICT__", &crate::rpgm::script_json(dict), 1)
+}
+
 /// Страница игры с нашим скриптом. `link`: адрес моста или ничего.
 pub fn inject(html: &str, dict: &serde_json::Map<String, Value>, link: Option<&str>) -> String {
-    let js = HOOK
-        .replacen("__LINK__", &serde_json::to_string(&link).unwrap(), 1)
-        .replacen("__DICT__", &crate::rpgm::script_json(dict), 1);
+    let js = script(dict, link);
     let tag = format!("<script data-octopus>{js}</script>");
     let at = rx!(r"(?i)<head\b[^>]*>").find(html).or(rx!(r"(?i)<html\b[^>]*>").find(html)).map_or(0, |m| m.end());
     format!("{}{tag}{}", &html[..at], &html[at..])

@@ -359,6 +359,8 @@ pub fn check(game: &Game) -> Report {
     match game.engine {
         // Рядом с html лежат личные файлы человека: смотрим только саму игру
         Engine::Twine => s.file(&game.start.file_name().unwrap_or_default().to_string_lossy(), std::fs::read(&game.start).ok()),
+        // Код QSP исполняет наш движок: файлы, программы и сеть ему недоступны
+        Engine::Qsp => {}
         Engine::Rpgm => {
             let b = rpgm::base(root);
             // В командах карты автор тоже может писать код
@@ -452,7 +454,7 @@ pub fn check(game: &Game) -> Report {
             }
         }
     }
-    if game.engine != Engine::Twine {
+    if !game.engine.hosted() {
         disk(&mut s, game);
         stamps(&mut s, game);
     }

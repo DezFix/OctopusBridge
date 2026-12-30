@@ -1,7 +1,8 @@
-//! Страница Twine для отдельного окна: файлы игры и мост по одному адресу.
+//! Страница Twine или QSP для отдельного окна: файлы игры и мост по одному адресу.
 
-use crate::games::App;
-use ob_core::{assets, files, twine};
+use crate::games::{App, Open};
+use ob_core::detect::Engine;
+use ob_core::{assets, files, qsp, twine};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use tauri::http::{header, Request, Response, StatusCode};
@@ -27,6 +28,11 @@ pub fn serve(app: &App, label: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>
         g.keep_dump(&v);
         return answer(StatusCode::OK, "application/json", r.to_string().into_bytes());
     }
+    if g.game.engine == Engine::Qsp {
+        if let Some(r) = host(&g, &path) {
+            return r;
+        }
+    }
     let start = g.game.start.file_name().unwrap_or_default().to_string_lossy().into_owned();
     if path == "/" || path == format!("/{start}") {
         return match files::read_text(&g.game.start) {
@@ -39,6 +45,26 @@ pub fn serve(app: &App, label: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>
     let Some(mime) = assets::mime(&files::ext(&p)) else { return none() };
     let range = req.headers().get(header::RANGE).and_then(|h| h.to_str().ok());
     file(&p, mime, range).unwrap_or_else(|_| none())
+}
+
+/// Окно для игр QSP: страница и движок наши, от игры только её файлы.
+fn host(g: &Open, path: &str) -> Option<Response<Vec<u8>>> {
+    let name = if path == "/" { "" } else { path.strip_prefix("/__ob/")? };
+    let none = || answer(StatusCode::NOT_FOUND, "text/plain", vec![]);
+    let read = |p: &std::path::Path| std::fs::read(p).ok().and_then(|d| qsp::modern(&d).ok());
+    let mut r = if let Some(rel) = name.strip_prefix("part/") {
+        // Без имени это сама игра, с именем её часть
+        let p = if rel.is_empty() { Some(g.game.start.clone()) } else { twine::inside(&g.game.root, rel).filter(|p| qsp::is_game(p)) };
+        p.and_then(|p| read(&p)).map_or_else(none, |d| answer(StatusCode::OK, "application/octet-stream", d))
+    } else if name == "hook.js" {
+        let names = qsp::load(&g.game).map(|l| qsp::names(&l)).unwrap_or_default();
+        let js = format!("window.obGame={};\n{}", serde_json::json!({"names": names, "lang": g.target()}), twine::script(&g.shown_dict(), Some("/__ob/rpc")));
+        answer(StatusCode::OK, "text/javascript; charset=utf-8", js.into_bytes())
+    } else {
+        qsp::part(name).map_or_else(none, |(mime, d)| answer(StatusCode::OK, mime, d.to_vec()))
+    };
+    r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, qsp::RULES.parse().unwrap());
+    Some(r)
 }
 
 /// Картинка, звук или видео для вкладки файлов: /игра/архив/путь.

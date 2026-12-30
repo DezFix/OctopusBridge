@@ -16,7 +16,7 @@
 
 </div>
 
-OctopusBridge переводит игры на Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity и Twine. Он работает бесплатно и без ключей, а перевод можно поправить вручную. Пока игра идёт, можно менять деньги, предметы и другие значения.
+OctopusBridge переводит игры на Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine и QSP. Он работает бесплатно и без ключей, а перевод можно поправить вручную. Пока игра идёт, можно менять деньги, предметы и другие значения.
 
 > **Версия 8** написана с нуля на Rust. Старая версия на Python (7.36) осталась на [странице релизов](https://github.com/DezFix/OctopusBridge/releases).
 
@@ -56,6 +56,7 @@ OctopusBridge переводит игры на Ren'Py, RPG Maker, Wolf RPG, Tyra
 | TyranoScript, TyranoBuilder, AjinSyoujyo | Ещё нет |
 | RPG Maker 2000, 2003 | Ещё нет |
 | Kirikiri (сценарии KAG) | Ещё нет |
+| QSP | Ещё нет |
 | Wolf RPG Editor | Пока одна игра, версия 2.23 |
 | Unity от 2020.2, сборки на C# | Пока одна игра, версия 2021.3 |
 | Unity от 2018 до 2020.1, 64-битные сборки на C# | Пробно, только выдуманные игры |
@@ -118,3 +119,5 @@ OctopusBridge бесплатный. Если он вам пригодился, �
 ## Лицензия
 
 [GPL-3.0](LICENSE). Текст с экрана читают сети [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR), Apache-2.0: программа скачивает их отдельно.
+
+Движок QSP внутри программы взят без правок: [сам движок](https://github.com/QSPFoundation/qsp) (MPL 2.0) и [его сборка для веба](https://github.com/QSPFoundation/qsp-wasm-engine) (MIT). Лицензии лежат в `core/vendor/qsp`.

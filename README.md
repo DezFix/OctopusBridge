@@ -16,7 +16,7 @@
 
 </div>
 
-OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity and Twine. It works for free and without keys, and the translation can be corrected by hand. While the game runs, you can change money, items and other values.
+OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine and QSP. It works for free and without keys, and the translation can be corrected by hand. While the game runs, you can change money, items and other values.
 
 > **Version 8** is rewritten from scratch in Rust. The old Python version (7.36) is still on the [releases page](https://github.com/DezFix/OctopusBridge/releases).
 
@@ -56,6 +56,7 @@ OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScri
 | TyranoScript, TyranoBuilder, AjinSyoujyo | Not yet |
 | RPG Maker 2000, 2003 | Not yet |
 | Kirikiri (KAG scripts) | Not yet |
+| QSP | Not yet |
 | Wolf RPG Editor | One game so far, version 2.23 |
 | Unity 2020.2 and newer, C# builds | One game so far, version 2021.3 |
 | Unity 2018 to 2020.1, 64-bit C# builds | Experimental, made-up games only |
@@ -118,3 +119,5 @@ OctopusBridge is free. If you find it useful, you can support it on [Ko-fi](http
 ## License
 
 [GPL-3.0](LICENSE). Text on the screen is read by the [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR) networks, Apache-2.0: the program downloads them separately.
+
+The QSP engine inside the program is unchanged: [the engine](https://github.com/QSPFoundation/qsp) (MPL 2.0) and [its web build](https://github.com/QSPFoundation/qsp-wasm-engine) (MIT). Licenses are in `core/vendor/qsp`.

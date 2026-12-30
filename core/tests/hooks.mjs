@@ -1,5 +1,8 @@
 // Скрипты внутри игры на поддельном движке. Запуск: node tests/hooks.mjs
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
@@ -409,6 +412,49 @@ new vm.Script(readFileSync(new URL('../hooks/twine.js', import.meta.url), 'utf8'
   x.open('GET', 'data/Translate-ja-JP.json'); x.open('GET', 'data/Map001.json?v=1', true); x.open('GET', 'data/Translate-JA-jp.json?a=1');
   assert.deepEqual(got.map(g => g[1]), ['data/Translate-en-US.json', 'data/Map001.json?v=1', 'data/Translate-en-US.json?a=1']);
   assert.equal(got[1][2], true);
+}
+{
+  // QSP: настоящий движок, выдуманная игра. Читы не меняют тип значения и не ломаются на кавычках
+  // Это модули, а рядом с ними нет package.json: node надёжно узнаёт их только по .mjs
+  const dir = mkdtempSync(join(tmpdir(), 'ob-qsp-')), text = p => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const take = async (p, name) => { writeFileSync(join(dir, name), text(p).replaceAll('./qsp-api-BaudLGE0.js', './api.mjs')); return import(pathToFileURL(join(dir, name))); };
+  writeFileSync(join(dir, 'api.mjs'), text('../vendor/qsp/qsp-api-BaudLGE0.js'));
+  globalThis.window = {};
+  const qsp = await take('../hooks/qsp.js', 'qsp.mjs');
+  delete globalThis.window;
+  const { initQspEngine } = await take('../vendor/qsp/wasm-engine.modern.js', 'engine.mjs');
+  rmSync(dir, { recursive: true });
+  const wasm = readFileSync(new URL('../vendor/qsp/qsp-engine.wasm', import.meta.url));
+  const api = await initQspEngine(new Uint8Array(wasm).buffer, { seed: 1 }), errors = [];
+  api.on('error', e => errors.push(e.errorCode));
+  const enc = s => [...s].map(c => String.fromCharCode(c.charCodeAt(0) - 5)).join('');
+  const open = code => { const l = ['QSPGAME', 'made', enc('No'), enc('1'), enc('start'), '', enc(code), enc('0')].join('\r\n') + '\r\n'; return new Uint8Array(Buffer.from(l, 'utf16le')).buffer; };
+  await api.openGame(open("coins = 5 & $who = 'Anna' & w['key'] = 3 & list[2] = 7"));
+  await api.restartGame();
+  const names = ['coins', 'who', 'w', 'list', 'nothing'], value = n => qsp.rows(api, names).find(r => r.name === n)?.value;
+  assert.deepEqual([value('coins'), value('$who'), value("w['key']"), value('list[2]')], [5, 'Anna', 3, 7]);
+  const id = n => qsp.rows(api, names).find(r => r.name === n).id;
+  for (const [n, v] of [['coins', 99], ['$who', "O'Neil <<coins>>"], ["w['key']", 8], ['list[2]', 1]]) {
+    await api.execCode(qsp.assign(id(n), v));
+    assert.equal(value(n), v);
+  }
+  assert.deepEqual(errors, []);
+  assert.equal(qsp.color(0x3c1e14), '#141e3c');
+  assert.equal(qsp.file('.\\img\\Pic.png'), 'img/Pic.png');
+}
+{
+  // В окне QSP вместо числа в строке бывает и слово, у Twine правило прежнее
+  const run = own => {
+    const box = { console, JSON, Math, Object, setInterval() {}, setTimeout() {}, NodeFilter: {}, document: { title: '' }, said: [], alert: s => box.said.push(s) };
+    box.window = box; box.MutationObserver = class { observe() {} };
+    if (own) box.obGame = {};
+    vm.createContext(box);
+    vm.runInContext(readFileSync(new URL('../hooks/twine.js', import.meta.url), 'utf8').replace('__LINK__', 'null').replace('__DICT__', () => JSON.stringify({ '%1 lies here (%2).': 'Здесь лежит %1 (%2).', '%1 and %2': '%1 и %2', Key: 'Ключ', 'Wind blows.': 'Дует ветер.', 'It rains.': 'Идёт дождь.' })), box);
+    box.alert('Key lies here (3).'); box.alert('Key lies there.'); box.alert('Tom and Jerry left'); box.alert('Wind blows.It rains. Wind blows.');
+    return box.said;
+  };
+  assert.deepEqual([...run(true)], ['Здесь лежит Ключ (3).', 'Key lies there.', 'Tom and Jerry left', 'Дует ветер.Идёт дождь. Дует ветер.']);
+  assert.deepEqual([...run(false)], ['Key lies here (3).', 'Key lies there.', 'Tom and Jerry left', 'Wind blows.It rains. Wind blows.']);
 }
 {
   // Другое число и заглавные буквы: перевод тот же, программу не спрашиваем

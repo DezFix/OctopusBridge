@@ -30,6 +30,8 @@ pub enum Engine {
     Rm2k,
     #[serde(rename = "kirikiri")]
     Kirikiri,
+    #[serde(rename = "qsp")]
+    Qsp,
 }
 
 impl Engine {
@@ -45,7 +47,13 @@ impl Engine {
             Engine::Unity => "unity",
             Engine::Rm2k => "rm2k",
             Engine::Kirikiri => "kirikiri",
+            Engine::Qsp => "qsp",
         }
+    }
+
+    /// Игра идёт в нашем окне: своей программы у неё нет, а рядом могут лежать личные файлы.
+    pub fn hosted(self) -> bool {
+        matches!(self, Engine::Twine | Engine::Qsp)
     }
 
     /// Своего скрипта в такой игре нет: на связь она не выходит, а перевод лежит в файлах.
@@ -57,7 +65,7 @@ impl Engine {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Game {
     pub root: PathBuf,
-    /// exe, а для Twine сам html.
+    /// exe, а для Twine и QSP сам файл игры.
     pub start: PathBuf,
     pub engine: Engine,
     pub label: String,
@@ -67,6 +75,9 @@ pub struct Game {
 pub fn detect(path: &Path) -> Res<Game> {
     if path.is_file() && matches!(files::ext(path).as_str(), "html" | "htm") {
         return twine(path).ok_or_else(|| "Это не игра на Twine: в файле нет её истории.".to_string());
+    }
+    if path.is_file() && crate::qsp::is_game(path) {
+        return qsp(path);
     }
     let dir = if path.is_file() { path.parent().unwrap_or(path) } else { path };
     if !dir.is_dir() {
@@ -90,7 +101,7 @@ pub fn detect(path: &Path) -> Res<Game> {
             _ => {}
         }
     }
-    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine.".into()))
+    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine, QSP.".into()))
 }
 
 fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
@@ -163,6 +174,12 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
     if d.join("resources/app.asar").is_file() || d.join("package.nw").is_file() {
         return Err("Файлы игры упакованы в один архив. Такие игры пока не поддерживаются.".into());
     }
+    // Частей у игры бывает несколько, главная обычно самая большая
+    let mut parts: Vec<_> = fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| crate::qsp::is_game(p)).collect();
+    parts.sort_by_key(|p| (std::cmp::Reverse(p.metadata().map_or(0, |m| m.len())), p.clone()));
+    if let Some(p) = parts.first() {
+        return parts.iter().find_map(|p| qsp(p).ok()).map_or_else(|| qsp(p), Ok).map(Some);
+    }
     // Рядом с exe страница лежит в папке приложения
     Ok(["", "www", "app", "package.nw", "resources/app", "resources/app/www"].iter().find_map(|sub| {
         let d = if sub.is_empty() { d.to_path_buf() } else { d.join(sub) };
@@ -208,6 +225,18 @@ fn renpy_version(d: &Path) -> Option<String> {
     pick("renpy/vc_version.py", r#"version\s*=\s*u?['"](\d+)\.(\d+)"#)
         .or_else(|| pick("game/script_version.txt", r"\((\d+),\s*(\d+)"))
         .or_else(|| pick("renpy/__init__.py", r"version_tuple\s*=\s*\(\s*(\d+),\s*(\d+)"))
+}
+
+fn qsp(p: &Path) -> Res<Game> {
+    let d = fs::read(p).map_err(|e| files::err("Не удалось прочитать", p, e))?;
+    crate::qsp::parse(&d)?;
+    Ok(Game {
+        root: p.parent().unwrap_or(p).to_path_buf(),
+        start: p.to_path_buf(),
+        engine: Engine::Qsp,
+        label: "QSP".into(),
+        name: p.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+    })
 }
 
 fn twine(p: &Path) -> Option<Game> {

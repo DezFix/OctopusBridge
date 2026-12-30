@@ -1,7 +1,7 @@
 //! Проверка игры антивирусом, который уже стоит на компьютере: Защитник Windows и ClamAV.
 //! Своих баз у программы нет. Файлы антивирус не удаляет: решает человек.
 
-use crate::detect::{Engine, Game};
+use crate::detect::Game;
 use crate::{files, project, unity};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -26,7 +26,7 @@ pub struct Answer {
 /// и сценарии сюда не входят: их меняет сама игра и наш перевод.
 pub fn sign(game: &Game) -> String {
     let mut h = Sha256::new();
-    let list = if game.engine == Engine::Twine { vec![game.start.clone()] } else { files::walk(&game.root) };
+    let list = if game.engine.hosted() { vec![game.start.clone()] } else { files::walk(&game.root) };
     for p in list {
         let rel = p.strip_prefix(&game.root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
         let name = rel.rsplit('/').next().unwrap_or_default().to_lowercase();
@@ -45,7 +45,7 @@ pub fn sign(game: &Game) -> String {
 /// Проверить игру всеми антивирусами, какие нашлись. На большой игре это минуты.
 pub fn scan(game: &Game) -> Answer {
     // Рядом с html лежат личные файлы человека: проверяем только саму игру
-    let what = if game.engine == Engine::Twine { &game.start } else { &game.root };
+    let what = if game.engine.hosted() { &game.start } else { &game.root };
     let what = PathBuf::from(what.to_string_lossy().trim_start_matches(r"\\?\"));
     let mut a = Answer::default();
     let mut add = |by, found: Option<Vec<Virus>>| {
@@ -158,6 +158,7 @@ fn clam() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::detect::Engine;
 
     fn v(name: &str, file: &str) -> Virus {
         Virus { name: name.into(), file: file.into() }

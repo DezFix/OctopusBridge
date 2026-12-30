@@ -20,12 +20,32 @@
     let n = 0;
     W.set(src.replace(/\d+/g, () => '%' + ++n), tr.replace(/\d+/g, x => '%' + (a.indexOf(x) + 1)));
   }
-  const learn = (a, b) => { D.set(a, b); done.add(key(b)); guess(a, b); };
+  // В своём окне для QSP вместо %1 бывает и слово: «Ключ лежит здесь», «Анна лежит здесь».
+  // Короткие образцы вроде «%1 and %2» подошли бы к любой фразе, поэтому их не берём
+  const forms = [];
+  function form(a, b) {
+    if (!window.obGame || !/%\d/.test(a) || a.replace(/%\d+/g, '').replace(/[^\p{L}]/gu, '').length < 8) return;
+    forms.push([new RegExp('^' + a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%\d+/g, '([^.!?…]{1,40}?)') + '$'), b]);
+  }
+  function loose(k) {
+    for (const [rx, b] of forms) {
+      const m = rx.exec(k);
+      if (m) return b.replace(/%(\d+)/g, (x, i) => m[i] === undefined ? x : D.get(m[i]) ?? m[i]);
+    }
+    // Игра печатает фразы одну за другой в ту же строку: собираем перевод из готовых частей
+    for (let i = Math.min(k.length - 2, 600); i > 2; i--) {
+      if (/[\p{L}\d]/u.test(k[i - 1]) && /[\p{L}\d]/u.test(k[i])) continue;
+      const a = D.get(k.slice(0, i).trim()), b = a === undefined ? null : find(k.slice(i));
+      if (b !== null) return a + (k[i - 1] === ' ' ? ' ' : '') + b;
+    }
+    return null;
+  }
+  const learn = (a, b) => { D.set(a, b); done.add(key(b)); guess(a, b); form(a, b); };
   for (const [a, b] of Object.entries(__DICT__)) learn(a, b);
 
   function find(s) {
     const k = key(s);
-    let t = D.get(k) ?? W.get(k);
+    let t = D.get(k) ?? W.get(k) ?? (window.obGame && !done.has(k) ? loose(k) : null) ?? undefined;
     if (t === undefined) {
       if (!/\d/.test(k)) return null;
       const n = [];
@@ -112,6 +132,7 @@
     return res;
   }
   function put(id, v) {
+    if (window.obGame) return window.obGame.put?.(id, v);
     const p = JSON.parse(id);
     if (book()) return book().set(p.join('.'), v);
     let o = vars();
@@ -121,6 +142,7 @@
   const rooms = new Set();
   document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('tw-passagedata').forEach(p => rooms.add(p.getAttribute('name'))));
   function snapshot(w) {
+    if (window.obGame) return window.obGame.state?.(w, mode, frozen) || { ready: false };
     if (w === 'main') return { ready: true, main: { ...mode, sugar: !!window.SugarCube, vars: !!vars(), rooms: !!jump() } };
     if (w === 'rooms') return { ready: true, rooms: jump() ? [...rooms] : [], unsupported: document.readyState === 'complete' && !jump() };
     if (w === 'saves') return { ready: true, storage: Object.keys(localStorage).length };
@@ -158,7 +180,7 @@
     else if (c.op === 'freeze') c.on ? frozen.set(c.id, c.value) : frozen.delete(c.id);
     else if (c.op === 'back') E() ? E().backward() : history.back();
     else if (c.op === 'forward') E() ? E().forward() : history.forward();
-    else if (c.op === 'goto') jump()?.(c.id);
+    else if (c.op === 'goto') window.obGame ? window.obGame.goto?.(c.id) : jump()?.(c.id);
     else if (c.op in mode) toggle(c.op, !!c.value);
     else if (c.op === 'refresh') E()?.show();
     else if (c.op === 'dump') send = { dump: { id: c.id, data: { ...localStorage } } };

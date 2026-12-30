@@ -203,7 +203,7 @@ const EN = new Map(`
 Открыть папку игры | Open the game folder
 Игру можно бросить прямо в это окно | You can drop a game right into this window
 Перетащите сюда игру | Drop a game here
-Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine: the engine is detected for you.
+Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine, QSP: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine, QSP: the engine is detected for you.
 Сборка IL2CPP: поддержка пробная, на настоящих играх ещё не проверена. | An IL2CPP build: support is experimental and not yet checked on real games.
 Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет. | Wolf RPG does not show the program what happens in the game. The translation is written into its files, the originals are kept next to them and come back with one button. There are no cheats and no live translation here.
 Метки | Labels
@@ -398,6 +398,8 @@ Wolf RPG не показывает программе, что происходи
 Что показать | What to show
 Читы работают в запущенной игре | Cheats work while the game is running
 Запустите игру отсюда. Значения появятся в таблицах, менять их можно прямо во время игры. | Start the game from here. Its values will appear in tables, and you can change them as you play.
+Не загружено | Not loaded
+Ошибок в коде игры: {0}. Часть старых игр написана для прежнего QSP, последняя ошибка видна в окне игры. | Errors in the game code: {0}. Some old games were written for the earlier QSP; the last error is shown in the game window.
 Эта игра сделана на формате Twine, который не показывает свои значения. Перевод в ней работает, а читы нет. | This game uses a Twine format that does not expose its values. Translation works, cheats do not.
 Начните или загрузите игру, и значения появятся. | Start or load a game and the values will appear.
 Читаем значения из игры. | Reading values from the game.
@@ -1297,7 +1299,8 @@ Google, второй адрес | Google, second address
 Нет доступа | Access denied
 Это не игра на Twine: в файле нет её истории. | This is not a Twine game: the file has no story in it.
 Папка не найдена: {0} | Folder not found: {0}
-Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine. | Engine not recognized. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity and Twine are supported.
+Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine, QSP. | Engine not recognized. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine and QSP are supported.
+Файл игры QSP не читается: он повреждён или сделан другой программой. | The QSP game file cannot be read: it is damaged or made by another program.
 В папке игры на Unity нет exe. | There is no exe in the Unity game folder.
 В этой игре стоит защита от вмешательства (античит). Такие игры не поддерживаются. | This game has protection against tampering (anti-cheat). Such games are not supported.
 Эта игра на Unity IL2CPP 32-битная. Пока поддерживаются только 64-битные. | This Unity IL2CPP game is 32-bit. Only 64-bit games are supported for now.

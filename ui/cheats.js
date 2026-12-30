@@ -5,6 +5,7 @@ const CHEATS = {
   renpy: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Сцены`]],
   godot: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Сцены`]],
   twine: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Места`]],
+  qsp: [['main', tx`Основное`], ['vars', tx`Переменные`], ['rooms', tx`Места`]],
   tyrano: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Метки`]],
   unity: [['main', tx`Основное`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`], ['rooms', tx`Сцены`]],
   rgss: [['main', tx`Основное`], ['party', tx`Отряд`], ['items', tx`Предметы`], ['vars', tx`Переменные`], ['flags', tx`Переключатели`]]
@@ -58,6 +59,8 @@ const scenes = (title, note, buttons, tabs = '') => `<section class="scr"><div c
 function mainCheats(m, bar) {
   if (game.engine === 'twine') return paint('m' + JSON.stringify(m), mainPage(bar, `<section><h2>${tx`Чтение`}</h2>${check('fast', tx`Без пауз и анимаций`, m.fast)}${check('links', tx`Показывать, куда ведёт ссылка`, m.links)}<div class="row">${cmdBtn('back', tx`Шаг назад`)}${cmdBtn('forward', tx`Шаг вперёд`)}</div></section>
     <section><h2>${tx`Правила игры`}</h2>${m.sugar ? check('save', tx`Сохраняться где угодно`, m.save) + check('history', tx`Помнить 200 шагов назад`, m.history) : `<p class="mist s">${tx`Сохранения и шаги назад меняются только в играх на SugarCube.`}</p>`}${m.vars ? '' : `<p class="mist s">${tx`Значения эта игра не показывает: таблицы переменных будут пустыми.`}</p>`}${m.rooms ? '' : `<p class="mist s">${tx`Переходить по местам в этой игре нельзя.`}</p>`}</section>`));
+  if (game.engine === 'qsp') return paint('m' + JSON.stringify(m), mainPage(bar, `<section><h2>${tx`Чтение`}</h2>${check('fast', tx`Без пауз и анимаций`, m.fast)}</section>
+    <section><h2>${tx`Место`}</h2><p class="s" style="overflow-wrap:anywhere">${esc(m.place || tx`Не загружено`)}</p>${m.errors ? `<p class="warn s">${tx`Ошибок в коде игры: ${num(m.errors)}. Часть старых игр написана для прежнего QSP, последняя ошибка видна в окне игры.`}</p>` : ''}</section>`));
   if (game.engine === 'renpy') return paint('m' + JSON.stringify(m), mainPage(bar, `<section><h2>${tx`Чтение`}</h2>${check('skip', tx`Пропускать и непрочитанный текст`, m.skip)}${check('instant', tx`Показывать текст сразу целиком`, m.instant)}${check('transitions', tx`Без переходов и вспышек`, m.transitions)}${check('afm', tx`Листать реплики автоматически`, m.afm)}${check('rollback', tx`Разрешить отмотку назад`, m.rollback)}<p class="mist s">${tx`Пропуск включается в самой игре клавишей Tab или Ctrl.`}</p></section>
     <section><h2>${tx`Выбор и доступ`}</h2>${check('choices', tx`Показывать закрытые варианты выбора`, m.choices)}${check('console', tx`Консоль движка, Shift+O в игре`, m.console)}<button data-unlock>${ic('pics')}${tx`Открыть галерею и все сцены`}</button><p class="mist s">${tx`Помечает все сцены и картинки просмотренными. Если галерея открывается по своим отметкам автора, ищите их в переключателях: persistent.`}</p></section>
 `, scenes(tx`Экраны автора`, m.screens?.length ? '' : tx`Своих экранов в игре нет.`, m.screens?.length ? m.screens.map(k => cmdBtn('show', esc(k), { id: k })).join('') + cmdBtn('hide', tx`Скрыть их`) : '')));
@@ -192,9 +195,9 @@ function party(list, bar, live) {
 }
 function rooms(list, bar) {
   const renpy = game.engine !== 'twine';
-  sheetOf('rooms', `${bar}${renpy ? '' : cmdBtn('back', tx`Шаг назад`) + cmdBtn('forward', tx`Шаг вперёд`) + cmdBtn('refresh', tx`Обновить страницу`)}${search(renpy && game.engine !== 'tyrano' ? tx`Найти сцену` : tx`Найти место`)}<span class="mist s n" id="count"></span>`);
+  sheetOf('rooms', `${bar}${renpy ? '' : cmdBtn('back', tx`Шаг назад`) + cmdBtn('forward', tx`Шаг вперёд`) + cmdBtn('refresh', tx`Обновить страницу`)}${search(renpy && !['tyrano', 'qsp'].includes(game.engine) ? tx`Найти сцену` : tx`Найти место`)}<span class="mist s n" id="count"></span>`);
   const show = list.filter(n => match(n)).map((name, i) => ({ id: name, name, i: list.indexOf(name) + 1 }));
   const go = async x => { if (!rooms.told && !await ask(tx`Перейти?`, tx`Игра может не ждать вас там без нужных предметов и событий. Сначала сохранитесь.`, tx`Перейти`)) return; rooms.told = true; send({ op: 'goto', id: x.name }); };
-  grid($('#g'), 'rooms', [{ t: NO, w: '58px', num: true, k: 'i', cls: 'mist' }, { t: game.engine === 'godot' ? tx`Файл сцены` : game.engine === 'unity' ? tx`Сцена` : game.engine === 'tyrano' ? tx`Метка в открытом файле сценария` : renpy ? tx`Сцена в порядке автора` : tx`Место в истории`, k: 'name' }], show, { open: go, menu: x => [[tx`Перейти сюда`, () => go(x)]] });
+  grid($('#g'), 'rooms', [{ t: NO, w: '58px', num: true, k: 'i', cls: 'mist' }, { t: game.engine === 'godot' ? tx`Файл сцены` : game.engine === 'unity' ? tx`Сцена` : game.engine === 'tyrano' ? tx`Метка в открытом файле сценария` : renpy && game.engine !== 'qsp' ? tx`Сцена в порядке автора` : tx`Место в истории`, k: 'name' }], show, { open: go, menu: x => [[tx`Перейти сюда`, () => go(x)]] });
   $('#count').textContent = tx`${num(show.length)}. Двойной щелчок переходит`;
 }

@@ -3,7 +3,6 @@
 //! а то, что человек печатает в других программах, в запись не попадает.
 
 use crate::games::{App, Open};
-use ob_core::detect::Engine;
 use ob_core::{files, launch};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -258,7 +257,7 @@ impl Whose {
         let root = &g.game.root;
         // Windows может назвать игру и по короткому пути, с которого мы её запустили
         let roots = [Some(root.clone()), root.canonicalize().ok(), launch::alias_path(root)].into_iter().flatten().collect();
-        Self { roots, title: (g.game.engine == Engine::Twine).then(|| g.game.name.clone()) }
+        Self { roots, title: g.game.engine.hosted().then(|| g.game.name.clone()) }
     }
 
     fn owns(&self, h: HWND) -> bool {

@@ -29,6 +29,7 @@ pub mod pck;
 pub mod project;
 pub mod renpy;
 pub mod rgss;
+pub mod qsp;
 pub mod rm2k;
 pub mod rpa;
 pub mod rpgm;
@@ -114,6 +115,7 @@ pub fn extract(game: &detect::Game, from: Option<&str>) -> Res<Vec<Found>> {
         detect::Engine::Rpgm => packed::unpack(game).and_then(|_| rpgm::extract(game, from)),
         detect::Engine::Godot => godot::extract(game, from),
         detect::Engine::Twine => twine::extract(game),
+        detect::Engine::Qsp => qsp::extract(game),
         detect::Engine::Tyrano => tyrano::extract(game),
         detect::Engine::Wolf => wolf::extract(game),
         detect::Engine::Rgss => rgss::extract(game),

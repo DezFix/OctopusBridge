@@ -14,6 +14,7 @@ What works in each engine, how the program checks games and how to translate tex
 | TyranoScript | Before launch and live | Yes | Also works when the game is packed in `app.asar`, `package.nw` or its own exe |
 | Wolf RPG | Before launch only | No | The translation is written into the game files |
 | RPG Maker 2000, 2003 | Before launch only | No | The translation is written into the game files |
+| QSP | Before launch and live | Yes | The game opens in the window of the program |
 | Kirikiri | Before launch only | No | The translation is a separate archive next to the game |
 | Unity | Before launch and live | Yes | Our own plugin is added to the game. IL2CPP builds experimentally |
 
@@ -30,6 +31,14 @@ Everything the program adds to a game can be removed from the same window.
 **RPG Maker 2000 and 2003.** No real game has been checked yet. The original files are kept and come back with one button. A message that does not fit into four lines continues in the next window, long item descriptions may be cut off. The game takes letters from the Windows language; the program sets the right one for the game itself, see [Symbols instead of letters](#symbols-instead-of-letters).
 
 **Kirikiri.** No real game has been checked yet. Files of the game are not changed: translated scripts go into `patch.xp3` or the next free number, and the game takes them first. Menus of the engine and text inside its code are not translated. Names that the game may use to find a voice or a portrait are shown among service lines. Encrypted scripts, scripts compiled into `.scn`, and games that do not load extra archives are not supported, and the program says so.
+
+**QSP.** No real game has been checked yet. Give the program a `.qsp` or `.gam` file or a folder with it. The window runs the official engine of a new version, and some old games were written for the earlier one:
+
+- `a` and `$a` are one variable now. If a game keeps a number and a text under one name, it may go wrong.
+- New command words, for example `local` and `loop`, can no longer be names of variables.
+- An error in the game code stops only the current action. The window shows its place and line, and you can go on.
+
+Saves of other QSP players do not fit: the game keeps its own ones in the window. The game cannot start programs or go to the internet.
 
 **Unity.** Ordinary builds from 2018 to 2020.1 are connected experimentally and only if they are 64-bit; older ones do not work yet. Games built with IL2CPP have a `GameAssembly.dll` file. Their support is experimental: no real game has been checked yet. Our plugin lies next to the game as `version.dll`, the game loads it itself, and one button removes it. 32-bit games, games with anti-cheat and games with a mod loader under the same name are not connected.
 

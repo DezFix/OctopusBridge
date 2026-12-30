@@ -4,6 +4,13 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [8.5.0] - 2026-12-30
+
+### Added
+- **QSP games (`.qsp` and `.gam`).** They open in the window of the program, no separate player is needed. Translation before launch and live, variables, moving to any place, ten save slots and copies of saves. The game file is not changed. Checked only on made-up games.
+- The window runs the official QSP engine 5.9.6. It is newer than many games, so some old commands behave differently there: the program fixes the old order of `instr`, `arrpos` and `arrcomp` by itself, the rest is described in the guide.
+- The QSP engine inside the program is unchanged: [the engine](https://github.com/QSPFoundation/qsp) (MPL 2.0) and [its web build](https://github.com/QSPFoundation/qsp-wasm-engine) (MIT). Licenses are in `core/vendor/qsp`.
+
 ## [8.4.0] - 2026-12-29
 
 ### Added

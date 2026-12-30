@@ -12,3 +12,5 @@
 *.ico binary
 *.png binary
 *.woff2 binary
+*.wasm binary
+core/vendor/** -text

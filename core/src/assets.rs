@@ -147,7 +147,7 @@ impl Assets {
                 }
                 None => (game.root.clone(), None, vec![]),
             },
-            Engine::Godot | Engine::Twine | Engine::Unity | Engine::Rm2k | Engine::Kirikiri => (game.root.clone(), None, vec![]),
+            Engine::Godot | Engine::Twine | Engine::Unity | Engine::Rm2k | Engine::Kirikiri | Engine::Qsp => (game.root.clone(), None, vec![]),
         };
         let godot = (game.engine == Engine::Godot).then(|| {
             let pck = godot::open(game).ok()?;
@@ -171,7 +171,7 @@ impl Assets {
             Engine::Wolf => !matches!(kind(p), "other" | "text") && (p.starts_with("Data/") || files::ext(Path::new(p)) == "ttf"),
             Engine::Tyrano => top == "data" && !matches!(files::ext(Path::new(p)).as_str(), "ks" | "tjs"),
             // Рядом с html могут лежать личные файлы человека
-            Engine::Twine | Engine::Unity | Engine::Rm2k | Engine::Kirikiri => !matches!(kind(p), "other" | "text"),
+            Engine::Twine | Engine::Unity | Engine::Rm2k | Engine::Kirikiri | Engine::Qsp => !matches!(kind(p), "other" | "text"),
         }
     }
 

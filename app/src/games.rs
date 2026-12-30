@@ -518,7 +518,7 @@ impl Open {
 
     fn sensors(&self) -> Option<Vec<sensors::Seen>> {
         // Игра на Twine идёт в нашем же окне, своей программы у неё нет
-        if self.game.engine == Engine::Twine {
+        if self.game.engine.hosted() {
             return None;
         }
         let exes = self.exes.get_or_init(|| {
@@ -1012,7 +1012,7 @@ impl Open {
             let hidden = self.hidden.load(Relaxed);
             v.push(match engine {
                 _ if hidden => Check::new(2, "Перевод убран из игры.", Some("show")),
-                Engine::Twine => Check::new(0, "Перевод готов: программа подставит его сама.", None),
+                Engine::Twine | Engine::Qsp => Check::new(0, "Перевод готов: программа подставит его сама.", None),
                 _ if self.installed() => Check::new(0, "Перевод записан в игру.", None),
                 _ => Check::new(2, "Перевода в игре нет: его могли стереть обновление игры или проверка файлов.", Some("install")),
             });
@@ -1027,7 +1027,7 @@ impl Open {
                 WAITS => Check::new(1, "Игра запущена, но на связь ещё не вышла.", None),
                 _ => Check::new(1, "Игру ещё не запускали из программы. Перевод на ходу и читы работают, только если запустить её отсюда.", Some("play")),
             });
-            let files = matches!(engine, Engine::Rgss | Engine::Unity | Engine::Twine);
+            let files = matches!(engine, Engine::Rgss | Engine::Unity | Engine::Twine | Engine::Qsp);
             if !files && std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], app.server.port).into(), Duration::from_secs(2)).is_err() {
                 v.push(Check::new(2, "Игра не сможет связаться с программой: связь внутри компьютера закрыта. Обычно это антивирус или брандмауэр.", None));
             }
@@ -1332,8 +1332,12 @@ impl Open {
             Engine::Unity => unity::installed(&self.game),
             Engine::Rm2k => rm2k::installed(&self.game.root),
             Engine::Kirikiri => kirikiri::installed(&self.game.root),
-            Engine::Twine => false,
+            Engine::Twine | Engine::Qsp => false,
         }
+    }
+
+    pub fn target(&self) -> String {
+        self.project.lock().unwrap().target.clone()
     }
 
     pub fn shown_dict(&self) -> Map<String, Value> {
@@ -1348,7 +1352,7 @@ impl Open {
         // Перевод мог сделать сам автор: тогда своих строк нет, а показывать есть что
         let keep = token.is_some() || !dict.is_empty() || !self.hidden.load(Relaxed) && !self.same().is_empty();
         match self.game.engine {
-            Engine::Twine => Ok(()),
+            Engine::Twine | Engine::Qsp => Ok(()),
             Engine::Rpgm if keep => {
                 let lang = self.project.lock().unwrap().target.clone();
                 if let Some(p) = packed::find(root, &self.game.start) {
@@ -1497,7 +1501,7 @@ impl Open {
         };
         let g = self.clone();
         std::thread::spawn(move || g.catch(rx));
-        let started = if self.game.engine == Engine::Twine { self.window(h, &app) } else { self.process(&token) };
+        let started = if self.game.engine.hosted() { self.window(h, &app) } else { self.process(&token) };
         if started.is_err() {
             self.finish();
         }
@@ -1547,7 +1551,7 @@ impl Open {
                 std::thread::spawn(move || rgss::listen(root, s.clone(), || g.live().is_some_and(|l| Arc::ptr_eq(&l, &s))));
             }
         }
-        if self.game.engine != Engine::Twine && !self.game.engine.silent() {
+        if !self.game.engine.hosted() && !self.game.engine.silent() {
             // Скрипт для этих движков работает не в каждой игре: говорим об этом прямо
             let (g, session) = (self.clone(), self.live());
             std::thread::spawn(move || {
