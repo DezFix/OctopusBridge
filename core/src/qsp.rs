@@ -140,8 +140,8 @@ pub fn write(locs: &[Loc]) -> Vec<u8> {
 pub fn modern(d: &[u8]) -> Res<Vec<u8>> {
     let mut locs = parse(d)?;
     for l in &mut locs {
-        l.code = swap(&l.code);
-        l.acts.iter_mut().for_each(|a| a.code = swap(&a.code));
+        l.code = renew(&l.code);
+        l.acts.iter_mut().for_each(|a| a.code = renew(&a.code));
     }
     Ok(write(&locs))
 }
@@ -297,6 +297,83 @@ fn swap(code: &str) -> String {
         }
     }
     out + &text(at, c.len())
+}
+
+/// Код, записанный так, как его поймёт новый движок. В фигурных скобках такой же код.
+fn renew(code: &str) -> String {
+    let c: Vec<char> = code.chars().collect();
+    let (mut out, mut at) = (String::new(), 0);
+    for (t, from, to) in tokens(&c) {
+        if let (Tok::Code(s), Some('}')) = (t, c.get(to - 1)) {
+            out.extend(&c[at..=from]);
+            out += &renew(&s);
+            at = to - 1;
+        }
+    }
+    out.extend(&c[at..]);
+    close(&swap(&out))
+}
+
+/// Все ли блоки закрыты словом `end`, если читать код, как новый движок:
+/// пока открыта скобка, команда продолжается и на следующих строках.
+fn whole(t: &[(Tok, usize, usize)]) -> bool {
+    let (mut deep, mut round, mut square, mut row): (usize, usize, usize, Vec<&Tok>) = (0, 0, 0, vec![]);
+    let mut colon = None;
+    for tok in t.iter().map(|t| &t.0).chain([&Tok::Line]) {
+        match tok {
+            Tok::Sym('(') => round += 1,
+            Tok::Sym(')') => round = round.saturating_sub(1),
+            Tok::Sym('[') => square += 1,
+            Tok::Sym(']') => square = square.saturating_sub(1),
+            Tok::Sym(':') if round + square == 0 && colon.is_none() => colon = Some(row.len()),
+            Tok::Line if round + square == 0 => {
+                if let Some(Tok::Word(w)) = row.first() {
+                    match upper(w).as_str() {
+                        // Блок это строка, которая кончается двоеточием
+                        "IF" | "ACT" | "LOOP" if colon == Some(row.len() - 1) => deep += 1,
+                        "END" => deep = deep.saturating_sub(1),
+                        _ => {}
+                    }
+                }
+                row.clear();
+                colon = None;
+                continue;
+            }
+            _ => {}
+        }
+        row.push(tok);
+    }
+    deep == 0 && row.is_empty()
+}
+
+/// Прежний движок кончал команду вместе со строкой, и о забытой скобке узнавал, только дойдя
+/// до неё. Новый ищет её дальше и теряет `end`. Закрываем сами, но лишь когда это помогает.
+fn close(code: &str) -> String {
+    let c: Vec<char> = code.chars().collect();
+    let t = tokens(&c);
+    if whole(&t) {
+        return code.to_string();
+    }
+    let (mut out, mut at, mut open) = (String::new(), 0, vec![]);
+    for (i, (tok, ..)) in t.iter().enumerate() {
+        match tok {
+            Tok::Sym('(') => open.push(')'),
+            Tok::Sym('[') => open.push(']'),
+            Tok::Sym(')' | ']') => drop(open.pop()),
+            _ => {}
+        }
+        if open.is_empty() || !matches!(t.get(i + 1).map(|t| &t.0), None | Some(Tok::Line)) {
+            continue;
+        }
+        // Двоеточие или & в конце строки к скобке не относятся
+        let last = if i > 0 && matches!(tok, Tok::Sym(':' | '&')) { i - 1 } else { i };
+        out.extend(&c[at..t[last].2]);
+        out.extend(open.drain(..).rev());
+        at = t[last].2;
+    }
+    out.extend(&c[at..]);
+    let fixed: Vec<char> = out.chars().collect();
+    if whole(&tokens(&fixed)) { out } else { code.to_string() }
 }
 
 /// Имена переменных, какие встречаются в коде: сам движок их списка не отдаёт.

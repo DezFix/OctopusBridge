@@ -4,6 +4,11 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [8.5.1] - 2026-12-30
+
+### Fixed
+- **QSP: "Token [end] not found!" in old games.** If the author forgot a closing bracket, the new engine looked for it in the next lines and lost the end of the block. The program now closes the bracket at the end of its line, as the earlier engine did. The game file is not changed.
+
 ## [8.5.0] - 2026-12-30
 
 ### Added

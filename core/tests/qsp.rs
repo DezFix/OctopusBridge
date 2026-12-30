@@ -107,7 +107,7 @@ fn old_search_order_is_fixed() {
     assert_eq!(new("x = instr(1, $a, 'b, c') + 2"), "x = instr($a, 'b, c', 1) + 2");
     assert_eq!(new("if arrpos(0,'$s','q') >= 0: y=1"), "if arrpos('$s', 'q', 0) >= 0: y=1");
     assert_eq!(new("x = instr(n+1, $a, $mid(1, $b, 2))"), "x = instr($a, $mid(1, $b, 2), n+1)");
-    for same in ["instr($a, 'b', 1)", "instr($a, 'b')", "arrpos('s', 5, 1)", "*pl 'instr(1, $a, $b)'", "instr(1, $a"] {
+    for same in ["instr($a, 'b', 1)", "instr($a, 'b')", "arrpos('s', 5, 1)", "*pl 'instr(1, $a, $b)'"] {
         assert_eq!(new(same), same);
     }
 }
@@ -119,4 +119,18 @@ fn window_gets_only_our_files() {
     }
     assert!(qsp::part("../README.md").is_none());
     assert!(!qsp::RULES.contains("http") && !qsp::RULES.contains("'unsafe-eval'"));
+}
+
+/// Прежний движок кончал команду в конце строки, новый ждёт скобку ниже и теряет `end`.
+#[test]
+fn forgotten_bracket_does_not_eat_the_block() {
+    let new = |s: &str| qsp::parse(&qsp::modern(&qsp::write(&[loc("a", "", s, &[])])).unwrap()).unwrap()[0].code.clone();
+    assert_eq!(new("x=1\r\nif x=1:\r\nif x=2: y=(3\r\n*pl 'a ('\r\nend"), "x=1\r\nif x=1:\r\nif x=2: y=(3)\r\n*pl 'a ('\r\nend");
+    assert_eq!(new("if x=1:\r\ny[(3 = 4 & ! note (\r\nend"), "if x=1:\r\ny[(3 = 4)] & ! note (\r\nend");
+    assert_eq!(new("act 'q':\r\nif (x=1 and (y=2):\r\n*pl 'a'\r\nend\r\nend"), "act 'q':\r\nif (x=1 and (y=2)):\r\n*pl 'a'\r\nend\r\nend");
+    assert_eq!(new("dynamic {if x=1:\r\ny=(3\r\nend}"), "dynamic {if x=1:\r\ny=(3)\r\nend}");
+    // Перенос внутри скобок в новых играх законный, а без `end` вовсе скобки ни при чём
+    for same in ["if x=1:\r\ny=(3 +\r\n4)\r\nend", "y=(3 +\r\n4)", "if x=1:\r\n*pl 'a'", "if x=1:\r\n! it (\r\nend & y=(3)", "if x=1: y=2 else y=3"] {
+        assert_eq!(new(same), same);
+    }
 }
