@@ -51,13 +51,15 @@ pub fn serve(app: &App, label: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>
 fn host(g: &Open, path: &str) -> Option<Response<Vec<u8>>> {
     let name = if path == "/" { "" } else { path.strip_prefix("/__ob/")? };
     let none = || answer(StatusCode::NOT_FOUND, "text/plain", vec![]);
-    let read = |p: &std::path::Path| std::fs::read(p).ok().and_then(|d| qsp::modern(&d).ok());
+    let all = || qsp::load(&g.game).map(|l| (qsp::old(&l), l)).unwrap_or_default();
+    let read = |p: &std::path::Path| std::fs::read(p).ok().and_then(|d| qsp::modern(&d, &all().0).ok());
     let mut r = if let Some(rel) = name.strip_prefix("part/") {
         // Без имени это сама игра, с именем её часть
         let p = if rel.is_empty() { Some(g.game.start.clone()) } else { twine::inside(&g.game.root, rel).filter(|p| qsp::is_game(p)) };
         p.and_then(|p| read(&p)).map_or_else(none, |d| answer(StatusCode::OK, "application/octet-stream", d))
     } else if name == "hook.js" {
-        let names = qsp::load(&g.game).map(|l| qsp::names(&l)).unwrap_or_default();
+        let (old, locs) = all();
+        let names = qsp::names(&locs, &old);
         let js = format!("window.obGame={};\n{}", serde_json::json!({"names": names, "lang": g.target()}), twine::script(&g.shown_dict(), Some("/__ob/rpc")));
         answer(StatusCode::OK, "text/javascript; charset=utf-8", js.into_bytes())
     } else {

@@ -56,7 +56,7 @@ OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScri
 | TyranoScript, TyranoBuilder, AjinSyoujyo | Not yet |
 | RPG Maker 2000, 2003 | Not yet |
 | Kirikiri (KAG scripts) | Not yet |
-| QSP | Not yet |
+| QSP | One game so far |
 | Wolf RPG Editor | One game so far, version 2.23 |
 | Unity 2020.2 and newer, C# builds | One game so far, version 2021.3 |
 | Unity 2018 to 2020.1, 64-bit C# builds | Experimental, made-up games only |

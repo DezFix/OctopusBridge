@@ -32,9 +32,9 @@ Everything the program adds to a game can be removed from the same window.
 
 **Kirikiri.** No real game has been checked yet. Files of the game are not changed: translated scripts go into `patch.xp3` or the next free number, and the game takes them first. Menus of the engine and text inside its code are not translated. Names that the game may use to find a voice or a portrait are shown among service lines. Encrypted scripts, scripts compiled into `.scn`, and games that do not load extra archives are not supported, and the program says so.
 
-**QSP.** No real game has been checked yet. Give the program a `.qsp` or `.gam` file or a folder with it. The window runs the official engine of a new version, and some old games were written for the earlier one:
+**QSP.** One real game has been checked so far. Give the program a `.qsp` or `.gam` file or a folder with it. The window runs the official engine of a new version, and some old games were written for the earlier one:
 
-- `a` and `$a` are one variable now. If a game keeps a number and a text under one name, it may go wrong.
+- `a` and `$a` are one variable now. The program separates them if the game sets both, but a name put together while the game runs may be missed.
 - New command words, for example `local` and `loop`, can no longer be names of variables.
 - An error in the game code stops only the current action. The window shows its place and line, and you can go on.
 

@@ -4,6 +4,15 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [8.5.2] - 2026-12-30
+
+### Fixed
+- **QSP: old games start and run.** Checked on the first real game: before, it stopped at once with "Token [end] not found!". The earlier engine read some things differently, and the program now takes that into account when it opens a game. The game file is not changed.
+  - A condition with only a comment after the colon no longer waits for `end`.
+  - A text and a number under one name (`$week` and `week`) are two variables again.
+  - A number that was never set is shown inside a text as 0, not as an empty place.
+- **QSP cheats:** in large games single values come first, long lists no longer push them out of the table.
+
 ## [8.5.1] - 2026-12-30
 
 ### Fixed

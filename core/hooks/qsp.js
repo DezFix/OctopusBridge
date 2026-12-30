@@ -16,15 +16,15 @@ const unpack = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
 
 /** Значения игры: движок отдаёт их только по имени, поэтому имена приходят из файла. */
 export function rows(api, names) {
-  const out = [];
-  for (const name of names) {
-    let n = 0;
-    try { n = api.readVariableSize(name); } catch { continue; }
-    for (let i = 0; i < Math.min(n, 500) && out.length < 5000; i++) {
+  const out = [], size = n => { try { return api.readVariableSize(n); } catch { return 0; } };
+  // Одиночные значения вперёд: в большой игре длинные списки заняли бы всё место
+  const all = names.map(n => [n, size(n)]).filter(x => x[1]);
+  for (const [name, n] of [...all.filter(x => x[1] === 1), ...all.filter(x => x[1] > 1)]) {
+    for (let i = 0; i < Math.min(n, 100) && out.length < 5000; i++) {
       const { value, key } = api.readVariableItem(name, i);
       if (typeof value !== 'number' && typeof value !== 'string' || value.length > 200) continue;
       const by = typeof key === 'string' ? key : i, type = typeof value === 'string' ? '$' : '';
-      out.push({ id: JSON.stringify([name, by]), name: type + name + (by === 0 && n === 1 ? '' : typeof by === 'string' ? `['${by}']` : `[${by}]`), value });
+      out.push({ id: JSON.stringify([name, by]), name: type + name.replace(/__ob$/, '') + (by === 0 && n === 1 ? '' : typeof by === 'string' ? `['${by}']` : `[${by}]`), value });
     }
   }
   return out;

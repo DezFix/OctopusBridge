@@ -137,13 +137,112 @@ pub fn write(locs: &[Loc]) -> Vec<u8> {
 
 /// Игра для движка. Он новее многих игр, и часть старых команд в нём записывается иначе.
 /// Сам файл остаётся прежним, меняется только то, что уходит в окно.
-pub fn modern(d: &[u8]) -> Res<Vec<u8>> {
+/// `old` собран по всей игре вместе с её частями.
+pub fn modern(d: &[u8], old: &Old) -> Res<Vec<u8>> {
     let mut locs = parse(d)?;
     for l in &mut locs {
-        l.code = renew(&l.code);
-        l.acts.iter_mut().for_each(|a| a.code = renew(&a.code));
+        l.text = old.adapt(&l.text);
+        l.code = renew(&old.adapt(&l.code));
+        for a in &mut l.acts {
+            a.name = old.adapt(&a.name);
+            a.code = renew(&old.adapt(&a.code));
+        }
     }
     Ok(write(&locs))
+}
+
+/// Хвост имени, под которым живёт строковая половина пары. Его же прячет `qsp.js`.
+const TWIN: &str = "__ob";
+
+/// Что в игре рассчитано на прежний движок.
+#[derive(Debug, Default)]
+pub struct Old {
+    /// Имена, под которыми живут сразу строка и число.
+    pub twins: HashSet<String>,
+    /// Незаданное число игра ждёт нулём, а не пустым местом.
+    pub zero: bool,
+}
+
+/// Прежний движок держал `$week` и `week` отдельно: в одной название дня, в другой его номер.
+/// В новом это одна переменная. Находим имена, которым игра присваивает и то, и другое.
+pub fn old(locs: &[Loc]) -> Old {
+    let (mut text, mut plain, mut one) = (HashSet::new(), HashSet::new(), HashSet::new());
+    let mut todo: Vec<String> = locs.iter().flat_map(|l| std::iter::once(&l.code).chain(l.acts.iter().map(|a| &a.code))).cloned().collect();
+    while let Some(code) = todo.pop() {
+        let c: Vec<char> = code.chars().collect();
+        let t: Vec<Tok> = tokens(&c).into_iter().map(|t| t.0).collect();
+        let mut start = true;
+        for i in 0..t.len() {
+            let now = std::mem::replace(&mut start, false);
+            match &t[i] {
+                Tok::Line | Tok::Sym('&' | ':') => start = true,
+                Tok::Code(s) => todo.push(s.clone()),
+                // Ссылка тоже меняет переменные
+                Tok::Str(s) => todo.extend(rx!(r#"(?i)exec:([^"]*)"#).captures_iter(s).map(|m| m[1].to_string())),
+                Tok::Word(w) if matches!(upper(w).as_str(), "SET" | "LET" | "ELSE") => start = true,
+                Tok::Word(w) if now => {
+                    // Номер в скобках пропускаем и смотрим, присваивание ли это
+                    let (mut j, mut deep) = (i + 1, 0);
+                    while let Some(x) = t.get(j) {
+                        match x {
+                            Tok::Sym('[') => deep += 1,
+                            Tok::Sym(']') => deep -= 1,
+                            _ if deep == 0 => break,
+                            _ => {}
+                        }
+                        j += 1;
+                    }
+                    if matches!(t.get(j), Some(Tok::Sym('+' | '-' | '*' | '/'))) {
+                        j += 1;
+                    }
+                    if t.get(j) != Some(&Tok::Sym('=')) {
+                        continue;
+                    }
+                    if w.starts_with('$') {
+                        text.insert(upper(w));
+                    } else {
+                        // Прежний движок строку сюда не положил бы: игра написана для нового
+                        if matches!(t.get(j + 1), Some(Tok::Str(s)) if s.trim().parse::<i64>().is_err()) {
+                            one.insert(upper(w));
+                        }
+                        plain.insert(upper(w));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    // Эти имена читает или заполняет сам движок
+    text.retain(|w| plain.contains(w) && !one.contains(w) && !system(w) && !matches!(w.as_str(), "ARGS" | "RESULT" | "USEHTML" | "BCOLOR" | "FCOLOR" | "LCOLOR" | "FSIZE"));
+    Old { zero: !text.is_empty() || one.is_empty() && !plain.is_empty(), twins: text }
+}
+
+impl Old {
+    fn adapt(&self, s: &str) -> String {
+        let s = part_ways(s, &self.twins);
+        if !self.zero || !s.contains("<<") {
+            return s;
+        }
+        // Длина бывает и у строки, и у числа, поэтому проверка верна для любого значения
+        rx!(r"<<\s*([^\W\d]\w*(?:\[(?:[^\[\]<>]|<<[^<>]*>>)*\])?)\s*>>").replace_all(&s, |m: &regex::Captures| match &m[1] {
+            n if n.eq_ignore_ascii_case("rnd") => m[0].to_string(),
+            n => format!("<<iif(len({n}),{n},0)>>"),
+        }).into_owned()
+    }
+}
+
+fn part_ways(s: &str, pairs: &HashSet<String>) -> String {
+    if pairs.is_empty() || !s.contains('$') && !s.to_ascii_lowercase().contains("killvar") {
+        return s.to_string();
+    }
+    let has = |w: &str| pairs.contains(&w.to_uppercase());
+    // Имя без $ стирало обе половины
+    let s = rx!(r#"(?i)\bkillvar\s+(['"])([^\W\d]\w*)['"](\s*,\s*[\w\[\]+-]+)?"#).replace_all(s, |m: &regex::Captures| {
+        let (q, w) = (&m[1], &m[2]);
+        if has(w) { format!("{} & killvar {q}${w}{q}{}", &m[0], m.get(3).map_or("", |x| x.as_str())) } else { m[0].to_string() }
+    });
+    // Имена бывают и в строках: `<<$week>>`, `exec:`, `arrsize('$week')`
+    rx!(r"\$([^\W\d][\w.]*)").replace_all(&s, |m: &regex::Captures| if has(&m[1]) { format!("{}{TWIN}", &m[0]) } else { m[0].to_string() }).into_owned()
 }
 
 // ── Код ──
@@ -311,7 +410,7 @@ fn renew(code: &str) -> String {
         }
     }
     out.extend(&c[at..]);
-    close(&swap(&out))
+    mend(&swap(&out))
 }
 
 /// Все ли блоки закрыты словом `end`, если читать код, как новый движок:
@@ -346,14 +445,45 @@ fn whole(t: &[(Tok, usize, usize)]) -> bool {
     deep == 0 && row.is_empty()
 }
 
+/// Старый код, который новый движок делит на блоки иначе. Трогаем его, лишь когда иначе
+/// блоки не сходятся и правка это исправляет: новые игры так писать вправе.
+fn mend(code: &str) -> String {
+    let good = |s: &String| whole(&tokens(&s.chars().collect::<Vec<_>>()));
+    let code = code.to_string();
+    if good(&code) {
+        return code;
+    }
+    let noted = note(&code);
+    let closed = close(&noted);
+    [noted, close(&code), closed].into_iter().find(good).unwrap_or(code)
+}
+
+/// `if x: ! замечание` прежний движок считал законченной командой, а новый ждёт за ней блок.
+/// Знак & после двоеточия говорит ему то же самое.
+fn note(code: &str) -> String {
+    let c: Vec<char> = code.chars().collect();
+    let (mut out, mut at, mut start) = (String::new(), 0, true);
+    let mut block = false;
+    for (tok, _, to) in tokens(&c) {
+        if start {
+            block = matches!(&tok, Tok::Word(w) if matches!(upper(w).as_str(), "IF" | "ACT" | "LOOP"));
+        }
+        start = tok == Tok::Line;
+        if block && tok == Tok::Sym(':') && c[to..].iter().find(|c| !matches!(c, ' ' | '\t')) == Some(&'!') {
+            out.extend(&c[at..to]);
+            out.push('&');
+            at = to;
+        }
+    }
+    out.extend(&c[at..]);
+    out
+}
+
 /// Прежний движок кончал команду вместе со строкой, и о забытой скобке узнавал, только дойдя
-/// до неё. Новый ищет её дальше и теряет `end`. Закрываем сами, но лишь когда это помогает.
+/// до неё. Новый ищет её дальше и теряет `end`. Закрываем в конце строки.
 fn close(code: &str) -> String {
     let c: Vec<char> = code.chars().collect();
     let t = tokens(&c);
-    if whole(&t) {
-        return code.to_string();
-    }
     let (mut out, mut at, mut open) = (String::new(), 0, vec![]);
     for (i, (tok, ..)) in t.iter().enumerate() {
         match tok {
@@ -372,12 +502,11 @@ fn close(code: &str) -> String {
         at = t[last].2;
     }
     out.extend(&c[at..]);
-    let fixed: Vec<char> = out.chars().collect();
-    if whole(&tokens(&fixed)) { out } else { code.to_string() }
+    out
 }
 
 /// Имена переменных, какие встречаются в коде: сам движок их списка не отдаёт.
-pub fn names(locs: &[Loc]) -> Vec<String> {
+pub fn names(locs: &[Loc], old: &Old) -> Vec<String> {
     let (mut seen, mut out) = (HashSet::new(), vec![]);
     let mut add = |w: &str| {
         let w = w.trim_start_matches(['$', '#', '%']);
@@ -398,6 +527,8 @@ pub fn names(locs: &[Loc]) -> Vec<String> {
             }
         }
     }
+    let more: Vec<_> = out.iter().filter(|w| old.twins.contains(&w.to_uppercase())).map(|w| format!("{w}{TWIN}")).collect();
+    out.extend(more);
     out.sort_by_key(|w| w.to_lowercase());
     out
 }

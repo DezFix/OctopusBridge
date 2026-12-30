@@ -97,13 +97,13 @@ fn parts_only_of_this_game() {
     let g = detect(d.path()).unwrap();
     let all: Vec<_> = qsp::extract(&g).unwrap().into_iter().filter(|f| !f.skip).map(|f| f.src).collect();
     assert_eq!(all, ["A very long first page of the main story, longer than any other.", "Second chapter"]);
-    assert!(qsp::names(&qsp::load(&g).unwrap()).contains(&"mood".to_string()));
+    assert!(qsp::names(&qsp::load(&g).unwrap(), &Default::default()).contains(&"mood".to_string()));
 }
 
 /// В новом движке место начала поиска стоит последним.
 #[test]
 fn old_search_order_is_fixed() {
-    let new = |s: &str| qsp::parse(&qsp::modern(&qsp::write(&[loc("a", "", s, &[])])).unwrap()).unwrap()[0].code.clone();
+    let new = |s: &str| qsp::parse(&qsp::modern(&qsp::write(&[loc("a", "", s, &[])]), &Default::default()).unwrap()).unwrap()[0].code.clone();
     assert_eq!(new("x = instr(1, $a, 'b, c') + 2"), "x = instr($a, 'b, c', 1) + 2");
     assert_eq!(new("if arrpos(0,'$s','q') >= 0: y=1"), "if arrpos('$s', 'q', 0) >= 0: y=1");
     assert_eq!(new("x = instr(n+1, $a, $mid(1, $b, 2))"), "x = instr($a, $mid(1, $b, 2), n+1)");
@@ -124,7 +124,7 @@ fn window_gets_only_our_files() {
 /// Прежний движок кончал команду в конце строки, новый ждёт скобку ниже и теряет `end`.
 #[test]
 fn forgotten_bracket_does_not_eat_the_block() {
-    let new = |s: &str| qsp::parse(&qsp::modern(&qsp::write(&[loc("a", "", s, &[])])).unwrap()).unwrap()[0].code.clone();
+    let new = |s: &str| qsp::parse(&qsp::modern(&qsp::write(&[loc("a", "", s, &[])]), &Default::default()).unwrap()).unwrap()[0].code.clone();
     assert_eq!(new("x=1\r\nif x=1:\r\nif x=2: y=(3\r\n*pl 'a ('\r\nend"), "x=1\r\nif x=1:\r\nif x=2: y=(3)\r\n*pl 'a ('\r\nend");
     assert_eq!(new("if x=1:\r\ny[(3 = 4 & ! note (\r\nend"), "if x=1:\r\ny[(3 = 4)] & ! note (\r\nend");
     assert_eq!(new("act 'q':\r\nif (x=1 and (y=2):\r\n*pl 'a'\r\nend\r\nend"), "act 'q':\r\nif (x=1 and (y=2)):\r\n*pl 'a'\r\nend\r\nend");
@@ -133,4 +133,46 @@ fn forgotten_bracket_does_not_eat_the_block() {
     for same in ["if x=1:\r\ny=(3 +\r\n4)\r\nend", "y=(3 +\r\n4)", "if x=1:\r\n*pl 'a'", "if x=1:\r\n! it (\r\nend & y=(3)", "if x=1: y=2 else y=3"] {
         assert_eq!(new(same), same);
     }
+}
+
+/// Замечание сразу за двоеточием прежний движок считал командой, а новый ждёт за ним блок.
+#[test]
+fn condition_with_only_a_note() {
+    let new = |s: &str| qsp::parse(&qsp::modern(&qsp::write(&[loc("a", "", s, &[])]), &Default::default()).unwrap()).unwrap()[0].code.clone();
+    assert_eq!(new("if x=1:! note, 1: (2\r\nif y=2:\r\n*pl 'a'\r\nend"), "if x=1:&! note, 1: (2\r\nif y=2:\r\n*pl 'a'\r\nend");
+    assert_eq!(new("if x=1: ! note\r\nif x=2: y=(3\r\nact 'q':\r\nend"), "if x=1:& ! note\r\nif x=2: y=(3)\r\nact 'q':\r\nend");
+    // Блок с замечанием в первой строке новый движок понимает и сам
+    for same in ["if x=1: ! note\r\n*pl 'a'\r\nend", "if x=1:\r\n! note\r\nend"] {
+        assert_eq!(new(same), same);
+    }
+}
+
+/// `$week` и `week` раньше были двумя переменными: название дня и его номер.
+#[test]
+fn text_and_number_under_one_name() {
+    let code = "week = 1\r\nif week = 1: $week = 'Monday'\r\n*pl '<<$week>> <<week + 1>> $weekend'\r\n$Week[2] += 'x'\r\nkillvar 'week'\r\n$name = 'Anna'\r\nn = arrsize('$week')\r\n$new = 'a' & new = 'b' & new = 5\r\n$args[0] = 'q' & args[0] = 1 & $high = 'a' & pl '<a href=\"exec:high=1 & gt ''b''\">'";
+    let locs = [loc("a", "Today is <<$week>>", code, &[("<<$week>>", "set $week = 'x' & set week = 2")])];
+    let old = qsp::old(&locs);
+    assert_eq!(old.twins, HashSet::from(["WEEK".to_string(), "HIGH".to_string()]));
+    let l = qsp::parse(&qsp::modern(&qsp::write(&locs), &old).unwrap()).unwrap().remove(0);
+    assert_eq!((l.text.as_str(), l.acts[0].name.as_str(), l.acts[0].code.as_str()), ("Today is <<$week__ob>>", "<<$week__ob>>", "set $week__ob = 'x' & set week = 2"));
+    let same = code.replace("$week", "$week__ob").replace("$week__obend", "$weekend").replace("$Week", "$Week__ob").replace("$high", "$high__ob").replace("killvar 'week'", "killvar 'week' & killvar '$week__ob'");
+    assert_eq!(l.code, same);
+    let n = qsp::names(&locs, &old);
+    assert!(n.contains(&"week".to_string()) && n.contains(&"week__ob".to_string()) && !n.contains(&"name__ob".to_string()));
+}
+
+/// Число, которому ещё ничего не присвоено, прежний движок показывал нулём.
+#[test]
+fn empty_number_is_zero() {
+    let new = |s: &str| {
+        let l = [loc("a", "<<coins>> left", s, &[])];
+        let l = qsp::parse(&qsp::modern(&qsp::write(&l), &qsp::old(&l)).unwrap()).unwrap().remove(0);
+        (l.text, l.code)
+    };
+    let (text, code) = new("n = 1\r\nx = dyneval('RESULT = <<q[''<<$id>>'']>>') & *pl '<<$name>> <<n + 1>> <<rnd>>'");
+    assert_eq!(text, "<<iif(len(coins),coins,0)>> left");
+    assert_eq!(code, "n = 1\r\nx = dyneval('RESULT = <<iif(len(q[''<<$id>>'']),q[''<<$id>>''],0)>>') & *pl '<<$name>> <<n + 1>> <<rnd>>'");
+    // Новая игра хранит в обычном имени и строку, пустое место там бывает нужно
+    assert_eq!(new("title = ''").0, "<<coins>> left");
 }
