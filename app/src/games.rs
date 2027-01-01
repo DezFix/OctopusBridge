@@ -463,8 +463,10 @@ pub struct Open {
 #[derive(serde::Serialize)]
 pub struct Guard {
     sign: String,
+    rules: u32,
+    /// Пусто, если антивирус эти же программы уже проверил, а изменились только наши правила.
     #[serde(flatten)]
-    answer: virus::Answer,
+    answer: Option<virus::Answer>,
     marks: Vec<guard::Mark>,
 }
 
@@ -499,21 +501,24 @@ impl Open {
     }
 
     /// Проверка игры антивирусом и поиск самых опасных признаков в её коде.
-    /// `known`: подпись прошлой проверки. Если программы игры те же, ответа нет: он уже известен.
-    pub fn guard(&self, known: &str, again: bool) -> Option<Arc<Guard>> {
+    /// `known` и `rules`: подпись и правила прошлой проверки. Если всё то же, ответа нет: он уже известен.
+    pub fn guard(&self, known: &str, rules: u32, again: bool) -> Option<Arc<Guard>> {
         // Замок держим всю проверку: игру могли закрыть и открыть снова, а вторая такая же ни к чему
         let mut g = self.guard.lock().unwrap();
         let sign = virus::sign(&self.game);
-        if sign == known {
+        if sign == known && rules == guard::RULES {
             return None;
         }
-        if let Some(old) = g.as_ref().filter(|x| !again && x.sign == sign && !x.answer.by.is_empty()) {
+        if let Some(old) = g.as_ref().filter(|x| !again && x.sign == sign && x.answer.as_ref().is_some_and(|a| !a.by.is_empty())) {
             return Some(old.clone());
         }
-        let mut marks = guard::check(&self.game).marks;
         // Остальное встречается и у честных игр, беспокоить этим человека незачем
-        marks.retain(|m| m.level > 2);
-        Some(g.insert(Arc::new(Guard { sign, answer: virus::scan(&self.game), marks })).clone())
+        let marks = guard::told(guard::check(&self.game).marks);
+        let rules = guard::RULES;
+        if sign == known {
+            return Some(Arc::new(Guard { sign, rules, answer: None, marks }));
+        }
+        Some(g.insert(Arc::new(Guard { sign, rules, answer: Some(virus::scan(&self.game)), marks })).clone())
     }
 
     fn sensors(&self) -> Option<Vec<sensors::Seen>> {

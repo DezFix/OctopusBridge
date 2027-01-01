@@ -116,7 +116,10 @@ On the start screen press **Translate from the screen**, start the game in a win
 
 - **The program checks the game for viruses by itself** when you open it for the first time. The check is done by the antivirus already on your computer: Windows Defender, and ClamAV too if it is installed. The program does not send files anywhere or delete them.
 - **If all is clean**, the program stays silent and the game gets a **Safe** mark. There is no second check until the programs of the game change (exe, dll and similar files). You can check again on the Overview tab.
-- **If a virus is found**, the program names it and the file and asks before launch. It also asks if the code of the game looks for browser passwords and wallets, adds itself to Windows startup, or downloads a file and starts programs.
+- **If a virus is found**, the program names it and the file and asks before launch. It also asks if several signs meet in the code: it looks for browser passwords or wallets and goes online, adds itself to Windows startup, or downloads a program and starts it.
+- **In doubt** means the antivirus did not recognize a virus but only suspects one. With games this is often a mistake.
+- **Notes.** If the code is unusual but there is little evidence, the program says so on the Overview tab. The **Safe** mark stays and there is no question before launch.
+- **False alarm?** Press **Not a virus** on the Overview tab. The program remembers the file itself and does not warn about the same plugin in other games either. If the file changes, it warns again. A finding of the antivirus is remembered for this game only.
 - **If the antivirus did not answer**, there is no mark, and the program says so.
 - **While the game runs**, the program tells you if the game turned on the camera or microphone. It cannot block them.
 - **The mark is not a guarantee.** An antivirus may miss a very new virus.

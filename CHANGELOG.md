@@ -4,6 +4,15 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [8.8.0] - 2027-01-01
+
+### Changed
+- **Fewer false virus alarms.** Honest plugins that check for updates, write saves and open the author's site no longer look like a virus. The alarm needs several signs in one file, otherwise it is a calm note. Old alarms about plugins are checked again by themselves.
+- A guess of the antivirus is shown as **In doubt**, not as a found virus.
+
+### Added
+- **Not a virus** button: the program remembers the file and stops warning about it until it changes, in other games too.
+
 ## [8.7.0] - 2027-01-01
 
 ### Added

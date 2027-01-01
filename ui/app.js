@@ -337,7 +337,7 @@ function todo() {
   const html = (st.hidden ? row('warn', 'undo', tx`Перевод убран из игры`, `<button class="link" data-a="show">${ic('check')}${tx`Вернуть`}</button>`) : '')
     + (CNT.bad ? row('warn', 'alert', tx`Подозрительных строк: ${num(CNT.bad)}`, `<button class="link" data-filter-open="bad">${ic('eye')}${tx`Посмотреть`}</button>`) : '')
     + (found ? row('mist', 'words', tx`Найдено имён и названий: ${num(found)}`, `<button class="link" data-lexopen="found">${ic('plus')}${tx`Добавить в словарь`}</button>`) : '')
-    + (g ? row(g[0], 'guard', g[1], `<button class="link" data-avscan>${ic('again')}${tx`Проверить заново`}</button>`) : '');
+    + (g ? row(g[0], 'guard', g[1], g[2] + `<button class="link" data-avscan>${ic('again')}${tx`Проверить заново`}</button>`) : '');
   el.hidden = !html;
   if (el._h !== html) el.innerHTML = el._h = html;
 }

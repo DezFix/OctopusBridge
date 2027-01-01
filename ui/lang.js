@@ -38,7 +38,22 @@ const EN = new Map(`
 Антивирус нашёл вирус: {0}. | The antivirus found a virus: {0}.
 Файл: {0}. | File: {0}.
 Ещё находок: {0}. | More findings: {0}.
-Похоже на вирус: игра {0}. | Looks like a virus: the game {0}.
+Подозрительный код: игра {0}. | Suspicious code: the game {0}.
+Антивирус при этом ничего не нашёл. | The antivirus found nothing here.
+Антивирус сомневается: {0}. Это догадка, а не точное совпадение с известным вирусом. | The antivirus has doubts: {0}. This is a guess, not an exact match with a known virus.
+На заметку: в файле {0} есть код, который {1}. Так бывает и у честных плагинов. | Note: the file {0} has code that {1}. Honest plugins do this too.
+скачивает данные и обращается к программам | downloads data and works with programs
+упоминает файлы паролей или кошельков | mentions password or wallet files
+упоминает автозапуск Windows | mentions Windows startup
+Вы отметили, что это не вирус. Если файл изменится, программа предупредит снова. | You marked this as not a virus. If the file changes, the program will warn you again.
+Вы доверяете | Trusted by you
+Под вопросом | In doubt
+Это не вирус | Not a virus
+Снова предупреждать | Warn me again
+Запустить эту игру? | Start this game?
+Это может быть и ошибкой. Играйте, если доверяете тому, у кого взяли игру. | This may be a mistake. Play if you trust the place you got the game from.
+Точно не вирус? | Are you sure it is not a virus?
+Программа перестанет предупреждать об этом файле, пока он не изменится. | The program will stop warning about this file until it changes.
 Проверено {0}: {1}. Вирусов не найдено. Совсем новый вирус антивирус может не узнать. | Checked {0}: {1}. No viruses found. An antivirus may miss a very new virus.
 Безопасно | Safe
 Безопасно: вирусов не найдено, проверено {0} | Safe: no viruses found, checked {0}

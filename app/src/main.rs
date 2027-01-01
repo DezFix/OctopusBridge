@@ -417,8 +417,8 @@ fn picture_save(app: A, request: tauri::ipc::Request) -> Out<()> {
 }
 
 #[tauri::command(async)]
-fn guard(app: A, id: String, known: String, again: bool) -> Out<Option<std::sync::Arc<games::Guard>>> {
-    Ok(app.open(&id)?.guard(&known, again))
+fn guard(app: A, id: String, known: String, rules: u32, again: bool) -> Out<Option<std::sync::Arc<games::Guard>>> {
+    Ok(app.open(&id)?.guard(&known, rules, again))
 }
 
 /// Текст из буфера обмена. Браузерный способ каждый раз спрашивает разрешение.

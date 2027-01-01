@@ -164,9 +164,9 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
   const w = { localStorage: { getItem: k => store[k] ?? (k === 'ui' ? 'ru' : null), setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } }, navigator: { language: 'ru' }, document: { documentElement: {}, querySelectorAll: () => [], addEventListener() {} },
     setTimeout: (f, ms, ...a) => setTimeout(f, ms / 100, ...a), clearTimeout, num: String, esc: s => s.replace(/</g, '&lt;'), ic: () => '', id: 'a', st: {}, draw() {}, toast: t => said.push(t), ask: async (...a) => { asked.push(a); return yes; }, run: async (n, a) => { calls.push(a); return typeof answer === 'function' ? answer() : answer; } };
   vm.createContext(w);
-  vm.runInContext(read('ui/lang.js') + read('ui/guard.js') + ';Object.assign(globalThis, { guardRun, guardOk, guardLine, guardFlag, guardSaved, guardState, W, DANGER });', w);
+  vm.runInContext(read('ui/lang.js') + read('ui/guard.js') + ';Object.assign(globalThis, { guardRun, guardOk, guardLine, guardFlag, guardSaved, guardState, guardTrust, W, DANGER, NOTE });', w);
   const open = (v, a) => { w.id = v; w.W.g = null; answer = a; asked.length = said.length = 0; return w.guardRun(); };
-  const res = (o = {}) => ({ sign: 's1', by: ['Windows Defender'], found: [], marks: [], ...o });
+  const res = (o = {}) => ({ sign: 's1', rules: 2, by: ['Windows Defender'], found: [], marks: [], ...o });
   await open('a', res());
   assert.ok(await w.guardOk() && !asked.length && !said.length, 'о чистой игре молчим');
   assert.ok(w.guardFlag(w.guardSaved('a')).includes('Безопасно') && w.guardFlag(w.guardSaved('a')).includes('Защитник Windows'));
@@ -187,9 +187,29 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
   asked.length = 0; assert.ok(await w.guardOk() && !asked.length);
   await open('c', res({ ...virus, sign: 's2' })); await w.guardOk(); assert.equal(asked.length, 1);
   // Опасный код спрашивает, даже если антивирус промолчал, и у каждого вида есть объяснение
-  await open('d', res({ marks: [{ kind: 'personal', file: 'a.js', stamp: 'x' }] })); await w.guardOk();
+  await open('d', res({ marks: [{ kind: 'personal', level: 3, file: 'a.js', stamp: 'x' }] })); await w.guardOk();
   assert.ok(asked[0][1].includes('пароли') && !w.guardFlag(w.W.r).includes('Безопасно'));
   assert.deepEqual(Object.keys(w.DANGER).sort(), ['auto', 'load', 'personal', 'run']);
+  // «Это не вирус» помнит сам файл: тот же плагин в другой игре не пугает, изменённый пугает снова
+  w.guardTrust(w.W.r, true);
+  assert.ok(w.guardFlag(w.W.r).includes('доверяете') && !w.guardFlag(w.W.r).includes('Безопасно') && w.guardLine()[2].includes('data-trust="0"'));
+  const plug = stamp => res({ marks: [{ kind: 'personal', level: 3, file: 'b.js', stamp }] });
+  await open('f', plug('x')); assert.ok(await w.guardOk() && !asked.length && !said.length);
+  await open('f', plug('y')); assert.equal(w.guardState(w.W.r), 'bad');
+  await open('f', plug('x')); w.guardTrust(w.W.r, false); assert.equal(w.guardState(w.W.r), 'bad');
+  // Необычный, но не опасный код: отметка остаётся, вопроса нет, заметка видна
+  await open('g', res({ marks: [{ kind: 'load', level: 2, file: 'c.js', stamp: 'z' }] }));
+  assert.ok(await w.guardOk() && !asked.length && !said.length && w.guardFlag(w.W.r).includes('Безопасно') && w.guardLine()[1].includes('c.js'));
+  assert.deepEqual(Object.keys(w.NOTE).sort(), ['auto', 'load', 'personal']);
+  // Догадка антивируса: спрашиваем, но вирусом не называем
+  await open('h', res({ found: [{ name: 'Trojan:Win32/Wacatac.B!ml', file: 'x.dll', sure: false }] }));
+  assert.ok(w.guardFlag(w.W.r).includes('Под вопросом') && said[0].includes('сомневается'));
+  await w.guardOk(); assert.equal(asked[0][0], 'Запустить эту игру?');
+  // Ответ по прежним правилам: старая тревога снята, антивирус второй раз не гоняем
+  store['av-i'] = JSON.stringify({ sign: 's1', by: ['ClamAV'], found: [], marks: [{ kind: 'run', level: 3, file: 'a.js' }], at: 5 });
+  assert.ok(w.guardFlag(w.guardSaved('i')).includes('Безопасно'));
+  await open('i', { sign: 's1', rules: 2, marks: [] });
+  assert.deepEqual([calls.at(-1).known, calls.at(-1).rules, w.W.r.by[0], w.W.r.at, w.guardSaved('i').rules], ['s1', 0, 'ClamAV', 5, 2]);
   // Долгая проверка не держит человека
   open('e', () => new Promise(() => {})); assert.ok(await w.guardOk() && asked[0][0].includes('не дожидаясь'));
   const app = read('ui/app.js');

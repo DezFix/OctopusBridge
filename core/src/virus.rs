@@ -13,6 +13,21 @@ use std::time::UNIX_EPOCH;
 pub struct Virus {
     pub name: String,
     pub file: String,
+    /// `false`: антивирус не узнал вирус, а только заподозрил.
+    pub sure: bool,
+}
+
+impl Virus {
+    fn new(name: String, file: String) -> Self {
+        Virus { sure: sure(&name), name, file }
+    }
+}
+
+/// По имени видно, точное это совпадение или догадка. `!ml` и `!cl` Защитник ставит, когда
+/// решала обученная сеть, Wacatac и Wacapew её обычные имена, PUA это нежелательная программа.
+fn sure(name: &str) -> bool {
+    let n = name.to_lowercase();
+    !(n.contains("!ml") || n.contains("!cl") || n.contains("/wacatac") || n.contains("/wacapew") || n.starts_with("pua") || n.starts_with("heuristics."))
 }
 
 #[derive(Debug, Default, Serialize, PartialEq)]
@@ -50,8 +65,11 @@ pub fn scan(game: &Game) -> Answer {
     let mut a = Answer::default();
     let mut add = |by, found: Option<Vec<Virus>>| {
         let Some(list) = found else { return };
+        // Первый антивирус проверил всё и промолчал: находка второго может быть ошибкой
+        let alone = !a.by.is_empty() && a.found.is_empty();
         a.by.push(by);
-        for v in list {
+        for mut v in list {
+            v.sure &= !alone;
             if !a.found.iter().any(|x| x.file == v.file) {
                 a.found.push(v);
             }
@@ -81,18 +99,18 @@ fn defender_said(code: i32, out: &str, root: &Path) -> Option<Vec<Virus>> {
     for v in out.lines().filter_map(|l| l.split_once(" : ").or_else(|| l.split_once(": "))).map(|(_, v)| v.trim()) {
         if threat(v) {
             if named {
-                list.push(Virus { name, file: String::new() });
+                list.push(Virus::new(name, String::new()));
             }
             (name, named) = (v.to_string(), true);
         } else if !name.is_empty() {
             if let Some(file) = inside(v, root) {
-                list.push(Virus { name: name.clone(), file });
+                list.push(Virus::new(name.clone(), file));
                 named = false;
             }
         }
     }
     if named {
-        list.push(Virus { name, file: String::new() });
+        list.push(Virus::new(name, String::new()));
     }
     (!list.is_empty()).then_some(list)
 }
@@ -106,7 +124,7 @@ fn threat(v: &str) -> bool {
 /// Ответ ClamAV: `путь: Имя FOUND`. Код 0 чисто, 1 находка, остальное сбой.
 fn clam_said(code: i32, out: &str, root: &Path) -> Option<Vec<Virus>> {
     let list: Vec<Virus> = out.lines().filter_map(|l| l.trim_end().strip_suffix(" FOUND")?.rsplit_once(": "))
-        .map(|(p, name)| Virus { name: name.to_string(), file: inside(p, root).unwrap_or_else(|| p.to_string()) }).collect();
+        .map(|(p, name)| Virus::new(name.to_string(), inside(p, root).unwrap_or_else(|| p.to_string()))).collect();
     (code == 0 || !list.is_empty()).then_some(list)
 }
 
@@ -161,7 +179,7 @@ mod tests {
     use crate::detect::Engine;
 
     fn v(name: &str, file: &str) -> Virus {
-        Virus { name: name.into(), file: file.into() }
+        Virus::new(name.into(), file.into())
     }
 
     #[test]
@@ -182,6 +200,16 @@ mod tests {
         assert_eq!(clam_said(0, "", root), Some(vec![]));
         assert_eq!(clam_said(1, "D:\\Tale\\bin\\x.exe: Win.Test.EICAR_HDB-1 FOUND\r\n", root), Some(vec![v("Win.Test.EICAR_HDB-1", "bin/x.exe")]));
         assert_eq!(clam_said(2, "LibClamAV Error: cli_loaddbdir: No supported database files found", root), None);
+    }
+
+    #[test]
+    fn guess_is_not_a_virus() {
+        for n in ["Trojan:Win32/Wacatac.B!ml", "Program:Win32/Wacapew.C!ml", "Trojan:Script/Test.A!cl", "PUA:Win32/Test", "PUA.Win.Packer.Test", "Heuristics.Encrypted.Zip"] {
+            assert!(!sure(n), "{n}");
+        }
+        for n in ["Trojan:Win32/Test.A", "Virus:DOS/Test_File", "Win.Trojan.Test-1"] {
+            assert!(sure(n), "{n}");
+        }
     }
 
     #[test]
