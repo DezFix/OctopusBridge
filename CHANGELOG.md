@@ -13,6 +13,9 @@ All notable changes to the project. Format follows [Keep a Changelog](https://ke
 ### Added
 - **Not a virus** button: the program remembers the file and stops warning about it until it changes, in other games too.
 
+### Fixed
+- **Unreal:** archives of new games (version 12, Unreal 5.8) are recognized. If the author encrypted them, the program says so instead of "unknown format".
+
 ## [8.7.0] - 2027-01-01
 
 ### Added

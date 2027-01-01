@@ -244,7 +244,7 @@ fn footer(f: &mut fs::File) -> Option<Footer> {
         }
         let major = c.u32()?;
         let fits = match size {
-            221 => major == 8 || major == 10 || major == 11,
+            221 => major == 8 || (10..=12).contains(&major),
             222 => major == 9,
             189 => major == 8,
             61 => major == 7,
@@ -407,7 +407,12 @@ impl Pak {
 /// Собрать архив той же версии, что у самой игры: её движок такую точно читает.
 pub fn pack(list: &[(String, Vec<u8>)], v: Version) -> Vec<u8> {
     // Версии 9 и 10 жили по одному выпуску движка и с ошибками, а восьмую те выпуски тоже читают
-    let v = if matches!(v.major, 9 | 10) { Version { major: 8, early: false } } else { v };
+    // Двенадцатая появилась в Unreal 5.8, и одиннадцатую он тоже читает: на ней сделаны заплатки к таким играм
+    let v = match v.major {
+        9 | 10 => Version { major: 8, early: false },
+        12 => Version { major: 11, early: false },
+        _ => v,
+    };
     let mut out = vec![];
     let mut all = vec![];
     for (n, d) in list {

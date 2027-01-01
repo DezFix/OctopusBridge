@@ -264,7 +264,7 @@ fn finds_the_game() {
 
 #[test]
 fn every_version_reads_and_translates() {
-    for (major, early) in [(3, false), (4, false), (5, false), (7, false), (8, true), (8, false), (9, false), (10, false), (11, false)] {
+    for (major, early) in [(3, false), (4, false), (5, false), (7, false), (8, true), (8, false), (9, false), (10, false), (11, false), (12, false)] {
         for how in [How::Plain, How::Zlib] {
             for version in [1, 2, 3] {
                 let (t, g) = game(pak(major, early, how, "../../../", &stuff(version)));
@@ -284,7 +284,7 @@ fn every_version_reads_and_translates() {
                 unreal::install(&g, &tr, None).unwrap();
                 assert!(unreal::installed(t.path()));
                 let p = unreal::Pak::open(&ours(t.path())).unwrap();
-                assert_eq!(p.version.major, if matches!(major, 9 | 10) { 8 } else { major });
+                assert_eq!(p.version.major, match major { 9 | 10 => 8, 12 => 11, v => v });
                 assert_eq!(p.version.early, early);
                 assert_eq!(p.names().collect::<Vec<_>>(), [EN]);
                 let new = p.read(EN).unwrap();
@@ -337,10 +337,12 @@ fn says_why_not() {
     assert!(why(pak(7, false, How::Oodle, "../../../", &stuff(3))).contains("Oodle"));
     assert!(why(pak(8, false, How::Secret, "../../../", &stuff(3))).contains("зашифровал"));
     assert!(why(pak(11, false, How::Plain, "../../../", &[("Harbor/Content/a.uasset", vec![1])])).contains("нет файлов перевода"));
-    let mut locked = pak(11, false, How::Plain, "../../../", &stuff(3));
-    let n = locked.len();
-    locked[n - 221 + 16] = 1;
-    assert!(why(locked).contains("зашифровал"));
+    for major in [11, 12] {
+        let mut locked = pak(major, false, How::Plain, "../../../", &stuff(3));
+        let n = locked.len();
+        locked[n - 221 + 16] = 1;
+        assert!(why(locked).contains("зашифровал"), "{major}");
+    }
     assert!(why(b"not a pak".to_vec()).contains("незнаком"));
     let (t, _) = game(pak(11, false, How::Plain, "../../../", &stuff(3)));
     put(t.path(), "Harbor/Content/Paks/Harbor-WindowsNoEditor.sig", "x");
