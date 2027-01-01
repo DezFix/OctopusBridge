@@ -4,6 +4,14 @@
 
 All notable changes to the project. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: `X.Y`, where `X` is the update number (new features) and `Y` is fixes for that update.
 
+## [8.7.0] - 2027-01-01
+
+### Added
+- **Unreal Engine 4 and 5, experimentally.** The program translates games that keep their text in Unreal translation files. The translation is one separate archive next to the game and is removed with one button. Checked only on made-up games. Not supported: encrypted, signed and Oodle archives, text inside scenes and code, cheats.
+
+### Fixed
+- **List of games:** the "QSP" label in the engine column can be seen now.
+
 ## [8.6.0] - 2026-12-30
 
 ### Added

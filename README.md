@@ -16,7 +16,7 @@
 
 </div>
 
-OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine and QSP. It works for free and without keys, and the translation can be corrected by hand. While the game runs, you can change money, items and other values.
+OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Unreal, Twine and QSP. It works for free and without keys, and the translation can be corrected by hand. While the game runs, you can change money, items and other values.
 
 > **Version 8** is rewritten from scratch in Rust. The old Python version (7.36) is still on the [releases page](https://github.com/DezFix/OctopusBridge/releases).
 
@@ -56,6 +56,7 @@ OctopusBridge translates games made with Ren'Py, RPG Maker, Wolf RPG, TyranoScri
 | TyranoScript, TyranoBuilder, AjinSyoujyo | Not yet |
 | RPG Maker 2000, 2003 | Not yet |
 | Kirikiri (KAG scripts) | Not yet |
+| Unreal Engine 4, 5 | Not yet, experimental |
 | QSP | One game so far |
 | Wolf RPG Editor | One game so far, version 2.23 |
 | Unity 2020.2 and newer, C# builds | One game so far, version 2021.3 |
@@ -84,7 +85,7 @@ The program opens in the language of Windows. You can change it in **Settings â†
 
 - **Keep a copy of your saves** and change only games you are allowed to change.
 - **Experimental:** Unity games built with IL2CPP (64-bit). Written from the documentation and checked only on a made-up game.
-- **Not supported:** Unity older than 2018 and 32-bit builds older than 2020.2 (IL2CPP is separate), Wolf RPG Pro and Kirikiri games whose author encrypted the scripts.
+- **Not supported:** Unity older than 2018 and 32-bit builds older than 2020.2 (IL2CPP is separate), Wolf RPG Pro, Kirikiri games whose author encrypted the scripts, and Unreal games with encrypted, signed or Oodle archives.
 - **The virus check is not a guarantee.** An antivirus may miss a very new virus.
 - **Lettering on a busy background** may leave a smudge.
 

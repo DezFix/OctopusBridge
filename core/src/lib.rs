@@ -42,6 +42,7 @@ pub mod translate;
 pub mod twine;
 pub mod tyrano;
 pub mod unity;
+pub mod unreal;
 pub mod update;
 pub mod video;
 pub mod virus;
@@ -86,6 +87,7 @@ pub fn langs(game: &detect::Game) -> Vec<lang::Own> {
         detect::Engine::Rpgm if packed::find(&game.root, &game.start).is_some() => vec![],
         detect::Engine::Rpgm => lang::list(&rpgm::base(&game.root)),
         detect::Engine::Godot => godot::langs(game),
+        detect::Engine::Unreal => unreal::langs(game),
         _ => vec![],
     }
 }
@@ -104,6 +106,7 @@ pub fn gaps(game: &detect::Game) -> usize {
         detect::Engine::Renpy => renpy::gaps(game),
         detect::Engine::Rpgm => packed::unpack(game).map_or(1, |_| rpgm::gaps(game)),
         detect::Engine::Godot => godot::gaps(game),
+        detect::Engine::Unreal => unreal::gaps(game),
         _ => 0,
     }
 }
@@ -122,6 +125,7 @@ pub fn extract(game: &detect::Game, from: Option<&str>) -> Res<Vec<Found>> {
         detect::Engine::Unity => unity::extract(game),
         detect::Engine::Rm2k => rm2k::extract(game),
         detect::Engine::Kirikiri => kirikiri::extract(game),
+        detect::Engine::Unreal => unreal::extract(game, from),
     }?;
     // Имя часто стоит прямо в реплике, движок о нём не знает
     for f in list.iter_mut().filter(|f| f.who.is_empty()) {

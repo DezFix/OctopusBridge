@@ -138,6 +138,11 @@ new vm.Script([...read('ui/index.html').matchAll(/<script src="([^"]+)"/g)].map(
   // Своей вкладки у картинок нет: полоса вкладок, меню и Ctrl+цифра берут один и тот же список, а подсвечен «Перевод»
   const bar = vm.runInNewContext(`${tabs} ${/const barTabs = [^\n]+/.exec(app)?.[0] ?? ''} Object.keys(TABS).map(barTabs)`);
   assert.ok(bar.every(t => t.includes('text') && !t.includes('pics')), 'вкладка картинок снова на панели');
+  // Без цвета надпись движка в списке игр не видна, без вкладок игра не откроется
+  const engines = [...read('core/src/detect.rs').matchAll(/Engine::\w+ => "(\w+)"/g)].map(m => m[1]);
+  const hues = vm.runInNewContext(`${/const HUES = [^;]+;/.exec(app)[0]} HUES`), known = vm.runInNewContext(`${tabs} TABS`);
+  assert.ok(engines.length > 10);
+  for (const e of engines) { assert.match(hues[e] ?? '', /^#[0-9a-f]{6}$/, `нет цвета: ${e}`); assert.ok(known[e], `нет вкладок: ${e}`); }
   assert.equal(app.match(/TABS\[game\.engine\]/g).length, 1, 'список вкладок взят мимо barTabs');
   assert.match(app, /aria-selected="\$\{t === \(tab === 'pics' \? 'text' : tab\)\}"/);
   assert.match(read('ui/pictures.js'), /data-tab="text"/, 'из картинок нет пути назад');

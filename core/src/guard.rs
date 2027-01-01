@@ -279,7 +279,8 @@ fn disk(s: &mut Scan, game: &Game) {
         let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
         let e = files::ext(&p);
         // Папка lib у Ren'Py это сам движок: десятки его программ и библиотек
-        let engine = game.engine == Engine::Renpy && rel.starts_with("lib/") || game.engine == Engine::Unity && (rel.contains("_Data/Managed/") || rel.starts_with("MonoBleedingEdge/") || matches!(name.as_str(), "unityplayer.dll" | "gameassembly.dll" | "baselib.dll") || rel == "version.dll" && unity::native_is_ours(&p));
+        let engine = game.engine == Engine::Renpy && rel.starts_with("lib/") || game.engine == Engine::Unity && (rel.contains("_Data/Managed/") || rel.starts_with("MonoBleedingEdge/") || matches!(name.as_str(), "unityplayer.dll" | "gameassembly.dll" | "baselib.dll") || rel == "version.dll" && unity::native_is_ours(&p))
+            || game.engine == Engine::Unreal && (rel.starts_with("Engine/Binaries/") || rel.starts_with("Engine/Extras/Redist/") || rel.contains("/Binaries/Win64/") && name.ends_with("-shipping.exe"));
         match e.as_str() {
             _ if script(&e) => s.mark("script", &rel, 0, String::new()),
             "exe" => {
@@ -433,6 +434,8 @@ pub fn check(game: &Game) -> Report {
         })).count(),
         // Скриптов нет совсем, остаются только файлы на диске
         Engine::Rm2k => {}
+        // Код игры скомпилирован, а сценарии лежат в архивах движка в его собственном виде
+        Engine::Unreal => s.r.unread += files::walk(root).iter().filter(|p| files::ext(p) == "pak").count(),
         Engine::Kirikiri => {
             let site = kirikiri::Site::open(root, &game.start);
             for (pack, n) in site.packed() {

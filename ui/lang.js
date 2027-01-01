@@ -203,7 +203,8 @@ const EN = new Map(`
 Открыть папку игры | Open the game folder
 Игру можно бросить прямо в это окно | You can drop a game right into this window
 Перетащите сюда игру | Drop a game here
-Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine, QSP: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine, QSP: the engine is detected for you.
+Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Unreal, Twine, QSP: движок определится сам. | A folder or an exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Unreal, Twine, QSP: the engine is detected for you.
+Поддержка новая, на настоящих играх ещё не проверена. Переводится только текст из файлов перевода игры: наш архив ложится рядом и убирается одной кнопкой. Язык игры должен быть тем, с которого переводим. Читов и перевода на ходу здесь нет. | Support is new and has not been checked on real games yet. Only the text from the game's own translation files is translated: our archive is placed next to it and removed with one button. The game must be set to the language you translate from. There are no cheats and no live translation here.
 Сборка IL2CPP: поддержка пробная, на настоящих играх ещё не проверена. | An IL2CPP build: support is experimental and not yet checked on real games.
 Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет. | Wolf RPG does not show the program what happens in the game. The translation is written into its files, the originals are kept next to them and come back with one button. There are no cheats and no live translation here.
 Метки | Labels
@@ -1239,6 +1240,12 @@ const TOLD = new Map(`
 Данные плагинов | Plugin data
 Словарь игры | Game terms
 Автор зашифровал сценарии игры. Защиту программа не обходит. | The author encrypted the game scripts. The program does not bypass protection.
+Автор зашифровал архивы этой игры. Такие игры на Unreal пока не поддерживаются. | The author encrypted the archives of this game. Such Unreal games are not supported yet.
+Текст этой игры сжат способом Oodle. Программа его пока не читает. | The text of this game is compressed with Oodle. The program cannot read it yet.
+Архивы этой игры на Unreal программа прочитать не смогла: их формат ей незнаком или файл повреждён. | The program could not read the archives of this Unreal game: their format is unknown to it or the file is damaged.
+В этой игре нет файлов перевода Unreal: текст лежит прямо в сценах и коде. Такой текст программа пока не читает. | This game has no Unreal translation files: its text lies right in the scenes and code. The program cannot read such text yet.
+Архивы этой игры подписаны автором, и чужой архив она не примет. Такие игры на Unreal не поддерживаются. | The archives of this game are signed by the author, and it will not accept another archive. Such Unreal games are not supported.
+В папке игры на Unreal нет exe. | There is no exe in the Unreal game folder.
 В игре не найдены сценарии Kirikiri. | No Kirikiri scripts were found in the game.
 Сценарии этой игры собраны в двоичный вид. Читать его программа пока не умеет. | The scripts of this game are compiled into a binary form. The program cannot read it yet.
 Эта игра не подключает дополнительные архивы, поэтому вставить в неё перевод нельзя. | This game does not load extra archives, so a translation cannot be added to it.
@@ -1299,7 +1306,7 @@ Google, второй адрес | Google, second address
 Нет доступа | Access denied
 Это не игра на Twine: в файле нет её истории. | This is not a Twine game: the file has no story in it.
 Папка не найдена: {0} | Folder not found: {0}
-Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine, QSP. | Engine not recognized. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine and QSP are supported.
+Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Unreal, Twine, QSP. | Engine not recognized. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Unreal, Twine and QSP are supported.
 Файл игры QSP не читается: он повреждён или сделан другой программой. | The QSP game file cannot be read: it is damaged or made by another program.
 В папке игры на Unity нет exe. | There is no exe in the Unity game folder.
 В этой игре стоит защита от вмешательства (античит). Такие игры не поддерживаются. | This game has protection against tampering (anti-cheat). Such games are not supported.

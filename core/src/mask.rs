@@ -19,6 +19,7 @@ fn codes(engine: &str) -> &'static Regex {
     static UNITY: OnceLock<Regex> = OnceLock::new();
     static OLD: OnceLock<Regex> = OnceLock::new();
     static KAG: OnceLock<Regex> = OnceLock::new();
+    static UE: OnceLock<Regex> = OnceLock::new();
     match engine {
         // [[ и {{ это обычные скобки, [имя!t] подстановка, {b} тег, %(имя)s старый формат
         "renpy" => re(&RENPY, r"\[\[|\{\{|\[[^\[\]\n]+(?:\[[^\[\]\n]*\][^\[\]\n]*)*\]|\{[^{}\n]*\}|%\([A-Za-z_]\w*\)[sdf]|%%|\\?\n"),
@@ -29,6 +30,8 @@ fn codes(engine: &str) -> &'static Regex {
         "godot" => re(&GODOT, r"%%|%[+0-]*\d*(?:\.\d+)?[sdfcxXov]|\{[^{}\n]*\}|\[/?[A-Za-z_][^\[\]\n]*\]|\n"),
         // <b> и <color=#fff> разметка, {0} и {name} подстановка
         "unity" => re(&UNITY, r"\n|</?[A-Za-z#][^<>\n]{0,80}>|\{[^{}\n]{0,40}\}|%\d+"),
+        // {Имя} подстановка, за ней бывает выбор формы |plural(one=…,other=…); </> закрывает любой стиль
+        "unreal" => re(&UE, r"\n|\{[^{}\n]{0,80}\}(?:\|[a-z]+\([^()\n]*\))?|</?[A-Za-z][^<>\n]{0,160}>|</>|%(?:\d+|\.\d+f|[sdfiu]\b)"),
         "rm2k" => re(&OLD, RM2K),
         // [[ это обычная скобка, остальное в скобках теги
         "kirikiri" => re(&KAG, r#"\[\[|\[(?:"[^"]*"|[^\]"\n])*\]|\n"#),

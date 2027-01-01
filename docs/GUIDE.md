@@ -16,6 +16,7 @@ What works in each engine, how the program checks games and how to translate tex
 | RPG Maker 2000, 2003 | Before launch only | No | The translation is written into the game files |
 | QSP | Before launch and live | Yes | The game opens in the window of the program |
 | Kirikiri | Before launch only | No | The translation is a separate archive next to the game |
+| Unreal Engine 4, 5 | Before launch only | No | Experimental. The translation is a separate archive next to the game |
 | Unity | Before launch and live | Yes | Our own plugin is added to the game. IL2CPP builds experimentally |
 
 Everything the program adds to a game can be removed from the same window.
@@ -31,6 +32,13 @@ Everything the program adds to a game can be removed from the same window.
 **RPG Maker 2000 and 2003.** No real game has been checked yet. The original files are kept and come back with one button. A message that does not fit into four lines continues in the next window, long item descriptions may be cut off. The game takes letters from the Windows language; the program sets the right one for the game itself, see [Symbols instead of letters](#symbols-instead-of-letters).
 
 **Kirikiri.** No real game has been checked yet. Files of the game are not changed: translated scripts go into `patch.xp3` or the next free number, and the game takes them first. Menus of the engine and text inside its code are not translated. Names that the game may use to find a voice or a portrait are shown among service lines. Encrypted scripts, scripts compiled into `.scn`, and games that do not load extra archives are not supported, and the program says so.
+
+**Unreal Engine 4 and 5.** No real game has been checked yet. The program reads the game's own translation files (`.locres`) from its `.pak` archives and puts one archive of ours, `OctopusBridge_999_P.pak`, next to them. Files of the game are not changed.
+
+- The translation replaces one language of the game. When started from the program, the game gets this language itself. If you start it in another way, choose the same language in its settings.
+- Text that the author wrote right in scenes and code is not found.
+- Archives that are encrypted, signed or compressed with Oodle, and games with anti-cheat are not supported. The program says so.
+- Word forms such as `{N}|plural(one=…,other=…)` stay as they are.
 
 **QSP.** One real game has been checked so far. Give the program a `.qsp` or `.gam` file or a folder with it. The window runs the official engine of a new version, and some old games were written for the earlier one:
 

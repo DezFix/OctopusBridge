@@ -22,7 +22,7 @@ const LOCAL = [
 ];
 const isLocal = u => /^\w+:\/\/(localhost|127\.|192\.168\.|10\.)/.test(u);
 let models = { url: '', list: [], error: '' };
-const TABS = { rpgmaker: ['home', 'text', 'pics', 'cheats', 'saves', 'map', 'files'], renpy: ['home', 'text', 'pics', 'cheats', 'files'], godot: ['home', 'text', 'cheats', 'files'], twine: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], qsp: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], tyrano: ['home', 'text', 'pics', 'cheats', 'files'], rgss: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], unity: ['home', 'text', 'cheats'], wolf: ['home', 'text', 'pics', 'files'], rm2k: ['home', 'text', 'saves'], kirikiri: ['home', 'text'] };
+const TABS = { rpgmaker: ['home', 'text', 'pics', 'cheats', 'saves', 'map', 'files'], renpy: ['home', 'text', 'pics', 'cheats', 'files'], godot: ['home', 'text', 'cheats', 'files'], twine: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], qsp: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], tyrano: ['home', 'text', 'pics', 'cheats', 'files'], rgss: ['home', 'text', 'pics', 'cheats', 'saves', 'files'], unity: ['home', 'text', 'cheats'], wolf: ['home', 'text', 'pics', 'files'], rm2k: ['home', 'text', 'saves'], kirikiri: ['home', 'text'], unreal: ['home', 'text'] };
 // Мышь и клавиши есть в любой игре, что бы ни умел её движок
 for (const list of Object.values(TABS)) list.push('tools');
 /** Картинки открываются из «Инструментов» перевода, поэтому своей вкладки на панели у них нет. */
@@ -135,7 +135,7 @@ function appMenu() {
 }
 
 /* ── Главное меню ── */
-const HUES = { rpgmaker: '#8fd0ff', renpy: '#ffb3cf', godot: '#a9e5c8', unity: '#d5c5ff', wolf: '#ffd08a', twine: '#f5b3a4', tyrano: '#ffe59a', rgss: '#93e3ee', rm2k: '#c3dd94', kirikiri: '#e6b8f2' };
+const HUES = { rpgmaker: '#8fd0ff', renpy: '#ffb3cf', godot: '#a9e5c8', unity: '#d5c5ff', wolf: '#ffd08a', twine: '#f5b3a4', tyrano: '#ffe59a', rgss: '#93e3ee', rm2k: '#c3dd94', kirikiri: '#e6b8f2', qsp: '#c8d3e6', unreal: '#b9c0ff' };
 async function home() {
   if (!await leave()) return;
   subOff();
@@ -148,7 +148,7 @@ async function home() {
   const gone = list.filter(g => g.gone).length, last = list.find(g => g.id === localStorage.getItem('last') && !g.missing), left = g => g.stats.fresh + g.stats.broken;
   $('#main').innerHTML = `<div class="lib"><div class="libl">${last ? `<div class="last">${oct(pct(last.stats))}<div><span class="s">${tx`Вы остановились здесь`}</span><h1 title="${esc(last.name)}">${esc(last.name)}</h1>${bar100(pct(last.stats))}<span class="s n">${last.stats.done ? tx`Переведено ${pct(last.stats)}%, осталось строк: ${num(left(last))}` : tx`Ещё не переведена`}</span></div><button class="go big" data-open="${esc(last.id)}">${ic('open')}${tx`Открыть`}</button></div>` : ''}
     <div class="row"><h2>${tx`Мои игры`}</h2><span class="mist s n">${list.length || ''}</span><span class="grow"></span>${gone ? `<button class="quiet" id="clean">${ic('trash')}${tx`Убрать удалённые: ${num(gone)}`}</button>` : ''}</div><div id="g"></div></div>
-    <div class="drop"><section class="zone">${ic('files')}<h2>${tx`Перетащите сюда игру`}</h2><p class="mist s">${tx`Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine, QSP: движок определится сам.`}</p><button class="go" data-a="folder">${ic('files')}${tx`Выбрать папку`}</button><button class="link" data-a="file">${ic('exe')}${tx`Выбрать exe или html`}</button></section>
+    <div class="drop"><section class="zone">${ic('files')}<h2>${tx`Перетащите сюда игру`}</h2><p class="mist s">${tx`Папку или exe. Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Unreal, Twine, QSP: движок определится сам.`}</p><button class="go" data-a="folder">${ic('files')}${tx`Выбрать папку`}</button><button class="link" data-a="file">${ic('exe')}${tx`Выбрать exe или html`}</button></section>
     <section class="alt"><h3>${tx`Движок не подошёл?`}</h3><p class="mist s">${tx`Программа прочитает текст прямо с экрана и покажет перевод поверх игры.`}</p><button data-scr="open">${ic('screen')}${tx`Перевести с экрана`}</button></section></div></div>`;
   const forget = async g => { if (await ask(tx`Убрать «${g.name}» из списка?`, tx`Файлы игры и перевод останутся на месте.`, tx`Убрать из списка`) && await run('forget', { id: g.id }) !== undefined) home(); };
   if (gone) $('#clean').onclick = async () => { if (await ask(tx`Убрать удалённые игры из списка?`, tx`Их файлов на диске уже нет: ${num(gone)}. Остальные игры останутся в списке.`, tx`Убрать`) && await run('clean') !== undefined) home(); };
@@ -300,6 +300,7 @@ function overview() {
   const note = e === 'wolf' ? tx`Wolf RPG не показывает программе, что происходит в игре. Перевод записывается в её файлы, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет.`
     : e === 'rm2k' ? tx`Поддержка новая, на настоящих играх ещё не проверена. Перевод записывается в файлы игры, исходные лежат рядом и возвращаются одной кнопкой. Читов и перевода на ходу здесь нет.`
     : e === 'kirikiri' ? tx`Поддержка новая, на настоящих играх ещё не проверена. Перевод лежит в отдельном архиве рядом с игрой и убирается одной кнопкой. Меню движка, читы и перевод на ходу здесь недоступны.`
+    : e === 'unreal' ? tx`Поддержка новая, на настоящих играх ещё не проверена. Переводится только текст из файлов перевода игры: наш архив ложится рядом и убирается одной кнопкой. Язык игры должен быть тем, с которого переводим. Читов и перевода на ходу здесь нет.`
     : e === 'unity' && game.label.endsWith('IL2CPP') ? tx`Сборка IL2CPP: поддержка пробная, на настоящих играх ещё не проверена.` : '';
   const act = st.busy ? `${playButton('go big')}<button class="quiet" data-a="stop">${ic('stop')}${tx`Остановить перевод`}</button>`
     : ready ? `${playButton('go big')}<button class="quiet" data-a="translate">${ic(left ? 'text' : 'again')}${left ? tx`Доперевести строки: ${num(left)}` : tx`Поискать новый текст`}</button>`
@@ -318,7 +319,7 @@ function overview() {
   todo();
   $('#pc').textContent = st.busy ? tx`Переводим: ${p}%` : full ? tx`Игра переведена` : s.done ? tx`Переведено ${p}%` : s.total ? tx`Ещё не переведена` : tx`Ищем текст`;
   // Без нашего скрипта в игре на ходу ничего не переводится, и обещать этого нельзя
-  const mute = ['wolf', 'rm2k', 'kirikiri'].includes(game.engine);
+  const mute = ['wolf', 'rm2k', 'kirikiri', 'unreal'].includes(game.engine);
   $('#cn').textContent = st.busy && !mute ? tx`${num(s.done)} из ${num(s.total - s.skipped)} строк. Уже можно играть: перевод появляется по ходу.` : full && !mute ? tx`${num(s.done)} строк. Чего не было в файлах, переведётся по ходу игры.` : tx`${num(s.done)} из ${num(s.total - s.skipped)} строк готово.`;
   const list = list => list && $('#g') && tab === 'home' && grid($('#g'), 'places', [{ t: tx`Место`, k: 'name', w: 'minmax(0,1fr)' }, { t: tx`Строк`, w: '90px', num: true, k: 'n' }, { t: tx`Готово`, w: '90px', num: true, k: 'done' }, { t: tx`Перевод`, w: '180px', get: x => x.p, html: x => `${bar100(x.p)}<span class="n">${x.p}%</span>` }], list, { open: x => showPlace(x.id), menu: x => [[tx`Показать строки`, () => showPlace(x.id)]], empty: s.total ? tx`Текста нет.` : tx`Ищем текст в файлах игры.` });
   list(overview.of === id ? overview.list : []);

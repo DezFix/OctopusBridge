@@ -28,6 +28,7 @@ Design of the first version (in Russian): `docs/superpowers/specs/2026-12-22-pho
 | `core/src/{wolf,dxa}.rs` | Wolf RPG files and `.wolf` archives |
 | `core/src/rm2k.rs` | RPG Maker 2000/2003: chunks of `.ldb` and `.lmu`, code pages |
 | `core/src/qsp.rs`, `core/hooks/qsp.*`, `core/vendor/qsp/` | QSP: reading its files, the game window, the official engine unchanged |
+| `core/src/unreal.rs` | Unreal Engine 4/5: `.pak` archives, `.locres` texts, our patch archive |
 | `core/src/kirikiri.rs` | Kirikiri: XP3 archives, KAG scripts, our patch archive |
 | `core/src/pack.rs` | one way to read any game archive |
 | `core/src/{pck,gres,smaz}.rs` | the Godot archive, its binary resources and compressed strings, read only |
@@ -123,3 +124,5 @@ Release: set the version in `Cargo.toml`, write its section in `CHANGELOG.md`, p
 - **2026-12-30, QSP: a forgotten bracket.** The first real game of the author gave error 19 (`end` not found). Compared with the engine sources of 2015: a line used to end at the line break, now it goes on while a bracket is open. `close` in `qsp.rs` closes brackets only if the blocks do not add up otherwise. The game itself was not looked at, so this cause is the likely one, not a confirmed one.
 - **2026-12-30, QSP on a real game.** The author sent the file: 3307 locations, 27 MB. The guess about the bracket was wrong for it. Causes, compared with the sources of 2015: `if x:! comment` counted as a whole command (`note`), 85 names held both a text and a number (`Old::twins`, the text half gets the `__ob` ending), an unset number printed as 0 (`Old::zero`). Random walks through the real engine without the window found the last two. What stays: `*pl n` and `'text' + n` with an unset number still print nothing.
 - **2026-12-30, panels of the QSP window.** A request of the author: panels can be moved as in the original player. `desk` in `qsp.js` keeps columns of panels with shares, `move` puts one panel next to another. The layout lies in the storage of the window under `view`, so each game has its own.
+- **2026-12-31, the QSP label in the list of games.** `HUES` in `ui/app.js` had no color for `qsp`, so the label could not be seen. `core/tests/ui.mjs` now checks that every engine of `detect.rs` has a color and tabs.
+- **2027-01-01, Unreal Engine 4 and 5 without games.** Formats were compared with the open sources of repak and UnrealLocres. `unreal.rs` reads archives of versions 3 to 11 and writes ours in the version of the game (9 and 10 become 8). In `.locres` only the strings change, the key tables stay byte for byte. The name `_999_P` puts our archive after the author's patches, and the game is started with `-culture`. Next steps: Oodle (needs a library), `.sav` files, text inside `.uasset`.

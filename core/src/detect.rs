@@ -32,6 +32,9 @@ pub enum Engine {
     Kirikiri,
     #[serde(rename = "qsp")]
     Qsp,
+    /// Unreal Engine 4 и 5.
+    #[serde(rename = "unreal")]
+    Unreal,
 }
 
 impl Engine {
@@ -48,6 +51,7 @@ impl Engine {
             Engine::Rm2k => "rm2k",
             Engine::Kirikiri => "kirikiri",
             Engine::Qsp => "qsp",
+            Engine::Unreal => "unreal",
         }
     }
 
@@ -58,7 +62,7 @@ impl Engine {
 
     /// Своего скрипта в такой игре нет: на связь она не выходит, а перевод лежит в файлах.
     pub fn silent(self) -> bool {
-        matches!(self, Engine::Wolf | Engine::Rm2k | Engine::Kirikiri)
+        matches!(self, Engine::Wolf | Engine::Rm2k | Engine::Kirikiri | Engine::Unreal)
     }
 }
 
@@ -93,6 +97,10 @@ pub fn detect(path: &Path) -> Res<Game> {
         dirs.extend(inner);
     }
     let picked = path.is_file().then_some(path);
+    // Сама игра на Unreal лежит на три папки глубже, чем её корень
+    if let Some(root) = picked.and_then(crate::unreal::top) {
+        dirs.insert(0, root.to_path_buf());
+    }
     let mut reason = None;
     for d in &dirs {
         match folder(d, picked) {
@@ -101,7 +109,7 @@ pub fn detect(path: &Path) -> Res<Game> {
             _ => {}
         }
     }
-    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Twine, QSP.".into()))
+    Err(reason.unwrap_or_else(|| "Движок не определён. Поддерживаются Ren'Py, RPG Maker, Wolf RPG, TyranoScript, Kirikiri, Godot, Unity, Unreal, Twine, QSP.".into()))
 }
 
 fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
@@ -153,6 +161,14 @@ fn folder(d: &Path, picked: Option<&Path>) -> Res<Option<Game>> {
         }
         let label = crate::unity::version(&data).map_or("Unity".into(), |v| format!("Unity {v}")) + if crate::unity::il2cpp(d) { " IL2CPP" } else { "" };
         return game(Engine::Unity, label, start, crate::unity::title(&data).unwrap_or_else(|| folder_name(d)));
+    }
+    if crate::unreal::is_game(d) {
+        let start = picked.filter(|p| files::ext(p) == "exe" && p.starts_with(d)).map(Path::to_path_buf).or_else(|| exe(d, None)).or_else(|| crate::unreal::program(d)).ok_or("В папке игры на Unreal нет exe.")?;
+        if let Some(e) = crate::unreal::blocked(d) {
+            return Err(e.into());
+        }
+        let label = crate::unreal::version(d).map_or("Unreal Engine".into(), |v| format!("Unreal Engine {v}"));
+        return game(Engine::Unreal, label, start, crate::unreal::title(d).unwrap_or_else(|| folder_name(d)));
     }
     if let Some(start) = exe(d, picked) {
         if let Some(site) = crate::tyrano::find(d, Some(&start)) {

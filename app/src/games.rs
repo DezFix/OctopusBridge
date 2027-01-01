@@ -13,7 +13,7 @@ use ob_core::doctor::{self, Check};
 use ob_core::saves;
 use ob_core::share::{self, Pack, Plan};
 use ob_core::terms::{self, Term};
-use ob_core::{files, font, godot, guard, kirikiri, packed, launch, locale, mask, renpy, rgss, rm2k, rpgm, twine, tyrano, unity, virus, wolf, world, Found};
+use ob_core::{files, font, godot, guard, kirikiri, packed, launch, locale, mask, renpy, rgss, rm2k, rpgm, twine, tyrano, unity, unreal, virus, wolf, world, Found};
 use crate::sensors;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -1332,6 +1332,7 @@ impl Open {
             Engine::Unity => unity::installed(&self.game),
             Engine::Rm2k => rm2k::installed(&self.game.root),
             Engine::Kirikiri => kirikiri::installed(&self.game.root),
+            Engine::Unreal => unreal::installed(&self.game.root),
             Engine::Twine | Engine::Qsp => false,
         }
     }
@@ -1398,6 +1399,8 @@ impl Open {
             Engine::Rm2k => rm2k::uninstall(root),
             Engine::Kirikiri if !dict.is_empty() => kirikiri::install(&self.game, &dict),
             Engine::Kirikiri => kirikiri::uninstall(root),
+            Engine::Unreal if !dict.is_empty() => unreal::install(&self.game, &dict, self.from().as_deref()),
+            Engine::Unreal => unreal::uninstall(root),
         }
     }
 
@@ -1526,6 +1529,12 @@ impl Open {
         launch::restore(root)?;
         let mut cmd = std::process::Command::new(exe);
         cmd.args(args).current_dir(dir).env_remove(launch::WINDOWED);
+        if self.game.engine == Engine::Unreal {
+            // Переведён один язык игры, а сама она могла бы открыться на другом
+            if let Some(c) = self.from().or_else(|| self.langs().first().map(|l| l.code.clone())) {
+                cmd.arg(format!("-culture={c}"));
+            }
+        }
         if self.app()?.settings().windowed {
             match self.game.engine {
                 Engine::Wolf => launch::windowed(root)?,
@@ -1533,6 +1542,7 @@ impl Open {
                 // Первое слово включает отладку, если это TestPlay, поэтому пишем другое
                 Engine::Rm2k => drop(cmd.args(["NormalPlay", "ShowTitle", "Window"])),
                 Engine::Unity => drop(cmd.args(["-screen-fullscreen", "0"])),
+                Engine::Unreal => drop(cmd.arg("-windowed")),
                 _ => drop(cmd.env(launch::WINDOWED, "1")),
             }
         }
